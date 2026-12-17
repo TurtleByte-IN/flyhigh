@@ -144,7 +144,8 @@ enum OverlayBench {
         print("passive panel, hover, dismissal and clear all passed")
     }
 
-    static func preview(dark: Bool) async throws {
+    static func preview(_ option: String?) async throws {
+        let dark = option == "--dark" || option == "--background"
         let app = NSApplication.shared
         app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         guard let screen = NSScreen.screens.first else { throw BenchError("no display") }
@@ -181,10 +182,42 @@ enum OverlayBench {
             if case .draw(let mark) = try parser.parse(line) { overlay.show(mark) }
         }
         overlay.say("The field is ready for your answer.")
-        overlay.movePointer(to: CGPoint(x: button.midX, y: button.midY))
+        let target: CGPoint
+        switch option {
+        case "--small":
+            backdrop.backgroundColor = .gray
+            let check = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+            check.frame = CGRect(x: 72, y: 72, width: 16, height: 16)
+            backdrop.contentView?.addSubview(check)
+            target = CGPoint(x: check.frame.midX, y: bounds.height - check.frame.midY)
+        case "--text":
+            target = CGPoint(x: x + 160, y: y + 170)
+        case "--indigo":
+            let control = NSButton(title: "", target: nil, action: nil)
+            control.frame = CGRect(x: 40, y: 180, width: 100, height: 60)
+            control.isBordered = false
+            control.wantsLayer = true
+            control.layer?.backgroundColor = NSColor(srgbRed: 72/255, green: 65/255, blue: 187/255, alpha: 1).cgColor
+            backdrop.contentView?.addSubview(control)
+            target = CGPoint(x: control.frame.midX, y: bounds.height - control.frame.midY)
+        case "--background":
+            target = CGPoint(x: 80, y: 80)
+        case nil, "--dark":
+            target = CGPoint(x: button.midX, y: button.midY)
+        default:
+            throw BenchError("unknown overlay preview")
+        }
+        overlay.movePointer(to: target)
         for window in app.windows where window.isVisible { window.displayIfNeeded() }
         FileHandle.standardOutput.write(Data("Overlay preview ready. Press Return in the terminal to close.\n".utf8))
-        _ = await Task.detached { readLine() }.value
+        while let request = await Task.detached(operation: { readLine() }).value, request == "demo" {
+            // Stage the preview on the guest screen, never on the action producer.
+            overlay.movePointer(to: CGPoint(x: field.midX, y: field.midY))
+            try await Task.sleep(for: .milliseconds(1500))
+            overlay.movePointer(to: target)
+            try await Task.sleep(for: .milliseconds(1250))
+            overlay.posted(.pressed(target))
+        }
     }
 
     private static var magentaPaint: Paint {

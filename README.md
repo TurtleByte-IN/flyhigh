@@ -13,7 +13,12 @@ expecting an assistant.
 
 `make vm-test ARGS=overlay` tries FlyHigh's separate feather pointer and on-screen notes
 inside a virtual Mac. It types only in the guest, compares input times with and without
-Quill, and saves light and dark previews. Guest timings are not real Mac speed measurements.
+Quill, and saves previews over Submit in both appearances, a checkbox, text, a dark
+background and an indigo button. `motion.mov` shows the pointer moving and clicking.
+Guest timings are not real Mac speed measurements.
+The shaft points at the action. The feather leans slightly in flight and flexes and
+darkens on click. Reduce Motion keeps it still. Dashes inside the edge show waiting.
+A pause badge appears when you take over.
 The command bar is not connected to the overlay yet. Hover over a mark to reveal its ×.
 Right-click the × for Clear all.
 

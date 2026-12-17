@@ -187,6 +187,7 @@ private final class Canvas: NSView {
                 view.setFrameOrigin(CGPoint(x: rect.minX - canvas.desktop.minX, y: rect.minY - canvas.desktop.minY))
                 view.state = motion.state
                 view.elapsed = reduced ? 0 : time - motion.began
+                view.lean = motion.lean(at: time, reduced: reduced)
                 view.needsDisplay = true
             }
         }
