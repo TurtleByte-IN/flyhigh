@@ -135,9 +135,10 @@ How `Capture` is used. The types are `ScreenStream`, `CapturedFrame`, `EncodedSt
 - A frame carries its capture time (`arrived`), the time the display shows it, where it changed
   (`changed`), and a `FrameGeometry`. `change(since:)` tells a reader that skipped frames what
   changed since the one it has.
-- `FrameGeometry` is the one place that turns picture pixels into screen points and back. A
-  model answers in the pixels of the picture it was sent; `Hands` clicks at
-  `geometry.screenPoint(x:y:)`. Keep the geometry of the picture that was sent, not the newest.
+- `FrameGeometry` is the one place that turns picture pixels into screen points and back. Most
+  models answer in the pixels of the picture they were sent, and `Hands` clicks at
+  `geometry.screenPoint(x:y:)`; a model that writes on another scale says so ("The scale a
+  model writes in"). Keep the geometry of the picture that was sent, not the newest.
 - `frame.encoded(masking:)` makes the file to send. Rectangles to hide, such as password fields,
   are given in screen points and painted black on a copy before encoding. The same picture is
   encoded once and handed out again after that. Do not keep frames; keep the `EncodedStill`.
@@ -247,7 +248,8 @@ tells them apart before either parser runs.
   points); quiet periods of 250 ms after the user moves the pointer, 600 ms after a key, 500 ms
   after a click or scroll. The 500 ms is the system's double-click interval; the other two are
   first values and were not tested on people.
-- The loop piece still has to: build a `FrameMapping` from each frame, call `beginReply` with it
+- The loop piece still has to: build a `FrameMapping` from each frame, in the size the model's
+  coordinates lie in ("The scale a model writes in"), call `beginReply` with it
   and the map snapshot it sent, route each line (`run(line:)`, or `refuse` when Safety says no),
   send `finishReply().feedback` back to the model, hand `InputMonitor.inputs` to Safety, hand
   `CommandRunner.pointer` and `confirmations` to Overlay, and call `stop()` when Safety stops
@@ -737,8 +739,10 @@ is the one place FlyHigh starts another program, and the slower route: `isSlower
 - The live check makes one real request per provider whose key is in the environment, with a
   drawn picture, and expects a click inside the drawn button:
   `FLYHIGH_LIVE=1 swift test --filter Live`. It reads `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and
-  `GEMINI_API_KEY` from the environment. Our own test keys belong in Doppler: put `doppler run --`
-  in front, never a key on the command line or in a file.
+  `GEMINI_API_KEY` from the environment. Our own test keys are in Doppler, project `flyhigh`,
+  config `prd`, not `dev` (Tilak's decision, 18 December 2026): put
+  `doppler run --project flyhigh --config prd --` in front, never a key on the command line or
+  in a file.
 - The live check on a ChatGPT plan needs a person: `FLYHIGH_LIVE_PLAN=1 swift test --filter
   LivePlan` opens the browser to sign in with ChatGPT the first time, then makes two real
   requests that count against that person's plan.
@@ -768,6 +772,49 @@ is the one place FlyHigh starts another program, and the slower route: `isSlower
 
   The row marked `warm` is the first request: it pays for the connection and fills the
   provider's cache, and is left out of the percentiles.
+
+### The scale a model writes in
+
+Not every model writes coordinates in the pixels of the frame it was sent (FLY-29).
+`ModelChoice.coordinateScale` states the scale as plain data, a `CoordinateScale`:
+`framePixels`, or `normalized(extent:)` for 0 to `extent` across the frame and 0 to `extent`
+down it. `Model` rewrites no command line and no live-map line.
+
+- **Measured, 17 December 2026,** against the real services: drawn buttons in frames of 800 by
+  500, 1280 by 720 and 1568 by 882 pixels, eight replies a model.
+
+  |Model|Engine|Scale|What it wrote|
+  |---|---|---|---|
+  |GPT-6.1 Terra|turn-based|frame pixels|the button's centre, 8 of 8|
+  |Gemini 4 Hydrogen|turn-based|frame pixels|within 3 pixels of the centre, 8 of 8|
+  |GPT-Realtime-2.1|always listening|frame pixels|6 of 8 on the button; the two misses were up to 160 pixels off, and not on a 0 to 1000 scale|
+  |Gemini Live 1|always listening|0 to 1000|within 10 of the centre on that scale, 8 of 8|
+  |Claude Haiku 5.5|turn-based|frame pixels, not measured|no Anthropic key exists|
+
+  A model set by hand takes the scale of its provider and engine: an assumption until measured.
+- **What the loop must do.** For each frame it sends, call
+  `settings.choice.coordinateScale.space(pixelWidth:pixelHeight:)` and build the
+  `Hands.FrameMapping` with the size it returns in place of the frame's own (`pixelWidth`,
+  `pixelHeight`), over the same display frame. For Gemini Live 1 that is 1000 by 1000. Use
+  that one mapping for everything of that frame: `beginReply`, so clicks land where the model
+  meant; `MapSnapshot.lines(in:)`, so the live map's boxes are in the numbers the model
+  writes; and the drawing lines for Overlay. `EncodedFrame.pixelWidth` and `pixelHeight` stay
+  the picture's real size. Never convert by rewriting a line.
+- **Not settled for a normalised scale:** `scroll` and the drawing sizes (a radius, a width)
+  are one number, and a 0 to 1000 scale is not the same length across as down. `Hands` scales
+  them by the mapping's two factors today. Nothing was measured about what Gemini Live 1
+  writes there.
+- **The prompt.** `SystemPrompt.text(for:)` gives the prompt for a scale. For frame pixels it
+  is `SystemPrompt.text`, unchanged, so those models' caches keep matching. For a normalised
+  scale the three sentences that name the scale say 0 to 1000 instead; that text is fixed too.
+  Gemini Live 1 is sent it, because the live map it is shown is on its scale and the prompt
+  must say so. It did not make its clicks more exact: eight replies before (the prompt said
+  pixels) and eight after were all on the button but one, 0.3 of a unit outside its edge,
+  after; before, one line was `click 216, 815`, which is not the grammar's.
+- **Gemini's thinking levels.** `GeminiGenerate` sends only a level the model takes, from the
+  table at https://ai.google.dev/gemini-api/docs/thinking (read 17 December 2026). Gemini 4
+  refuses `minimal`, so thinking off, the default, is sent as `low`, its least (FLY-28).
+  Older models that take `minimal` get it; a name not in the table is treated like Gemini 4.
 
 ### The always-listening engine
 
@@ -828,18 +875,19 @@ services it can drive, which it cannot and why, their prices and the cost of an 
   charges for, so the default costs no speed. `always` sends everything.
 - **Settings** are `LiveSettings`, the `live` field of `ModelSettings`. The one model offered
   first is GPT-Realtime-2.1 (`ModelChoice.suggestedLive`). The other two run when set by hand
-  and are not offered: GPT-Realtime-2.1 mini did not keep to the grammar, and Gemini Live 1
-  writes coordinates on a scale of 0 to 1000 instead of frame pixels (FLY-29).
+  and are not offered: GPT-Realtime-2.1 mini did not keep to the grammar. Gemini Live 1 states
+  its scale of 0 to 1000 now, but some of its lines are not the grammar's and it misheard a
+  one-word request (`docs/research/live-services.md`).
 - **Checked against the real services, 17 December 2026.** The live check passes on
   GPT-Realtime-2.1 and on Gemini Live 1: a typed request with a frame, and a recorded spoken
-  request with each kind of speech detection. For Gemini the typed check accepts the click on
-  its 0 to 1000 scale; it only shows that the model saw the frame.
+  request with each kind of speech detection. The typed check reads the click in the scale the
+  model states and expects it on a button drawn off centre.
 - **Gemini is sent a typed turn's frame inside the turn.** A frame streamed just ahead of the
   text was not seen by the model.
 - **Tests.** `LiveEngineTests` replays recorded sessions (`Streams/live-*.session`, format in
   `Streams/README.md`) through a scripted socket. The live check opens a real session per
   service whose key is present, with a typed request and with a recorded spoken one:
-  `FLYHIGH_LIVE=1 doppler run --project flyhigh --config dev -- swift test --filter LiveSession`.
+  `FLYHIGH_LIVE=1 doppler run --project flyhigh --config prd -- swift test --filter LiveSession`.
 
 ### The engine bench
 
@@ -868,7 +916,8 @@ its options.
 
 On a Mac17,8, macOS 27.2.1, 17 December 2026, three runs of each of four phrases (12 per way),
 a 1280 by 720 screenshot. Terra ran in Fast mode with thinking off; Gemini 4 Hydrogen with
-thinking `low`, because it refuses `off` (FLY-28). Milliseconds from the last sound:
+thinking `low`, its least: it has no `off`, and thinking off is sent to it as `low`.
+Milliseconds from the last sound:
 
 | Way | Model | Valid replies | First command p50 / p95 | Reply end p50 / p95 |
 |---|---|---|---|---|

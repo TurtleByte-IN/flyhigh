@@ -50,15 +50,11 @@ struct LivePlanTests {
 
         let first = try await collect(engine.respond(to: TurnInput(
             instruction: "Click the blue rectangle, then write done.",
-            frame: try LiveProviderTests.picture(),
+            frame: try DrawnButton.picture(png: true),
             clock: TurnClock(now: Date(), monotonicSeconds: 10.5)
         )))
         #expect(first.end == .completed)
-        // The rectangle spans 340...460 across and 220...280 down.
-        let click = try #require(first.lines.first { $0.hasPrefix("click ") }, "no click in \(first.lines)")
-        let numbers = click.dropFirst(6).prefix { $0 != " " }.split(separator: ",").compactMap { Int($0) }
-        try #require(numbers.count == 2, "not a pixel click: \(click)")
-        #expect((340...460).contains(numbers[0]) && (220...280).contains(numbers[1]), "clicked outside: \(click)")
+        try DrawnButton.expectClick(in: first.lines, from: settings.choice)
         #expect(first.usage?.firstTokenMilliseconds != nil)
         #expect(first.usage?.estimatedCostUSD == nil)
 

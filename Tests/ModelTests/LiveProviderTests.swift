@@ -40,25 +40,6 @@ struct LiveProviderTests {
         return targets
     }()
 
-    /// A window with one blue button in the middle, 800 by 500 pixels.
-    static func picture() throws -> EncodedFrame {
-        let (width, height) = (800, 500)
-        let context = try #require(CGContext(
-            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ))
-        context.setFillColor(CGColor(red: 0.95, green: 0.95, blue: 0.95, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        context.setFillColor(CGColor(red: 0.1, green: 0.4, blue: 0.9, alpha: 1))
-        context.fill(CGRect(x: 340, y: 220, width: 120, height: 60))
-        let image = try #require(context.makeImage())
-        let data = NSMutableData()
-        let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, image, nil)
-        #expect(CGImageDestinationFinalize(destination))
-        return EncodedFrame(data: data as Data, mediaType: "image/png", pixelWidth: width, pixelHeight: height, capturedAt: 10)
-    }
-
     @Test(arguments: targets)
     func aRealRequestWithAFrameStreamsCommandLines(target: Target) async throws {
         var settings = ModelSettings()
@@ -69,17 +50,13 @@ struct LiveProviderTests {
 
         let turn = TurnInput(
             instruction: "Click the blue rectangle, then write done.",
-            frame: try Self.picture(),
+            frame: try DrawnButton.picture(png: true),
             clock: TurnClock(now: Date(), monotonicSeconds: 10.5)
         )
         let reply = try await collect(engine.respond(to: turn))
 
         #expect(reply.end == .completed)
-        // The rectangle spans 340...460 across and 220...280 down.
-        let click = try #require(reply.lines.first { $0.hasPrefix("click ") }, "no click in \(reply.lines)")
-        let numbers = click.dropFirst(6).prefix { $0 != " " }.split(separator: ",").compactMap { Int($0) }
-        try #require(numbers.count == 2, "not a pixel click: \(click)")
-        #expect((340...460).contains(numbers[0]) && (220...280).contains(numbers[1]), "clicked outside: \(click)")
+        try DrawnButton.expectClick(in: reply.lines, from: target.choice)
         #expect(reply.lines.last?.hasPrefix("done") == true)
         let usage = try #require(reply.usage)
         #expect(usage.outputTokens > 0)
