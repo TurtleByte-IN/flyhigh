@@ -187,7 +187,7 @@ private final class FloatingPanel: NSPanel {
             Task {
                 await models?.perform(.load)
                 guard state == .typing || !draft.isEmpty && canCompose else { return }
-                if let models, case .empty = models.status, models.settings.choice.providerID != .local {
+                if let models, !models.ready, models.settings.choice.providerID != .local {
                     show(.missingKey)
                 } else {
                     show(.error(String(localized: "Task control isn’t connected yet.")))
@@ -459,7 +459,7 @@ private struct Pill: View {
             cancel
             Button("Try again") { bar.run() }
         case .missingKey:
-            Text("Provider key missing.")
+            Text("No account connected.")
             Spacer()
             Button("Open Settings") { bar.openModels?() }
             close

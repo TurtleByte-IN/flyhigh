@@ -1,11 +1,11 @@
 # FlyHigh
 
 Talk to your Mac, or type, and FlyHigh works your apps for you. An open-source macOS app that
-uses your own model key, or your ChatGPT plan through Sign in with ChatGPT. No account with us,
+uses your own model key, your ChatGPT plan or your installed Claude Code. No account with us,
 no server of ours, nothing to pay us.
 
 **FlyHigh is early.** Setup includes practice tasks that change only the sample app. You can
-choose a model and verify a provider key. The command bar is not connected to task execution
+choose a model and connect a plan or verify a provider key. The command bar is not connected to task execution
 or speech yet. It will not act on your commands.
 
 `make vm-test ARGS=overlay` tries FlyHigh's separate feather pointer and on-screen notes
@@ -34,8 +34,18 @@ make run     # builds and opens it
 
 Open FlyHigh from the menu bar. Choose **Run setup** to repeat setup, or **Settings** to
 change your model, shortcut or screen sharing. One-app sharing requires you to pick an app.
-Under **Models**, verify your key in **Account**. Verification sends it directly to its provider.
-FlyHigh saves it in your login Keychain. **Data sharing** says who receives your requests and pictures.
+Under **Models**, choose how to connect. **Data sharing** says who receives your requests and pictures.
+
+- **OpenAI:** choose **Sign in with ChatGPT**, then **Continue with ChatGPT**. Finish in your
+  browser. Eligible requests use your plan or credits. **Manage usage** opens ChatGPT’s limits.
+  Sign out in **Account**. FlyHigh keeps tokens in your login Keychain.
+- **Claude:** the slower option runs Claude Code installed on this Mac. Sign in separately
+  with `claude auth login` in Terminal, then choose **Check again**. The time to first action
+  comes from replies on this Mac. FlyHigh never gets your Claude credentials.
+- **API key:** available for both providers and the only option for Gemini. Verification sends
+  the key directly to the provider. FlyHigh saves it in your login Keychain. Keys are billed
+  separately. FlyHigh never switches to a key when your plan reaches a limit.
+
 **Speed** saves the pointer speed. **Safety** saves the pause length and individual app
 exceptions. Allowing System Settings covers the whole app, not just Privacy & Security.
 Payment, permanent deletion and password entry always pause.

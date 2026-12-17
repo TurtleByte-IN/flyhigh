@@ -1,53 +1,6 @@
 import Model
 import SwiftUI
 
-@MainActor @Observable final class Models {
-    enum Status { case checking, empty, ready, failed(String) }
-    private(set) var settings = ModelSettings.load()
-    private(set) var status = Status.empty
-    private let store: any ModelKeyStore = KeychainKeyStore()
-    var ready: Bool { if case .ready = status { true } else { false } }
-    var busy: Bool { if case .checking = status { true } else { false } }
-
-    func select(_ choice: ModelChoice) {
-        var next = settings
-        next.choice = choice
-        do {
-            try next.save()
-            status = .empty
-            settings = next
-        } catch { status = .failed(String(localized: "Couldn’t save the model.")) }
-    }
-
-    enum Operation { case load, save(String), remove }
-    func perform(_ operation: Operation) async {
-        guard !busy else { return }
-        let choice = settings.choice
-        if choice.providerID == .local {
-            status = choice.model.isEmpty ? .empty : .ready
-            return
-        }
-        status = .checking
-        if case .save(let key) = operation {
-            switch await KeyCheck.check(key, for: choice, settings: settings) {
-            case .works: break
-            case .refused: status = .failed(String(localized: "The provider rejected that key.")); return
-            case .unknown: status = .failed(String(localized: "Couldn’t verify the key. Check your connection.")); return
-            }
-        }
-        do {
-            let saved = try await Task.detached { [store] in
-                switch operation {
-                case .load: return try store.read(provider: choice.provider) != nil
-                case .save(let key): try store.save(key, provider: choice.provider); return true
-                case .remove: try store.delete(provider: choice.provider); return false
-                }
-            }.value
-            status = saved ? .ready : .empty
-        } catch { status = .failed(String(localized: "Couldn’t access the login Keychain.")) }
-    }
-}
-
 struct ModelsView: View {
     let models: Models
     let privacy: PrivacyChoice
@@ -56,6 +9,17 @@ struct ModelsView: View {
     @State private var key = ""
     @State private var localName = ""
     @State private var removing = false
+    @State private var catalog: [ChatGPTPlanModel] = []
+    @State private var catalogError: ModelError?
+    @State private var notice: LocalizedStringKey?
+    @State private var welcome = false
+    @State private var signingOut = false
+    @State private var retry = 0
+    @AppStorage("flyhigh.model.planWelcomeSeen") private var welcomeSeen = false
+    private let plan = ChatGPTPlan.shared
+    private var claude: Bool { choice == .haiku || choice == .haikuThroughClaudeCode }
+    private var openAI: Bool { choice.providerID == .openAI && choice.engine == .turnBased }
+    private var selection: ModelChoice { choice == .haikuThroughClaudeCode ? .haiku : choice }
     private var choice: ModelChoice { models.settings.choice }
 
     var body: some View {
@@ -65,20 +29,28 @@ struct ModelsView: View {
                     if !setup { Text("Provider and model"); Spacer() }
                     providerPicker
                 }
-                let usesKey = choice.providerID == .openAI || choice.providerID == .anthropic
+                let offersPlan = openAI || claude
                 if setup && choice.providerID == .local {
                     Text(models.settings.localBaseURL).textSelection(.enabled).lineLimit(1).frame(height: 31)
-                } else if setup || usesKey {
+                } else if setup || offersPlan {
                     if !setup { Divider() }
                     HStack {
                         if !setup { Text("Connect with"); Spacer() }
-                        Text("API key").fontWeight(.medium)
+                        HStack(spacing: 2) {
+                            method(claude ? "Claude through Claude Code" : "Sign in with ChatGPT", plan: true)
+                            method("Paste API key", plan: false)
+                        }
+                        .padding(2)
+                        .background(SetupInk(scheme).soft, in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityElement(children: .contain).accessibilityLabel("Connection method")
                     }
                     .frame(minHeight: setup ? 31 : nil)
-                    .opacity(usesKey ? 1 : 0)
-                    .accessibilityHidden(!usesKey)
+                    .opacity(offersPlan ? 1 : 0)
+                    .accessibilityHidden(!offersPlan)
+                    .allowsHitTesting(offersPlan)
                 }
             }.accountGroup(setup: setup)
+            if claude { Text("Claude Code is slower than an API key.").foregroundStyle(.secondary) }
             if !setup { Text("Account").fontWeight(.semibold).padding(.top, 8) }
             account
                 .frame(maxWidth: .infinity, minHeight: setup ? 130 : nil, alignment: .topLeading)
@@ -89,36 +61,257 @@ struct ModelsView: View {
                 .frame(maxWidth: setup ? 464 : .infinity,
                        alignment: setup ? .top : .topLeading)
         }
-        .disabled(models.busy)
-        .task(id: choice) {
+        .disabled(models.busy || signingOut)
+        .task(id: models.settings) {
+            key = ""
             localName = choice.providerID == .local ? choice.model : ""
             await models.perform(.load)
+            guard openAI, !Task.isCancelled else { return }
+            for await state in plan.states() {
+                guard !Task.isCancelled else { return }
+                models.receive(state)
+                if models.usesChat, models.ready, !welcomeSeen {
+                    welcome = true
+                    welcomeSeen = true
+                }
+            }
+        }
+        .task(id: CatalogRequest(account: planAccount, retry: retry)) {
+            catalog = []
+            catalogError = nil
+            if let account = planAccount, account.allowsPlanUsage { await loadCatalog() }
+        }
+        .sheet(isPresented: $welcome) {
+            VStack(spacing: 14) {
+                Text("You’re using your ChatGPT plan").font(.title2.bold())
+                Text("Eligible AI requests in FlyHigh use your ChatGPT plan or credits. Manage usage and limits in ChatGPT settings.")
+                    .multilineTextAlignment(.center)
+                Button("Got it") { welcome = false }.keyboardShortcut(.defaultAction)
+            }.padding(28).frame(width: 390)
         }
         .onDisappear { key = "" }
+    }
+
+    private struct CatalogRequest: Equatable {
+        // A request belongs to one sign-in, not just the provider selected in the menu.
+        let account: ChatGPTAccount?
+        let retry: Int
+    }
+
+    private var planAccount: ChatGPTAccount? {
+        if models.usesChat, case .signedIn(let account) = models.chat { account } else { nil }
+    }
+
+    private var choices: [ModelChoice] {
+        guard models.usesChat, !catalog.isEmpty else { return ModelChoice.suggested }
+        return catalog.map { ModelChoice(.openAI, model: $0.id) } + ModelChoice.suggested.filter { $0.providerID != .openAI }
+    }
+
+    private func loadCatalog() async {
+        do {
+            let entries = try await plan.models()
+            guard !Task.isCancelled, models.usesChat else { return }
+            guard let first = entries.first else {
+                catalogError = .planUnavailable("")
+                return
+            }
+            catalog = entries
+            if !entries.contains(where: { $0.id == choice.model }) {
+                models.select(ModelChoice(.openAI, model: first.id))
+            }
+        } catch {
+            if !Task.isCancelled { catalogError = error }
+        }
+    }
+
+    private func changeRoute(_ usingPlan: Bool) {
+        notice = nil
+        key = ""
+        models.connect(usingPlan: usingPlan)
+    }
+
+    private func signIn() {
+        if !models.usesChat { changeRoute(true) }
+        guard models.usesChat else { return }
+        notice = nil
+        plan.startSignIn()
+    }
+
+    private func signOut() async {
+        signingOut = true
+        defer { signingOut = false }
+        switch await plan.signOut() {
+        case .signedOut: notice = nil
+        case .signedOutLocallyOnly: notice = "Signed out on this Mac. Disconnect FlyHigh in ChatGPT settings too."
+        case .keychainRefused: notice = "Couldn’t remove the sign-in from Keychain. Try signing out again."
+        }
+    }
+
+    private func method(_ label: LocalizedStringKey, plan: Bool) -> some View {
+        let selected = models.usesPlan == plan
+        return Button { changeRoute(plan) } label: {
+            Text(label).fontWeight(selected ? .semibold : .regular)
+                .padding(.horizontal, 16).frame(minHeight: 27)
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(scheme == .dark ? Color(white: 0.4) : .white)
+                            .shadow(color: .black.opacity(0.14), radius: 1, y: 1)
+                    }
+                }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(label)
+        .accessibilityIdentifier(plan ? "connect-plan" : "connect-key")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var planInfo: some View {
+        VStack(alignment: setup ? .center : .leading, spacing: 4) {
+            Text("Use your ChatGPT plan").font(.system(size: setup ? 16 : 13, weight: .semibold))
+            Text("Eligible requests use your plan or credits. FlyHigh can’t access your chat history. [Learn more](https://help.openai.com/)")
+                .foregroundStyle(.secondary).multilineTextAlignment(setup ? .center : .leading)
+        }.frame(maxWidth: setup ? 400 : .infinity, alignment: setup ? .center : .leading)
+    }
+
+    private var continueButton: some View {
+        Button(action: signIn) {
+            HStack(spacing: 9) {
+                Image("ChatGPT").resizable().frame(width: 21, height: 21).accessibilityHidden(true)
+                Text("Continue with ChatGPT").font(.system(size: 14, weight: .semibold))
+            }
+            .padding(.horizontal, 20).frame(minHeight: 44)
+            .foregroundStyle(scheme == .dark ? Color.black : .white)
+            .background(scheme == .dark ? Color.white : .black, in: Capsule())
+        }.buttonStyle(.plain).frame(maxWidth: .infinity)
+        .accessibilityLabel("Continue with ChatGPT")
+        .accessibilityIdentifier("chat-continue")
+    }
+
+    @ViewBuilder private var chatPanel: some View {
+        switch models.chat {
+        case .signingIn:
+            HStack {
+                VStack(alignment: .leading) {
+                    Text("Waiting for ChatGPT…").bold()
+                    Text("Browser open. Finish signing in there.").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Cancel") { plan.cancelSignIn() }.keyboardShortcut(.cancelAction)
+            }
+        case .signedIn(let account):
+            HStack {
+                VStack(alignment: .leading) {
+                    Text("ChatGPT plan").bold()
+                    if let name = account.email ?? account.name {
+                        Text(verbatim: name).lineLimit(1).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button("Sign out") { Task { await signOut() } }
+            }
+            if !account.allowsPlanUsage || catalogError == .planSignInNeeded {
+                Text("Sign in again to allow ChatGPT plan usage.")
+                continueButton
+            } else if catalogError != nil && catalogError != .planUsageLimitReached {
+                HStack {
+                    Text("Couldn’t load your model catalog.").bold()
+                    Spacer()
+                    Button("Retry") { retry += 1 }.buttonStyle(.borderedProminent)
+                }
+            } else {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Using ChatGPT plan").bold()
+                        if catalogError == .planUsageLimitReached {
+                            Text("ChatGPT usage limit reached").bold()
+                            Text("Check your plan limit or FlyHigh’s app limit in ChatGPT settings.")
+                        } else {
+                            Text("Figures unavailable here. See ChatGPT for details.").foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    let usage = Link("Manage usage ↗", destination: ChatGPTPlan.usageSettingsURL).fixedSize()
+                    if catalogError == .planUsageLimitReached { usage.buttonStyle(.borderedProminent) }
+                    else { usage }
+                }
+            }
+        case .failed(.declined):
+            planInfo
+            Text("Permission declined. No account connected.").bold()
+            continueButton
+        case .failed:
+            planInfo
+            HStack {
+                Text("Sign-in failed. No account connected.").bold()
+                Spacer()
+                Button("Retry", action: signIn).buttonStyle(.borderedProminent)
+            }
+        case .signedOut:
+            planInfo
+            continueButton
+        }
+    }
+
+    @ViewBuilder private var codePanel: some View {
+        if let state = models.code {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    switch state {
+                    case .notInstalled:
+                        Text("Claude Code not installed").bold()
+                        Link("Anthropic setup ↗", destination: ClaudeCode.installPage)
+                        Text("Install Claude Code for macOS, then check again.")
+                    case .outdated(_, let version):
+                        Text("Claude Code is outdated").bold()
+                        Text("Version \(version) or later required. Update, then check again.")
+                        Link("Anthropic setup ↗", destination: ClaudeCode.installPage)
+                    case .signedOut:
+                        Text("Installed · Signed out").bold()
+                        Text("In Terminal, run \(ClaudeCode.signInCommand), then check again.").textSelection(.enabled)
+                    case .ready:
+                        Text("Claude Code is ready").bold()
+                        Text("Signed in separately in Claude Code.")
+                    }
+                    Text("FlyHigh can’t access your Claude credentials.").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Check again") { Task { await models.perform(.load) } }
+            }
+            HStack {
+                Text("Time to first action").bold()
+                Spacer()
+                if let time = RouteSpeed.measured(for: choice) {
+                    Text("\(Int(time.firstCommandMilliseconds.rounded())) ms")
+                } else { Text("Not measured") }
+            }
+        }
     }
 
     private func title(_ model: ModelChoice) -> Text {
         switch model {
         case .terra: Text("OpenAI · GPT-6.1 Terra")
-        case .haiku: Text("Anthropic · Claude Haiku 5.5")
+        case .haiku, .haikuThroughClaudeCode: Text("Anthropic · Claude Haiku 5.5")
         case .hydrogen: Text("Google · Gemini 4 Hydrogen")
-        default: model.providerID == .local ? Text("Local · On this Mac") : Text(verbatim: model.model)
+        default:
+            if model.providerID == .local { Text("Local · On this Mac") }
+            else if let entry = catalog.first(where: { $0.id == model.model }) { Text("OpenAI · \(entry.displayName)") }
+            else { Text(verbatim: model.model) }
         }
     }
 
     private var providerPicker: some View {
         Menu {
-            Picker("Provider and model", selection: Binding(get: { choice }, set: { next in
-                key = ""
+            Picker("Provider and model", selection: Binding(get: { selection }, set: { next in
+                notice = nil
                 models.select(next)
             })) {
-                ForEach(ModelChoice.suggested, id: \.self) { model in
+                ForEach(choices, id: \.self) { model in
                     title(model).tag(model)
                 }
                 let local = choice.providerID == .local ? choice : ModelChoice(.local, model: "")
                 title(local).tag(local)
-                if choice.providerID != .local && !ModelChoice.suggested.contains(choice) {
-                    title(choice).tag(choice)
+                if choice.providerID != .local && !choices.contains(selection) && catalog.isEmpty {
+                    title(selection).tag(selection)
                 }
             }.pickerStyle(.inline).labelsHidden()
         } label: {
@@ -135,11 +328,16 @@ struct ModelsView: View {
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .accessibilityLabel("Provider and model").accessibilityValue(title(choice))
+        .accessibilityIdentifier("model-menu")
     }
 
     private var account: some View {
         VStack(alignment: setup ? .center : .leading, spacing: 12) {
-            if choice.providerID == .local {
+            if models.usesChat {
+                chatPanel
+            } else if choice.isSlowerRoute {
+                codePanel
+            } else if choice.providerID == .local {
                 if !setup { Text(models.settings.localBaseURL).textSelection(.enabled) }
                 HStack {
                     TextField("Local model name", text: $localName)
@@ -157,6 +355,12 @@ struct ModelsView: View {
                             Button("Remove key", role: .destructive) { Task { await models.perform(.remove) } }
                         }
                 }
+                if openAI && !setup && models.chat == .signedOut {
+                    Divider()
+                    planInfo
+                    Text("Switch to ChatGPT instead of using your API key.").foregroundStyle(.secondary)
+                    continueButton
+                }
             } else {
                 HStack {
                     SecureField("Paste API key", text: $key)
@@ -166,11 +370,13 @@ struct ModelsView: View {
                         key = ""
                         Task { await models.perform(.save(secret)) }
                     }.buttonStyle(FormActionStyle(.key))
+                        .accessibilityIdentifier("verify-key")
                         .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 Text("Verification sends only the key to the provider. Keys are saved in your login Keychain.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            if let notice { Text(notice).foregroundStyle(.red) }
             if models.busy { ProgressView("Checking…").controlSize(.small) }
             if case .failed(let message) = models.status {
                 Text(message).foregroundStyle(.red)
@@ -208,6 +414,10 @@ struct Destination: View {
     let models: Models
     let privacy: PrivacyChoice
     var setup = false
+    private var choiceIsLocal: Bool { models.settings.choice.providerID == .local }
+    private var scope: String {
+        privacy.wholeScreen ? String(localized: "whole screen") : String(localized: "selected app only")
+    }
     private var recipient: String {
         switch models.settings.choice.providerID {
         case .openAI: "OpenAI"
@@ -220,19 +430,23 @@ struct Destination: View {
     var body: some View {
         VStack(alignment: setup ? .center : .leading, spacing: 8) {
             Group {
-                if privacy.wholeScreen {
-                    Text("During a task, your request and pictures of the whole screen go directly to \(recipient).")
+                if choiceIsLocal {
+                    Text("Requests and screenshots (\(scope)) go to \(recipient).")
+                } else if models.usesChat {
+                    Text("Typed or transcribed requests and screenshots (\(scope)) go directly to OpenAI using your ChatGPT plan.")
+                } else if models.settings.choice.isSlowerRoute {
+                    Text("Typed or transcribed requests and screenshots (\(scope)) go directly to Anthropic through Claude Code installed on this Mac.")
                 } else {
-                    Text("During a task, your request and pictures of the selected app only go directly to \(recipient).")
+                    Text("Typed or transcribed requests and screenshots (\(scope)) go directly to \(recipient) using your API key.")
                 }
             }
-            .frame(maxWidth: setup ? 350 : .infinity, alignment: setup ? .center : .leading)
-            let stored = models.settings.choice.providerID == .openAI && models.settings.continuesFromStoredResponse
-            if setup || stored {
+            .frame(maxWidth: setup ? 464 : .infinity, alignment: setup ? .center : .leading)
+            let stored = !models.usesChat && models.settings.choice.providerID == .openAI && models.settings.continuesFromStoredResponse
+            if stored {
                 Text("OpenAI stores requests to continue the task.")
-                    .opacity(stored ? 1 : 0).accessibilityHidden(!stored)
             }
-            Text("No FlyHigh server. FlyHigh charges nothing. Your provider may bill you separately.")
+            Text("No FlyHigh server. FlyHigh charges nothing.")
+            if !models.usesPlan && !choiceIsLocal { Text("API keys are billed separately by \(recipient).") }
         }.font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

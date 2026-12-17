@@ -402,6 +402,17 @@ private func planEngine(_ keys: MemoryKeys, _ transport: ScriptedTransport, _ ch
         #expect(await plan.currentState() == .signedOut)
     }
 
+    @Test func catalogLimitOpensUsageRecoveryInsteadOfGenericRetry() async throws {
+        let keys = MemoryKeys()
+        try seeded(keys)
+        let limited = ScriptedTransport(.answer(status: 429, body: """
+            {"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"Usage limit reached."}}
+            """))
+        await #expect(throws: ModelError.planUsageLimitReached) {
+            _ = try await plan(keys, limited).models()
+        }
+    }
+
     @Test func theModelsOfTheAccountAreListedInOpenAIsOrder() async throws {
         let keys = MemoryKeys()
         try seeded(keys)
