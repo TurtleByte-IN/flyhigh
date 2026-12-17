@@ -143,9 +143,10 @@ struct ModelsView: View {
                 if !setup { Text(models.settings.localBaseURL).textSelection(.enabled) }
                 HStack {
                     TextField("Local model name", text: $localName)
+                        .modelField(scheme)
                     Button("Use model") { models.select(ModelChoice(.local, model: trimmedName)) }
+                        .buttonStyle(FormActionStyle(.key))
                         .disabled(trimmedName.isEmpty || trimmedName == choice.model)
-                        .frame(minWidth: setup ? 119 : nil, minHeight: setup ? 28 : nil)
                 }
             } else if models.ready {
                 HStack {
@@ -159,12 +160,7 @@ struct ModelsView: View {
             } else {
                 HStack {
                     SecureField("Paste API key", text: $key)
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, 12).frame(height: 28)
-                        .foregroundStyle(SetupInk(scheme).text)
-                        .background(SetupInk(scheme).surface, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(SetupInk(scheme).line))
-                        .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
+                        .modelField(scheme)
                     Button("Use key") {
                         let secret = key.trimmingCharacters(in: .whitespacesAndNewlines)
                         key = ""
@@ -187,6 +183,16 @@ struct ModelsView: View {
 }
 
 private extension View {
+    func modelField(_ scheme: ColorScheme) -> some View {
+        let ink = SetupInk(scheme)
+        return textFieldStyle(.plain)
+            .padding(.horizontal, 12).frame(height: 28)
+            .foregroundStyle(ink.text)
+            .background(ink.surface, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(ink.line))
+            .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
+    }
+
     @ViewBuilder func accountGroup(setup: Bool) -> some View {
         if setup {
             self

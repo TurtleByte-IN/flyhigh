@@ -82,7 +82,6 @@ struct ShellView: View {
         }
         .background(contrast == .increased ? Color(nsColor: .textBackgroundColor) :
             (scheme == .dark ? Color(red: 0.145, green: 0.149, blue: 0.165) : Color(white: 0.98)))
-        .tint(.blue)
         .onChange(of: shell.windowSize) { old, size in
             shell.resize?(size, old != ShellResize.settings && size != ShellResize.settings)
         }

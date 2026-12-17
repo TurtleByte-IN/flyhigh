@@ -85,14 +85,16 @@ struct SetupView: View {
                     }
                 }.defaultScrollAnchor(shell.step == 2 ? .top : .center, for: .alignment)
                 HStack {
-                    Button("Back") { advance(-1) }.keyboardShortcut(.cancelAction)
+                    Button("Back") { advance(-1) }
+                        .buttonStyle(FormActionStyle(.secondary)).keyboardShortcut(.cancelAction)
                     Spacer()
                     next
                 }.overlay {
                     if shell.step == 2 {
                         HStack(spacing: 8) {
                             ForEach(1...5, id: \.self) { n in
-                                Circle().fill(n == 2 ? Color.blue : Color.secondary.opacity(0.25)).frame(width: 6, height: 6)
+                                Capsule().fill(n == 2 ? SetupInk(scheme).link : SetupInk(scheme).secondary.opacity(0.46))
+                                    .frame(width: n == 2 ? 18 : 6, height: 6)
                             }
                         }.accessibilityElement().accessibilityLabel("Step 2 of 5")
                     }
@@ -149,9 +151,9 @@ struct SetupView: View {
             if shell.step == 4 {
                 reserved(["Skip practice", "Finish"], index: completed.isEmpty ? 0 : 1)
             } else {
-                Text(nextTitle).frame(minWidth: 76)
+                Text(nextTitle)
             }
-        }.buttonStyle(.borderedProminent).controlSize(.large)
+        }.buttonStyle(FormActionStyle(.forward))
             .keyboardShortcut(.defaultAction).disabled(!eligible)
     }
 
@@ -162,6 +164,7 @@ struct SetupView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Heading(title: "Set your shortcut")
                 ShortcutView(editor: shell.shortcut)
+                    .buttonStyle(FormActionStyle(.secondary))
             }
         case 4: practiceTasks
         default:
@@ -194,6 +197,7 @@ struct SetupView: View {
             if !report.screenRecording.granted || access.requiresRestart {
                 Text("After allowing Screen Recording, restart FlyHigh to apply the change.")
                 Button("Restart FlyHigh", action: restart)
+                    .buttonStyle(FormActionStyle(.secondary))
             }
             if let restartError { Text(restartError).foregroundStyle(.red) }
         }.task {
@@ -226,7 +230,7 @@ struct SetupView: View {
                         _ = await MicrophonePermission.request()
                         report = PermissionReport.current
                     }
-                }.accessibilityLabel("Allow microphone")
+                }.buttonStyle(FormActionStyle(.secondary)).accessibilityLabel("Allow microphone")
             } else {
                 permissionButton(name, granted: entry.granted, url: entry.settingsUrl)
             }
@@ -311,6 +315,8 @@ struct SetupInk {
     let dark: Bool
     init(_ scheme: ColorScheme) { dark = scheme == .dark }
     var text: Color { dark ? Color(rgb: 0xfbfcff) : Color(rgb: 0x14193f) }
+    var secondary: Color { dark ? Color(rgb: 0xd1dafa) : Color(rgb: 0x394566) }
+    var link: Color { dark ? Color(rgb: 0xc0d5ff) : Color(rgb: 0x342ca5) }
     var surface: Color { dark ? Color(rgb: 0x58639b).opacity(0.6) : .white.opacity(0.72) }
     var soft: Color { dark ? Color(rgb: 0x9eaaff).opacity(0.15) : Color(rgb: 0x6973bb).opacity(0.13) }
     var line: Color { dark ? Color(rgb: 0xd9e1ff).opacity(0.22) : Color(rgb: 0x36457c).opacity(0.2) }
@@ -325,9 +331,17 @@ private extension Color {
 }
 
 struct FormActionStyle: ButtonStyle {
-    enum Kind: Equatable { case key, tab(selected: Bool), practice }
+    enum Kind: Equatable { case key, tab(selected: Bool), practice, secondary, forward }
     let kind: Kind
     init(_ kind: Kind) { self.kind = kind }
+    private var inset: CGFloat {
+        switch kind {
+        case .key: 12
+        case .tab: 8
+        case .secondary: 16
+        case .practice, .forward: 20
+        }
+    }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var enabled
@@ -335,14 +349,14 @@ struct FormActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let ink = SetupInk(scheme)
         let key = kind == .key
-        let inactive = kind == .tab(selected: false)
-        let done = kind == .practice && !enabled
-        let raised = !key && !inactive && !done
+        let inactive = kind == .tab(selected: false) || kind == .secondary
+        let muted = !enabled && !key
+        let raised = !key && !inactive && !muted
         let shape = RoundedRectangle(cornerRadius: key ? 6 : 12)
         configuration.label
             .font(.system(size: key ? 13 : 14, weight: .medium))
-            .foregroundStyle(inactive || done ? ink.text : Color.white)
-            .padding(.horizontal, key ? 12 : kind == .practice ? 20 : 8)
+            .foregroundStyle(muted && kind != .practice ? ink.secondary : inactive || muted ? ink.text : Color.white)
+            .padding(.horizontal, inset)
             .frame(minHeight: key ? 28 : 36)
             .background {
                 if raised {
@@ -354,8 +368,8 @@ struct FormActionStyle: ButtonStyle {
                         .shadow(color: Color(rgb: 0x282a88).opacity(0.5), radius: 1.5, y: 1)
                         .shadow(color: Color(rgb: 0x3835aa).opacity(0.2), radius: 5, y: 4)
                 } else {
-                    shape.fill(key ? ink.violet : done ? ink.soft : ink.surface)
-                        .overlay(shape.stroke(inactive ? ink.line : .clear))
+                    shape.fill(key ? ink.violet : muted ? ink.soft : ink.surface)
+                        .overlay(shape.stroke(inactive && !muted ? ink.line : .clear))
                 }
             }
             .overlay(shape.strokeBorder(contrast == .increased ? Color.primary : .clear))
