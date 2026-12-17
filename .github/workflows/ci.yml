@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Every job runs on TurtleByte's own runners, never on GitHub's (AGENTS.md, "CI").
+  boundaries:
+    name: Module boundaries
+    runs-on: [self-hosted, linux, x64, turtlebyte-burst]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: Scripts/check-boundaries
