@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "Hands", targets: ["Hands"]),
         .library(name: "Safety", targets: ["Safety"]),
         .library(name: "Overlay", targets: ["Overlay"]),
+        .library(name: "Loop", targets: ["Loop"]),
         .executable(name: "flyhigh-fixture", targets: ["FlyHighFixture"]),
         .executable(name: "flyhigh-bench", targets: ["FlyHighBench"]),
         .executable(name: "flyhigh-shortcut-check", targets: ["FlyHighShortcutCheck"]),
@@ -34,6 +35,9 @@ let package = Package(
         .target(name: "Hands", dependencies: ["Clocks", "Commands"]),
         .target(name: "Safety", dependencies: ["Clocks"]),
         .target(name: "Overlay"),
+        // The task loop: joins the modules through their public interfaces. It owns no system
+        // framework of its own.
+        .target(name: "Loop", dependencies: ["Clocks", "Commands", "Capture", "Hands", "Model", "Safety", "Overlay"]),
         .target(name: "ShellState", dependencies: ["Model"], path: "App/State"),
 
         // What the fixture app writes and the bench reads. Bench tooling, never linked into the app.
@@ -72,6 +76,7 @@ let package = Package(
         .testTarget(name: "OverlayTests", dependencies: ["Overlay"]),
         .testTarget(name: "AppShortcutTests", dependencies: ["AppShortcut"]),
         .testTarget(name: "ShellTests", dependencies: ["ShellState", "Model"]),
+        .testTarget(name: "LoopTests", dependencies: ["Loop", "Clocks", "Commands", "Hands", "Model", "Safety"]),
         .testTarget(name: "FlyHighBenchTests", dependencies: ["FlyHighBench", "Model", "FixtureWire", "FlyHighFixture"]),
         .testTarget(name: "VirtualMacKeysTests", dependencies: ["VirtualMacKeys"]),
     ],

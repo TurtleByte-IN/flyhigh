@@ -1,6 +1,20 @@
 import Commands
 import Foundation
 
+/// The keys behind a named system shortcut, for whoever has to judge a `hotkey` line before
+/// it runs.
+public enum Hotkeys {
+    /// The chord the user has set for a `hotkey` name, by the grammar's key names, modifiers
+    /// first. A key that has no name in every layout is written `keycode_N`. `nil` when the
+    /// name is unknown or the shortcut is switched off: the line then fails in the runner.
+    public static func chord(named name: String) -> [String]? {
+        guard case .shortcut(let shortcut) = SymbolicHotkeys.lookup(name, in: SymbolicHotkeys.userSettings())
+        else { return nil }
+        let key = KeyboardLayout.fixedKeyCodes.first { $0.value == shortcut.keyCode && !$0.key.isModifier }?.key
+        return shortcut.modifiers.map(\.name) + [key?.name ?? "keycode_\(shortcut.keyCode)"]
+    }
+}
+
 /// The system shortcuts the `hotkey` command can name, and the keys the user has set for them.
 ///
 /// macOS keeps these in the preference domain `com.apple.symbolichotkeys`, under
