@@ -257,3 +257,16 @@ final class FakeEnvironment: HelperEnvironment {
         #expect(handoff.state == .listening)
     }
 }
+
+extension HelperHandoffTests {
+    @Test func takesTheShortcutBackWhileTheSystemStillListsTheFlyHighThatQuit() {
+        handoff.start()
+        #expect(startApp(7))
+        appKey.release()
+        // The process is gone; the system's list of running apps has not caught up.
+        environment.exitWatchers.removeValue(forKey: 7)?()
+        #expect(handoff.state == .listening)
+        #expect(helperKey.held == .default)
+        #expect(environment.published.last == true)
+    }
+}

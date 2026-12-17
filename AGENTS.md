@@ -491,9 +491,21 @@ helper switched on, it also does so after FlyHigh was quit: the helper opens Fly
 - **The handoff.** The app claims the shortcut when it starts by posting a Darwin notification
   (`notify(3)`) that carries its process id. The helper lets go at once and watches that
   process; when it exits, by quitting or crashing, the helper takes the shortcut again. The
-  helper publishes whether it holds the shortcut the same way, so a refused app can tell its own
-  helper (wait a few milliseconds) from another app (report it). A helper that holds on for a
-  second is ended; launchd starts it again. The names are in `ShortcutHandoff.swift`.
+  helper publishes the same way that it holds the shortcut, as its own process id (0 when it
+  holds nothing), so a refused app can tell its own helper (wait a few milliseconds) from
+  another app (report it). The number is believed only while that process exists: a killed
+  helper's number stays behind. A helper that holds on for a second is ended; launchd starts it
+  again. The names are in `ShortcutHandoff.swift`.
+- **Why the handover cannot stall** (FLY-45). The helper takes the shortcut only once its run
+  loop runs, because a claim reaches it on the main queue: a helper that took it during its own
+  start, which takes a second or more on a busy Mac, held it through FlyHigh's whole wait. A
+  FlyHigh that was refused watches the other FlyHighs and helpers that run, and asks again when
+  one of them exits, so the shortcut is not left to nobody when an older FlyHigh quit after it
+  started or a stuck helper was ended. The system's notice that an app quit did not do this:
+  it never brought the shortcut back after an older FlyHigh quit. And the
+  helper does not yield to a FlyHigh that just exited: the system lists an app for a moment
+  after its process is gone, and yielding to it again left the shortcut held by nobody while
+  the helper went round that loop.
 - **The shortcut is saved** in the app's preferences (`in.turtlebyte.flyhigh`, key
   `flyhigh.shortcut`, a Carbon key code and modifier mask). The helper reads it each time it
   starts to listen. Only the app changes it, and the helper listens only while the app is not
@@ -553,6 +565,13 @@ not be running. It restores the saved shortcut and both switches when it ends.
   otherwise) through System Events and watches FlyHigh's command bar: FlyHigh opens with the bar
   when it was quit, and one press is one toggle when it runs. It types real keys and the bar
   takes the keyboard: hands off the Mac. `ARGS='--press real'` waits for a person to press.
+- `--handover N` starts FlyHigh six times a round, N rounds, instead of the steps: with the
+  helper holding the shortcut, a second FlyHigh started before the first quits (as FlyHigh
+  restarts itself after a permission changed), quit and started again at once, crashed and
+  started again at once, the helper only just started again by launchd, and no helper running.
+  Each start passes when within 3 seconds the helper says it holds nothing, the shortcut is
+  held and no other FlyHigh is left, and it is still so 1.3 seconds later. It presses nothing.
+  The virtual Mac's check `shortcut-handover` runs it.
 - `--press real` runs in the virtual Mac, where the check `shortcut-helper` presses the guest's
   keyboard each time the tool asks: 27 steps passed there on 18 December 2026. `--press
   simulated` has not been run.
@@ -1362,6 +1381,7 @@ was measured in the guest and is not a speed number.
 | `permissions` | A new build keeps the Screen Recording and Accessibility grants of the guest |
 | `posted-shortcut` | Keys posted with FlyHigh's signed identity fire another app's global shortcut, FlyHigh's own Control+Space and the system's Spotlight (FLY-4) |
 | `settings-pages` | Privacy & Security is refused by every way in: the sidebar, a search result, a link given to `open`, a link typed, and at the first action after a link in another app opened it. Real clicks and typing; the page is read from outside FlyHigh |
+| `shortcut-handover` | `flyhigh-shortcut-check --handover`: FlyHigh starts 24 times (4 rounds of six ways it meets its helper) and the shortcut ends with it every time, within 3 seconds, and stays so. Presses nothing |
 | `shortcut-helper` | `flyhigh-shortcut-check --press real` with the shortcut really pressed: with FlyHigh quit the helper opens it with the command bar, with FlyHigh running one press is one toggle; and its twenty steps of who holds the shortcut |
 | `speed-bench` | The speed bench's 20 turns of capture, stand-in model and hands complete and leave the pointer where it was; the capture bench's checks on real pictures hold |
 
@@ -1375,9 +1395,7 @@ Known failures on 18 December 2026, each marked in its check:
 
 One thing is printed and not judged, because it fails only some of the time: opening a menu of
 the menu bar with the pointer left alone (`hands-apps`, FLY-44). The check opens menus with the
-pointer taken over where it needs one open. Seen the same day in a run of every check, once
-in three: the helper did not let go of the shortcut within three seconds of FlyHigh starting
-(`shortcut-helper`, step 12 of 27).
+pointer taken over where it needs one open.
 
 ### What still needs a real Mac and a person
 
@@ -1563,8 +1581,11 @@ by git and must never be committed or published.
   60, 61, 64 and 65 were at places 46, 47, 50 and 51. Entries the user never changed are missing
   from the preferences, or have `enabled` and no keys.
 - A Darwin notification's state (`notify_set_state`) lasts only while some process has the
-  name registered. Set it and cancel the token, and the next reader gets 0. So a process that
-  publishes a state keeps its token, and the state vanishes when the process dies.
+  name registered. Set it and cancel the token, and the next reader gets 0. Every process that
+  reads it registers the name too, so a state can outlive the process that set it: a killed
+  helper's "I hold the shortcut" stayed behind while FlyHigh ran (virtual Mac, 18 December
+  2026). A state that must die with its process is that process's id, and readers ask whether
+  it is still there.
 - `SMAppService.agent(plistName:).register()` from an ad-hoc signed app starts the agent within
   a second, with status `enabled` and no approval step. A job with `KeepAlive` set to
   `SuccessfulExit` false is started again within twenty seconds of `kill -9`, and not after

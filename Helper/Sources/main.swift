@@ -24,8 +24,9 @@ final class Environment: HelperEnvironment {
     private var exitSources: [pid_t: any DispatchSourceProcess] = [:]
 
     func runningApp() -> pid_t? {
+        // The system lists an app for a moment after its process is gone: ask for the process.
         NSRunningApplication.runningApplications(withBundleIdentifier: ShortcutHandoff.appBundleID)
-            .first { !$0.isTerminated }?.processIdentifier
+            .first { !$0.isTerminated && kill($0.processIdentifier, 0) == 0 }?.processIdentifier
     }
 
     func isApp(_ pid: pid_t) -> Bool {
@@ -65,7 +66,7 @@ final class Environment: HelperEnvironment {
     }
 
     func publish(holding: Bool) {
-        ShortcutHandoff.helperHolds.post(holding ? 1 : 0)
+        ShortcutHandoff.helperHolds.post(holding ? UInt64(getpid()) : 0)
         log.info("\(holding ? "holding the shortcut" : "not holding the shortcut", privacy: .public)")
     }
 
@@ -81,6 +82,7 @@ let environment = Environment()
 let handoff = HelperHandoff(hotKey: GlobalHotKey(), environment: environment)
 
 ShortcutHandoff.claim.observe { pid in
+    log.info("FlyHigh \(pid) claims the shortcut")
     handoff.claimed(by: pid_t(truncatingIfNeeded: pid))
 }
 
@@ -112,7 +114,15 @@ deletionSource.setEventHandler {
 }
 if appFolder >= 0 { deletionSource.resume() }
 
-handoff.start()
+// The shortcut is taken only once the run loop runs, because only then is a claim heard: it
+// arrives on the main queue. Starting up takes most of a second, longer on a busy Mac, and a
+// helper that held the shortcut through it left FlyHigh waiting, then ended as stuck (FLY-45).
+// Nothing is lost by it: a press is not heard before the run loop runs either.
+let launched = NotificationCenter.default.addObserver(
+    forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main
+) { _ in
+    DispatchQueue.main.async { MainActor.assumeIsolated { handoff.start() } }
+}
 // Switched off (the app unregistered it) or logging out: launchd asks it to leave. Say that
 // nothing is held on the way out.
 signal(SIGTERM, SIG_IGN)

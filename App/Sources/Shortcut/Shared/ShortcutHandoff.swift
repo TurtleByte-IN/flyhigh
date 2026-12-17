@@ -28,14 +28,24 @@ enum ShortcutHandoff {
 
     /// The app's claim. Its state is the claiming app's process id.
     static let claim = Signal(name: "in.turtlebyte.flyhigh.shortcut.claim")
-    /// 1 while the helper holds, or is about to take, the shortcut; 0 otherwise.
+    /// The helper's process id while it holds, or is about to take, the shortcut; 0 otherwise.
+    /// Read it through `holdingHelper`.
     static let helperHolds = Signal(name: "in.turtlebyte.flyhigh.shortcut.helper-holds")
+
+    /// The helper that says it holds the shortcut, if that process still exists. The number
+    /// alone is not believed: a helper that was killed leaves it behind for as long as any
+    /// other process, FlyHigh itself for one, has the name registered.
+    static var holdingHelper: pid_t? {
+        let pid = pid_t(truncatingIfNeeded: helperHolds.value)
+        return pid > 0 && kill(pid, 0) == 0 ? pid : nil
+    }
 
     /// A named number every process of this user can read, and be told about when it changes.
     ///
-    /// The system keeps the number only while some process has the name registered, so each
-    /// process registers once and never lets go. That is also what makes it safe: when the
-    /// helper dies, however it dies, the number it set is gone and reads as 0.
+    /// The system keeps the number while some process has the name registered, so each process
+    /// registers once and never lets go. A number can therefore outlive the process that set
+    /// it; whoever sets one that must not sets its own process id, and readers ask whether
+    /// that process is still there.
     final class Signal: Sendable {
         let name: String
         private let token: Int32
