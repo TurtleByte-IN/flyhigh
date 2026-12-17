@@ -24,6 +24,12 @@ targets:
       - App/Sources
       - App/AppIcon.icon
       - App/Assets.xcassets
+      # The launchd job that runs the shortcut helper; registered by name with SMAppService.
+      - path: Helper/in.turtlebyte.flyhigh.helper.plist
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchAgents
     dependencies:
       - package: FlyHighModules
         product: Capture
@@ -31,6 +37,12 @@ targets:
         product: Hands
       - package: FlyHighModules
         product: Hearing
+      - target: FlyHighHelper
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: in.turtlebyte.flyhigh
@@ -43,3 +55,20 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/FlyHigh.entitlements
         # Signing is chosen by the Makefile: Developer ID when the keychain has one, else ad hoc.
         CODE_SIGN_STYLE: Manual
+  # The shortcut helper: keeps the keyboard shortcut alive while FlyHigh is not running. It
+  # compiles the hot key and the handoff from the app's own sources, so both ends agree.
+  FlyHighHelper:
+    type: application
+    platform: macOS
+    sources:
+      - Helper/Sources
+      - App/Sources/Shortcut/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: in.turtlebyte.flyhigh.helper
+        PRODUCT_NAME: FlyHighHelper
+        INFOPLIST_FILE: Helper/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        ENABLE_HARDENED_RUNTIME: true
+        CODE_SIGN_STYLE: Manual
+        SKIP_INSTALL: true

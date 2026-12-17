@@ -876,9 +876,11 @@ it; source is not. If a piece is ever copied, its notice goes with it.
 ## 5. What this means for FlyHigh
 
 Tilak's decisions of 17 December 2026 stand as given in the brief: MIT, the user's own key, no
-server of ours, macOS 26 on Apple silicon, one native Swift app in one process, the model behind
-one module, and both a turn-based engine and an always-listening engine with the bench choosing
-the default. Nothing below changes them.
+server of ours, macOS 26 on Apple silicon, one native Swift app whose loop runs in one process,
+the model behind one module, and both a turn-based engine and an always-listening engine with
+the bench choosing the default. Nothing below changes them. On the same day he decided that a
+small login helper keeps the keyboard shortcut alive after FlyHigh is quit, as Skydive's does
+(1.1); it is the only other program FlyHigh has.
 
 ### 5.1 Capture
 
@@ -1001,8 +1003,8 @@ the default. Nothing below changes them.
 These are not decided anywhere. Each is his.
 
 1. **The shortcut after quitting.** Skydive keeps its shortcut alive with a small login helper
-   (1.1). FlyHigh is one process with no helper daemon. Is it right that the shortcut works only
-   while FlyHigh is running?
+   (1.1). Decided by Tilak on 17 December 2026: FlyHigh has such a helper too (FLY-16; AGENTS.md,
+   "The shortcut and its helper").
 2. **Typing in the always-listening engine.** Gemini Live Duplex takes no typed text during a
    session (3.4). Should typed requests in that engine go to the turn-based engine instead, or is
    that engine voice only?

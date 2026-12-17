@@ -9,7 +9,7 @@ status=0
 # only_in <directory> <what> <extended regular expression>
 only_in() {
 	local home="$1" what="$2" pattern="$3" hits
-	hits=$(grep -rnE --include='*.swift' "$pattern" Sources App | grep -v "^$home/" || true)
+	hits=$(grep -rnE --include='*.swift' "$pattern" Sources App Helper | grep -v "^$home/" || true)
 	if [ -n "$hits" ]; then
 		echo "Boundary broken: $what belongs in $home only."
 		echo "$hits"
@@ -27,6 +27,7 @@ only_in Sources/Hands "posting input and accessibility" "${import}ApplicationSer
 only_in Sources/Hands "the keyboard layout" 'TISCopy|TISGetInputSourceProperty|UCKeyTranslate'
 only_in Sources/Model "talking to a model provider" "URLSession|${import}(Network|FoundationNetworking)"
 only_in Sources/Model "the Keychain" "${import}Security|SecItem(Add|Update|Delete|CopyMatching)"
+only_in App/Sources/Shortcut "login items" "${import}ServiceManagement"
 
 # Safety is pure Swift: it decides from plain values and uses no system framework.
 hits=$(grep -rnE --include='*.swift' "${import}" Sources/Safety | grep -vE "import[[:space:]]+(Foundation|Synchronization|Clocks)$" || true)

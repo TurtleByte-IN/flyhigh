@@ -13,7 +13,7 @@ ifeq ($(strip $(SIGN_IDENTITY)),)
 SIGN_IDENTITY := -
 endif
 
-.PHONY: help app run permissions test bench bench-hearing check project clean
+.PHONY: help app run permissions test bench bench-hearing shortcut-check check project clean
 
 help:
 	@echo "make app          build FlyHigh.app ($(APP))"
@@ -22,6 +22,7 @@ help:
 	@echo "make test         run the tests"
 	@echo "make bench        run the speed bench; pass options as ARGS='--runs 50'"
 	@echo "make bench-hearing  time speech to text on recorded phrases; options as ARGS='--runs 10'"
+	@echo "make shortcut-check  build the app and try the shortcut helper on this Mac; ARGS='--help' lists options"
 	@echo "make check        what CI runs: module boundaries, tests, app build"
 	@echo "make project      generate FlyHigh.xcodeproj to open in Xcode"
 
@@ -59,6 +60,12 @@ bench:
 bench-hearing:
 	swift build -c release --product flyhigh-bench
 	.build/release/flyhigh-bench hearing $(ARGS)
+
+# Switches the helper on, starts and kills the app and the helper, and asks the system who holds
+# the shortcut after each step. Posts no input unless asked to with ARGS='--press simulated'.
+shortcut-check: app
+	swift build -c release --product flyhigh-shortcut-check
+	.build/release/flyhigh-shortcut-check --app $(APP) $(ARGS)
 
 check:
 	Scripts/check-boundaries
