@@ -43,38 +43,87 @@ enum Restricted: CaseIterable { case passwords, keychain, privacy, terminals }
     var tab = 0
     var step = 0
     var closeSetup: (() -> Void)?
+    var resize: ((CGSize, Bool) -> Void)?
+    var windowSize: CGSize {
+        setup ? (step == 0 ? ShellResize.welcome : ShellResize.steps) : ShellResize.settings
+    }
 
     init(shortcut: (any ShortcutControlling)?) { self.shortcut = ShortcutEditor(shortcut) }
 }
 
-extension Color {
-    static let current = Color(red: 72 / 255, green: 65 / 255, blue: 187 / 255)
+private struct NavigationItem {
+    let title: LocalizedStringKey
+    let symbol: String
+    init(_ title: LocalizedStringKey, _ symbol: String) {
+        self.title = title
+        self.symbol = symbol
+    }
 }
 
 struct ShellView: View {
     @Bindable var shell: Shell
-    private let tabs: [LocalizedStringKey] = ["Models", "Shortcut", "Speed", "Voice", "Privacy", "Safety", "About"]
+    private let tabs = [
+        NavigationItem("Models", "square.3.layers.3d"), NavigationItem("Shortcut", "command"),
+        NavigationItem("Speed", "speedometer"), NavigationItem("Voice", "mic"),
+        NavigationItem("Privacy", "lock"), NavigationItem("Safety", "checkmark.shield"),
+        NavigationItem("About", "info.circle")
+    ]
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                if shell.setup {
-                    SetupView(shell: shell)
-                } else {
-                    Picker("Settings", selection: $shell.tab) {
-                        ForEach(tabs.indices, id: \.self) { index in Text(tabs[index]).tag(index) }
-                    }.pickerStyle(.segmented).labelsHidden().tint(Color.current)
-                    Heading(title: tabs[shell.tab])
-                    settings
+        Group {
+            if shell.setup {
+                SetupView(shell: shell)
+            } else {
+                HStack(spacing: 0) {
+                    sidebar
+                    Divider()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text(tabs[shell.tab].title).font(.system(size: 18, weight: .semibold))
+                                .accessibilityAddTraits(.isHeader).padding(.bottom, 8)
+                            settings
+                        }.padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 32)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }.id(shell.tab)
                 }
-            }.padding(shell.setup ? 40 : 28).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .background(contrast == .increased ? Color(nsColor: .textBackgroundColor) : Color(nsColor: .windowBackgroundColor))
-        .tint(scheme == .dark ? Color(red: 0.67, green: 0.67, blue: 1) : Color.current)
-        .controlSize(.large).font(.system(size: 15))
-        .frame(minWidth: 680, minHeight: 500)
-        .onChange(of: shell.setup) { _, setup in NSApp.keyWindow?.title = setup ? String(localized: "FlyHigh Setup") : String(localized: "FlyHigh Settings") }
+        .background(contrast == .increased ? Color(nsColor: .textBackgroundColor) :
+            (scheme == .dark ? Color(red: 0.145, green: 0.149, blue: 0.165) : Color(white: 0.98)))
+        .tint(.blue)
+        .onChange(of: shell.windowSize) { old, size in
+            shell.resize?(size, old != ShellResize.settings && size != ShellResize.settings)
+        }
+        .onChange(of: shell.setup) { _, setup in
+            NSApp.keyWindow?.title = setup ? String(localized: "FlyHigh Setup") : String(localized: "FlyHigh Settings")
+        }
+    }
+
+    private var sidebar: some View {
+        ScrollView {
+            VStack(spacing: 2) {
+                ForEach(tabs.indices, id: \.self) { index in
+                    let selected = shell.tab == index
+                    Button {
+                        shell.tab = index
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: tabs[index].symbol).frame(width: 17)
+                                .foregroundStyle(selected ? Color.blue : .primary).accessibilityHidden(true)
+                            Text(tabs[index].title).fontWeight(selected ? .semibold : .regular)
+                        }
+                        .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                        .background(selected ? Color.blue.opacity(contrast == .increased ? 0.42 : 0.18) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                        .padding(.top, index == tabs.count - 1 ? 16 : 0)
+                }
+            }.padding(.horizontal, 15).padding(.top, 56)
+        }
+        .frame(width: 192)
+        .background(scheme == .dark ? Color(red: 0.125, green: 0.13, blue: 0.15) : Color(red: 0.92, green: 0.925, blue: 0.945))
     }
 
     @ViewBuilder private var settings: some View {
@@ -127,7 +176,7 @@ struct AppMark: View {
 struct Heading: View {
     let title: LocalizedStringKey
     var body: some View {
-        Text(title).font(.custom("AvenirNext-Bold", size: 30)).tracking(-1.2).accessibilityAddTraits(.isHeader)
+        Text(title).font(.custom("AvenirNext-Bold", size: 26)).tracking(-1).accessibilityAddTraits(.isHeader)
     }
 }
 

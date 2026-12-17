@@ -5,7 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let commandPanel = CommandPanel()
     private let shell = Shell(shortcut: makeShortcutController())
-    private var window: NSWindow?
+    private var window: ShellWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let image = NSImage(named: "MenuBarQuill") {
@@ -89,15 +89,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         shell.step = step
         shell.tab = 0
         if window == nil {
-            let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 520),
-                                 styleMask: [.titled, .closable, .resizable, .miniaturizable],
-                                 backing: .buffered, defer: false)
+            let panel = ShellWindow(shell: shell)
             panel.delegate = self
-            panel.isReleasedWhenClosed = false
-            panel.center()
             window = panel
         }
-        window?.contentView = NSHostingView(rootView: ShellView(shell: shell))
+        window?.fit(shell.windowSize, animate: false)
         window?.title = setup ? String(localized: "FlyHigh Setup") : String(localized: "FlyHigh Settings")
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
@@ -105,7 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func windowWillClose(_ notification: Notification) {
         shell.shortcut.stop()
-        window?.contentView = nil
+        window?.stopMotion()
+        shell.resize = nil
         window = nil
     }
 

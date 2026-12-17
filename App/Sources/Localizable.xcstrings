@@ -1,10 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ %@ in System Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@ in System Settings"
+          }
+        }
+      }
+    },
     "%lld seconds remaining" : {
 
     },
     "%llds" : {
+
+    },
+    "○ Order prints\n○ Call the studio" : {
+
+    },
+    "✓ Order prints\n○ Call the studio" : {
 
     },
     "About" : {
@@ -13,10 +29,16 @@
     "Accessibility" : {
 
     },
+    "Account" : {
+
+    },
     "Add a key" : {
 
     },
     "After allowing Screen Recording, restart FlyHigh to apply the change." : {
+
+    },
+    "Allow" : {
 
     },
     "Allow access" : {
@@ -46,6 +68,9 @@
     "Anthropic · Claude Haiku 5.5" : {
 
     },
+    "API key" : {
+
+    },
     "API key saved in Keychain" : {
 
     },
@@ -53,9 +78,6 @@
 
     },
     "Balanced" : {
-
-    },
-    "Call the studio" : {
 
     },
     "Cancel" : {
@@ -70,19 +92,19 @@
     "Checking…" : {
 
     },
-    "Choose a model" : {
-
-    },
     "Choose an app before starting a task." : {
 
     },
     "Choose app…" : {
 
     },
+    "Click and type on your behalf" : {
+
+    },
     "Command" : {
 
     },
-    "Complete" : {
+    "Connect with" : {
 
     },
     "Continue" : {
@@ -101,6 +123,9 @@
 
     },
     "Cut" : {
+
+    },
+    "Data sharing" : {
 
     },
     "Delete permanently" : {
@@ -163,9 +188,6 @@
     "FlyHigh Setup" : {
 
     },
-    "Free · MIT license" : {
-
-    },
     "Get started" : {
 
     },
@@ -175,9 +197,6 @@
     "Hide command bar" : {
 
     },
-    "Incomplete" : {
-
-    },
     "Keep the shortcut after quitting FlyHigh" : {
 
     },
@@ -185,6 +204,9 @@
 
     },
     "Listen" : {
+
+    },
+    "Listen to commands · Optional" : {
 
     },
     "Listening" : {
@@ -205,7 +227,7 @@
     "Mark “Order prints” complete" : {
 
     },
-    "Microphone · Optional" : {
+    "Microphone" : {
 
     },
     "Models" : {
@@ -215,6 +237,9 @@
 
     },
     "No FlyHigh server. FlyHigh charges nothing. Your provider may bill you separately." : {
+
+    },
+    "Not allowed" : {
 
     },
     "Not connected" : {
@@ -241,22 +266,10 @@
     "Open FlyHigh →" : {
 
     },
-    "Open Microphone settings" : {
-
-    },
-    "Open settings for %@" : {
-
-    },
-    "Open Settings…" : {
-
-    },
     "OpenAI · GPT-6.1 Terra" : {
 
     },
     "OpenAI stores requests to continue the task." : {
-
-    },
-    "Order prints" : {
 
     },
     "Password managers" : {
@@ -340,6 +353,9 @@
     "Resume paused task" : {
 
     },
+    "Revoke" : {
+
+    },
     "Run" : {
 
     },
@@ -361,6 +377,9 @@
     "Screen Recording" : {
 
     },
+    "See the app you’re working in" : {
+
+    },
     "Select All" : {
 
     },
@@ -368,9 +387,6 @@
 
     },
     "Set your shortcut" : {
-
-    },
-    "Settings" : {
 
     },
     "Settings…" : {
@@ -416,6 +432,9 @@
 
     },
     "Step %lld of 5" : {
+
+    },
+    "Step 2 of 5" : {
 
     },
     "Task control isn’t connected yet." : {

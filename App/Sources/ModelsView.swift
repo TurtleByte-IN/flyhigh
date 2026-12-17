@@ -51,13 +51,44 @@ import SwiftUI
 struct ModelsView: View {
     let models: Models
     let privacy: PrivacyChoice
+    var setup = false
     @State private var key = ""
     @State private var localName = ""
     @State private var removing = false
     private var choice: ModelChoice { models.settings.choice }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: setup ? .center : .leading, spacing: setup ? 12 : 16) {
+            VStack(spacing: 10) {
+                HStack {
+                    if !setup { Text("Provider and model"); Spacer() }
+                    providerPicker
+                }
+                if choice.providerID == .openAI || choice.providerID == .anthropic {
+                    if !setup { Divider() }
+                    HStack {
+                        if !setup { Text("Connect with"); Spacer() }
+                        Text("API key").fontWeight(.medium)
+                    }
+                }
+            }.accountGroup(setup: setup)
+            if !setup { Text("Account").fontWeight(.semibold).padding(.top, 8) }
+            account.accountGroup(setup: setup)
+            if !setup { Text("Data sharing").fontWeight(.semibold).padding(.top, 8) }
+            Destination(models: models, privacy: privacy)
+                .multilineTextAlignment(setup ? .center : .leading)
+                .frame(maxWidth: setup ? 464 : .infinity, alignment: setup ? .center : .leading)
+        }
+        .disabled(models.busy)
+        .task(id: choice) {
+            localName = choice.providerID == .local ? choice.model : ""
+            await models.perform(.load)
+        }
+        .onDisappear { key = "" }
+    }
+
+    private var providerPicker: some View {
+        Group {
             Picker("Provider and model", selection: Binding(get: { choice }, set: { next in
                 key = ""
                 models.select(next)
@@ -70,8 +101,13 @@ struct ModelsView: View {
                     Text(choice.model).tag(choice)
                 }
             }
-            Divider()
-            Destination(models: models, privacy: privacy)
+            .font(setup ? .system(size: 24, weight: .semibold) : .body)
+            .labelsHidden()
+        }
+    }
+
+    private var account: some View {
+        VStack(alignment: setup ? .center : .leading, spacing: 12) {
             if choice.providerID == .local {
                 Text(models.settings.localBaseURL).textSelection(.enabled)
                 HStack {
@@ -106,15 +142,21 @@ struct ModelsView: View {
                 Button("Check again") { Task { await models.perform(.load) } }
             }
         }
-        .disabled(models.busy)
-        .task(id: choice) {
-            localName = choice.providerID == .local ? choice.model : ""
-            await models.perform(.load)
-        }
-        .onDisappear { key = "" }
     }
 
     private var trimmedName: String { localName.trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+private extension View {
+    @ViewBuilder func accountGroup(setup: Bool) -> some View {
+        if setup {
+            self
+        } else {
+            padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.background, in: RoundedRectangle(cornerRadius: 11))
+                .overlay(RoundedRectangle(cornerRadius: 11).stroke(.primary.opacity(0.1)))
+        }
+    }
 }
 
 struct Destination: View {

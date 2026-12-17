@@ -34,7 +34,8 @@ make run     # builds and opens it
 
 Open FlyHigh from the menu bar. Choose **Run setup** to repeat setup, or **Settings** to
 change your model, shortcut or screen sharing. One-app sharing requires you to pick an app.
-Verification sends the key directly to its provider. FlyHigh saves it in your login Keychain.
+Under **Models**, verify your key in **Account**. Verification sends it directly to its provider.
+FlyHigh saves it in your login Keychain. **Data sharing** says who receives your requests and pictures.
 
 FlyHigh includes a small helper that keeps that shortcut working after you quit FlyHigh:
 pressing it opens FlyHigh again. The helper is off until you switch it on, does nothing but

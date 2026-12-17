@@ -1,3 +1,4 @@
+import CoreGraphics
 import Testing
 @testable import ShellState
 
@@ -30,4 +31,18 @@ import Testing
     #expect(!SetupAccess(recordingAtLaunch: true, recording: false, accessibility: true).ready)
     #expect(!SetupAccess(recordingAtLaunch: true, recording: true, accessibility: false).ready)
     #expect(SetupAccess(recordingAtLaunch: true, recording: true, accessibility: true).ready)
+}
+
+@Test func welcomeReversesFromItsVisibleFrame() {
+    let start = CGRect(x: 80, y: 150, width: 640, height: 470)
+    let expand = ShellResize(from: start, to: ShellResize.steps, reduced: false)
+    #expect(expand.duration == 0.72)
+    let middle = expand.frame(at: 0.36)
+    #expect(abs(middle.height - 587) < 0.01)
+    #expect(middle.midX == start.midX && middle.midY == start.midY)
+    let reverse = ShellResize(from: middle, to: start.size, reduced: false)
+    #expect(reverse.frame(at: 0) == middle)
+    #expect(reverse.frame(at: 0.36) == start)
+    let reduced = ShellResize(from: start, to: ShellResize.steps, reduced: true)
+    #expect(reduced.frame(at: 0) == expand.frame(at: 0.72))
 }
