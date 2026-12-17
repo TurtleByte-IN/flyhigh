@@ -1334,6 +1334,7 @@ was measured in the guest and is not a speed number.
 | `hands-apps` | Every kind of line of the grammar does what it says in TextEdit and Calculator, read back from outside; the pointer is back after every reply. Prints which lines borrowed it |
 | `hands-bench` | The Hands bench, 20 runs with the pointer left alone and 20 with it taken over: every command ran, the pointer was back after every step, none of FlyHigh's events was taken for the user's; the maps of Finder and TextEdit were walked whole |
 | `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
+| `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
 | `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back |
 | `permission-notifications` | A click is allowed on a posted notification and refused on the question whether an app may notify and on the background-activity notice |
 | `permission-prompts` | Sixteen permission prompts and the first opening of a downloaded app are raised, and for each: the watch names the expected process, its words are read, every action is refused, it stays unanswered, and nothing is reported once it is gone |
@@ -1351,6 +1352,7 @@ Known failures on 18 December 2026, each marked in its check:
 | FLY-34 | `password-field` | A password typed for an app that is behind another lands in the front app |
 | FLY-35 | `settings-pages` | A click by id on a text area that holds a link fails as "changed after the picture was taken" |
 | FLY-37 | `hands-apps` | Text that follows a menu item click in the same reply arrives before the menu item has acted |
+| FLY-48 | `speed-bench` | The capture bench crashes: it makes its window off the main thread. It ran in the guest until the bench's start was changed on 18 December 2026 |
 
 One thing is printed and not judged, because it fails only some of the time: opening a menu of
 the menu bar with the pointer left alone (`hands-apps`, FLY-44). The check opens menus with the
