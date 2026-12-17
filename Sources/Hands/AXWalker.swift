@@ -20,30 +20,44 @@ struct AXWalker {
         var isPartial = false
         var unresponsive = false
         var visited = 0
+        /// Menus found open that the app had not reported (`findOpenMenus`), outermost first.
+        var menusFoundOpen: [AXElement] = []
     }
 
     var limits = Limits()
-    /// The identifier of the app's list of pages (`PartLayout.navigatorIdentifier`), for an app
-    /// whose parts are told apart. An element in that list opens the part its identifier names.
-    var navigatorIdentifier: String?
+    /// How the app's list of pages is found, for an app whose parts are told apart. An element
+    /// in that list opens the part its identifier names; a row there opens the part named by the
+    /// first identifier inside it, as the part reader reads a selected row.
+    var partLayout: PartLayout?
 
     private var result = Result()
     private var started = Instant.now
     private var focused: AXElement?
     private var insideNavigator = false
+    /// Inside what holds the list of pages, and whether its first list was met already.
+    private var insideHolder = false
+    private var holderListMet = false
+    /// The row of the list of pages being walked, and its depth.
+    private var navigatorRow: (index: Int, depth: Int)?
 
     /// The read made for every element: one message to the app.
-    private static let attributes = [
+    fileprivate static let attributes = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
         kAXEnabledAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXPlaceholderValueAttribute,
         kAXIdentifierAttribute,
     ]
 
-    /// `openMenus` are the menus the app reported open, outermost first.
-    mutating func walk(application: AXElement, openMenus: [AXElement]) -> Result {
+    /// `openMenus` are the menus the app reported open, outermost first. `findOpenMenus` also
+    /// looks for menus that opened before anyone listened for the app's word (FLY-36): the
+    /// menu of the menu bar's selected item, and a menu shown for the focused element or for
+    /// the app itself, as a context menu is. A few messages more; for the first walk of an app.
+    mutating func walk(application: AXElement, openMenus: [AXElement], findOpenMenus: Bool = false) -> Result {
         result = Result()
         started = .now
         insideNavigator = false
+        insideHolder = false
+        holderListMet = false
+        navigatorRow = nil
 
         let (values, error) = application.values([
             kAXFocusedUIElementAttribute, kAXFocusedWindowAttribute, kAXWindowsAttribute, kAXMenuBarAttribute,
@@ -58,7 +72,13 @@ struct AXWalker {
         let windows = AXElement.elements(values[2]) ?? []
         let menuBar = AXElement.element(values[3])
 
-        for menu in openMenus {
+        var menus = openMenus
+        if findOpenMenus {
+            result.menusFoundOpen = Self.menusOpen(application: application, menuBar: menuBar, focused: focused)
+                .filter { !openMenus.contains($0) }
+            menus += result.menusFoundOpen
+        }
+        for menu in menus {
             visit(menu, layer: .menu, depth: 0, clip: nil, nameSink: nil)
         }
         // The menu bar before the windows: it is small, and a window that hits a limit must
@@ -79,11 +99,37 @@ struct AXWalker {
     /// The app did not answer a call within the messaging timeout.
     struct NoAnswer: Error {}
 
+    /// Menus open now, found without the app's word. A menu bar item's menu is its child
+    /// whether open or not; the item is selected while it is open. A context menu is a child
+    /// of what it was shown for: in TextEdit (macOS 26.6.2) of the text area, which had the
+    /// keyboard. Not found: a context menu of an element without the keyboard, and the open
+    /// submenu of an open menu; the app's word of them is still heard once the map listens.
+    private static func menusOpen(application: AXElement, menuBar: AXElement?, focused: AXElement?) -> [AXElement] {
+        var menus: [AXElement] = []
+        for item in menuBar?.elements(kAXSelectedChildrenAttribute) ?? [] {
+            menus += (item.elements(kAXChildrenAttribute) ?? []).filter { $0.string(kAXRoleAttribute) == kAXMenuRole }
+        }
+        // An element with many children is a list or a canvas, not what a menu was shown for;
+        // asking each child its role would cost a message apiece.
+        for holder in [focused, application].compactMap(\.self) {
+            guard let children = holder.elements(kAXChildrenAttribute), children.count <= 8 else { continue }
+            for child in children where child.string(kAXRoleAttribute) == kAXMenuRole && !menus.contains(child) {
+                menus.append(child)
+            }
+        }
+        return menus
+    }
+
     /// Reads one element again, for an update that needs no walk. `nil` when it is gone or is
     /// not something the map lists. An app that does not answer says nothing about the
     /// element, so that is thrown and not taken for gone.
+    ///
+    /// The name is the one a walk would give: an element with no name of its own is named
+    /// from inside by the walk's own rule (`nameInside`), and one the walk never looks into,
+    /// a text area for one, stays nameless. `knownName` is the name the last walk gave, kept
+    /// where the inside could not be read to its end.
     static func read(
-        _ element: AXElement, layer: MapLayer, focused: AXElement?
+        _ element: AXElement, layer: MapLayer, focused: AXElement?, knownName: String
     ) throws(NoAnswer) -> ScannedElement<AXElement>? {
         let (values, error) = element.values(attributes)
         if error.isUnresponsive { throw NoAnswer() }
@@ -93,7 +139,13 @@ struct AXWalker {
         else { return nil }
         var name = (values[2] as? String).nonEmpty ?? (values[3] as? String).nonEmpty
             ?? (values[7] as? String).nonEmpty ?? windowButtonName(values[1] as? String) ?? ""
-        if name.isEmpty { name = firstText(in: element, depth: 0) ?? "" }
+        if name.isEmpty {
+            switch nameInside(of: element, role: role) {
+            case .found(let inside): name = inside
+            case .nothing: break
+            case .unsure: name = knownName
+            }
+        }
         return ScannedElement(
             key: element, role: word, name: name, frame: CGRect(origin: position, size: size),
             isSecure: values[1] as? String == kAXSecureTextFieldSubrole,
@@ -142,6 +194,10 @@ struct AXWalker {
 
         let ownName = (values[2] as? String).nonEmpty ?? (values[3] as? String).nonEmpty
         let identifier = (values[8] as? String).nonEmpty
+        if let row = navigatorRow, let identifier, depth - row.depth <= AppParts.rowDepth,
+           result.elements[row.index].opensPart == nil {
+            result.elements[row.index].opensPart = identifier
+        }
         var sink = nameSink
         var included = false
         if let word = Self.roleWord(role: role, subrole: subrole), let frame, frame.width >= 1, frame.height >= 1 {
@@ -172,19 +228,26 @@ struct AXWalker {
         if let frame, frame.width > 0, frame.height > 0, Self.clippingRoles.contains(role) {
             childClip = clip.map { $0.intersection(frame) } ?? frame
         }
-        let children: [AXElement]?
-        switch role {
-        case kAXTableRole, kAXOutlineRole:
-            children = element.elements(kAXVisibleRowsAttribute) ?? element.elements(kAXChildrenAttribute)
-        case kAXListRole:
-            children = element.elements(kAXVisibleChildrenAttribute) ?? element.elements(kAXChildrenAttribute)
-        default:
-            children = element.elements(kAXChildrenAttribute)
-        }
-        guard let children else { return }
 
-        let isNavigator = navigatorIdentifier != nil && identifier == navigatorIdentifier
+        var isNavigator = false
+        if let partLayout, AppParts.listRoles.contains(role) {
+            isNavigator = !insideNavigator
+                && partLayout.isNavigator(identifier: identifier, firstListInsideHolder: insideHolder && !holderListMet)
+            if insideHolder { holderListMet = true }
+        }
+        let isHolder = partLayout?.isHolder(identifier) == true && !insideHolder
         if isNavigator { insideNavigator = true }
+        if isHolder { insideHolder = true }
+        let outerRow = navigatorRow
+        if insideNavigator, included, role == kAXRowRole { navigatorRow = (result.elements.count - 1, depth) }
+        defer {
+            if isNavigator { insideNavigator = false }
+            if isHolder { insideHolder = false }
+            navigatorRow = outerRow
+        }
+        let children = element.walkedChildren(role: role)
+        guard !children.isEmpty else { return }
+
         // Sheets and dialogs first: they are what the user must deal with.
         let sheets = role == kAXWindowRole ? children.filter { $0.string(kAXRoleAttribute) == kAXSheetRole } : []
         for sheet in sheets {
@@ -193,19 +256,54 @@ struct AXWalker {
         for child in children where !sheets.contains(child) {
             visit(child, layer: layer, depth: depth + 1, clip: childClip, nameSink: sink)
         }
-        if isNavigator { insideNavigator = false }
     }
 
-    private static func firstText(in element: AXElement, depth: Int) -> String? {
-        guard depth < 3 else { return nil }
-        for child in (element.elements(kAXChildrenAttribute) ?? []).prefix(6) {
-            if let text = child.string(kAXValueAttribute).nonEmpty ?? child.string(kAXTitleAttribute).nonEmpty
-                ?? child.string(kAXDescriptionAttribute).nonEmpty {
-                return String(text.prefix(MapSnapshot.longestName + 1))
+    // MARK: - A name from inside
+
+    enum InsideName: Equatable {
+        case found(String)
+        /// Nothing inside names the element.
+        case nothing
+        /// The inside could not be read to its end: the app did not answer, or a limit was hit.
+        case unsure
+    }
+
+    /// How many elements one search for a name inside reads at most.
+    static let insideNameLimit = 40
+
+    /// The name the walk gives an element that has none of its own, read from the element
+    /// alone. It follows `visit` step for step, because the two must agree: where they differed,
+    /// a click by id failed as "changed" every time (FLY-35: a text area, which the walk never
+    /// looks into, was named after the link inside it by the single read). The first text or
+    /// name inside wins, in reading order; an element with a line of its own in the map names
+    /// itself and not what holds it; nothing is looked for inside a menu item or a leaf role.
+    /// What `visit` leaves out for lying outside its scroll area is not left out here.
+    static func nameInside<Node: NameNode>(of node: Node, role: String, limit: Int = insideNameLimit) -> InsideName {
+        guard descendsFrom(role) else { return .nothing }
+        var budget = limit
+        return nameInside(node.walkedChildren(role: role), depth: 1, budget: &budget)
+    }
+
+    private static func nameInside<Node: NameNode>(_ children: [Node], depth: Int, budget: inout Int) -> InsideName {
+        for child in children {
+            guard budget > 0, depth <= Limits().depth else { return .unsure }
+            budget -= 1
+            guard let facts = child.namingFacts else { return .unsure }
+            guard let role = facts.role, !skippedRoles.contains(role), !facts.isListed else { continue }
+            if let name = facts.ownName.nonEmpty { return .found(name) }
+            if role == kAXStaticTextRole, let text = child.staticText.nonEmpty {
+                return .found(String(text.prefix(MapSnapshot.longestName + 1)))
             }
-            if let deeper = firstText(in: child, depth: depth + 1) { return deeper }
+            guard descendsFrom(role) else { continue }
+            let deeper = nameInside(child.walkedChildren(role: role), depth: depth + 1, budget: &budget)
+            if deeper != .nothing { return deeper }
         }
-        return nil
+        return .nothing
+    }
+
+    /// Whether the walk looks inside an element of this role.
+    private static func descendsFrom(_ role: String) -> Bool {
+        role != kAXMenuItemRole && role != kAXMenuBarItemRole && !leafRoles.contains(role)
     }
 
     // MARK: - Roles
@@ -255,6 +353,56 @@ struct AXWalker {
     private static let clippingRoles: Set<String> = [
         kAXWindowRole, kAXSheetRole, kAXScrollAreaRole, kAXTableRole, kAXOutlineRole, kAXListRole, kAXMenuRole,
     ]
+}
+
+/// What an element says of itself for the naming of the element that holds it.
+struct NamingFacts {
+    /// `nil` for an element that is gone.
+    var role: String?
+    /// Its title, or else its description.
+    var ownName: String?
+    /// It has a line of its own in the map.
+    var isListed = false
+}
+
+/// What naming an element from inside needs of an accessibility element, so the rule can be
+/// tested against a tree that is not an app.
+protocol NameNode {
+    /// `nil` when the app did not answer.
+    var namingFacts: NamingFacts? { get }
+    /// The text of a static text element.
+    var staticText: String? { get }
+    /// The children a walk goes on to: of a table, an outline or a list, the visible ones.
+    func walkedChildren(role: String) -> [Self]
+}
+
+extension AXElement: NameNode {
+    var namingFacts: NamingFacts? {
+        let (values, error) = values(AXWalker.attributes)
+        if error.isUnresponsive { return nil }
+        guard error == .success, let role = values[0] as? String else { return NamingFacts() }
+        var isListed = false
+        if AXWalker.roleWord(role: role, subrole: values[1] as? String) != nil, AXElement.point(values[5]) != nil,
+           let size = AXElement.size(values[6]) {
+            isListed = size.width >= 1 && size.height >= 1
+        }
+        return NamingFacts(
+            role: role, ownName: (values[2] as? String).nonEmpty ?? (values[3] as? String).nonEmpty, isListed: isListed
+        )
+    }
+
+    var staticText: String? { string(kAXValueAttribute) }
+
+    func walkedChildren(role: String) -> [AXElement] {
+        switch role {
+        case kAXTableRole, kAXOutlineRole:
+            elements(kAXVisibleRowsAttribute) ?? elements(kAXChildrenAttribute) ?? []
+        case kAXListRole:
+            elements(kAXVisibleChildrenAttribute) ?? elements(kAXChildrenAttribute) ?? []
+        default:
+            elements(kAXChildrenAttribute) ?? []
+        }
+    }
 }
 
 extension Optional where Wrapped == String {

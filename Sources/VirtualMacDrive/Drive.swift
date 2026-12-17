@@ -28,6 +28,11 @@ enum Drive {
         var ran = false
         var route: String?
         var usedRealPointer = false
+        /// The app did not confirm the accessibility action within the messaging timeout.
+        var unconfirmed = false
+        /// From the first input or action to the end of the line. Measured in the guest: not a
+        /// speed number.
+        var milliseconds: Double?
         var failureKind: String?
         var failure: String?
     }
@@ -200,7 +205,10 @@ enum Drive {
             action = ProposedAction(kind: .typeText, text: text)
             keysOnly = true
         case .open(let name):
+            // The app the line opens, or for a link or a file the app macOS opens it with: a
+            // file that a terminal opens is judged as the terminal (FLY-39).
             var action = ProposedAction(kind: .openApp, targetAppName: name)
+            action.targetBundleIdentifier = AppOpener.application(opening: name)?.bundleIdentifier
             action.frontBundleIdentifier = front?.bundleIdentifier
             action.frontPart = front.map { showing($0).identifier } ?? nil
             return action
@@ -310,6 +318,8 @@ enum Drive {
             }
             report.route = outcome.route.rawValue
             report.usedRealPointer = outcome.usedRealPointer
+            report.unconfirmed = outcome.isUnconfirmed
+            report.milliseconds = outcome.started.map { outcome.finished.milliseconds(since: $0) }
             report.failureKind = outcome.failure?.kind.rawValue
             report.failure = outcome.failure?.message
             output.lines.append(report)

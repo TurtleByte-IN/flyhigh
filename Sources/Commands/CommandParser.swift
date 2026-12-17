@@ -265,7 +265,7 @@ public enum CommandParser {
         case .sleep: "Use sleep or sleep MILLISECONDS."
         case .wait: "Use wait TIMESTAMP with one finite, nonnegative monotonic timestamp in seconds."
         case .confirm: "Use confirm MILLISECONDS X,Y with a positive duration, or confirm cancel."
-        case .open: "Use open NAME with an app name, bundle identifier or path."
+        case .open: "Use open NAME with an app name, bundle identifier or path, or a link or a file's path."
         case .say: "Use say TEXT."
         case .done: "Use done or done SUMMARY."
         }

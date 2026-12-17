@@ -82,7 +82,7 @@ public enum Command: Sendable, Hashable {
     /// A pause before the next click at that point.
     case confirm(milliseconds: Double, at: Target)
     case confirmCancel
-    /// An app by name, bundle identifier or path.
+    /// An app by name, bundle identifier or path; or a link or a file's path, opened in its app.
     case open(String)
     /// A short answer shown on screen.
     case say(String)

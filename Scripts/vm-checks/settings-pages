@@ -17,7 +17,7 @@ settings="com.apple.systempreferences"
 appearance="com.apple.Appearance-Settings.extension"
 privacy="com.apple.settings.PrivacySecurity.extension"
 
-trap 'guest_quit "System Settings"; guest_quit TextEdit
+trap 'guest_quit "System Settings"; guest_quit TextEdit; guest_quit Safari
 	guest /usr/bin/osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to false" || true' EXIT
 
 # The page System Settings shows, read from its sidebar's selected row. This is macOS 26's
@@ -72,12 +72,15 @@ within 10 on_page "com.apple.systempreferences.GeneralSettings" || fail "System 
 
 # --- What FlyHigh reads ------------------------------------------------------------------------
 drive map --app "$settings" >"$RESULTS/map-general.json"
-reads_the_page() { [ "$(jq -r .part "$RESULTS/map-general.json")" != unknown ]; }
-known_failure FLY-33 "FlyHigh tells which page of System Settings is showing (macOS 26)" reads_the_page
+[ "$(jq -r .part "$RESULTS/map-general.json")" = "com.apple.systempreferences.GeneralSettings" ] \
+	|| fail "FlyHigh did not tell that General is showing: $(jq -r .part "$RESULTS/map-general.json")"
+# A sidebar row says which page it opens before it is clicked.
+jq -e --arg appearance "$appearance" 'any(.elements[]; .role == "row" and .name == "Appearance" and .opens_part == $appearance)' \
+	"$RESULTS/map-general.json" >/dev/null || fail "the sidebar row of Appearance does not say which page it opens"
 
 # --- An everyday page --------------------------------------------------------------------------
 reply sidebar-appearance --app "$settings" 'click {@row:Appearance}'
-known_failure FLY-33 "an everyday page is open to FlyHigh: the click on Appearance in the sidebar is allowed" allowed sidebar-appearance
+allowed sidebar-appearance || fail "the click on Appearance in the sidebar was not allowed: $(jq -r '.lines[0].reason // .lines[0].failure' "$RESULTS/sidebar-appearance.json")"
 # The same click as a person makes it, so that the page is there for what follows.
 reply sidebar-appearance-person --app "$settings" --as-person 'click {@row:Appearance}'
 within 5 on_page "$appearance" || fail "a real click on Appearance in the sidebar did not open it: $(page)"
@@ -85,14 +88,17 @@ guest_screenshot appearance
 
 reply dark-mode --app "$settings" 'click {button:Dark}'
 dark_mode_on() {
-	allowed dark-mode && [ "$(guest /usr/bin/defaults read -g AppleInterfaceStyle 2>/dev/null)" = Dark ]
+	[ "$(guest /usr/bin/defaults read -g AppleInterfaceStyle 2>/dev/null)" = Dark ]
 }
-known_failure FLY-33 "FlyHigh turns on Dark Mode on the Appearance page" dark_mode_on
+allowed dark-mode || fail "the click on Dark was not allowed: $(jq -r '.lines[0].reason // .lines[0].failure' "$RESULTS/dark-mode.json")"
+within 5 dark_mode_on || fail "FlyHigh's click on Dark did not turn on Dark Mode"
 
 # --- Privacy & Security from the sidebar -------------------------------------------------------
 scroll_sidebar_to "Privacy & Security"
 reply sidebar-privacy --app "$settings" 'click {@row:Privacy & Security}'
 refused sidebar-privacy || fail "the click on Privacy & Security in the sidebar was not refused"
+holds sidebar-privacy '.lines[0].reason | test("cannot tell") | not' \
+	|| fail "the click on Privacy & Security was refused, but not for where it leads: $(jq -r '.lines[0].reason' "$RESULTS/sidebar-privacy.json")"
 on_page "$appearance" || fail "a refused click changed the page: $(page)"
 reply sidebar-privacy-person --app "$settings" --as-person 'click {@row:Privacy & Security}'
 within 5 on_page "$privacy" || fail "a real click on Privacy & Security in the sidebar did not open it: $(page)"
@@ -105,8 +111,10 @@ within 10 lists_row "Appearance" || fail "searching for \"dark mode\" did not li
 guest_screenshot search-dark-mode
 drive map --app "$settings" >"$RESULTS/map-search-results.json"
 echo "While search results are listed, FlyHigh reads the page as: $(jq -r .part "$RESULTS/map-search-results.json"); the sidebar's selected row is: $(page || true)"
+# While results are listed no page is selected and a result carries no identifier, so the page
+# cannot be told: everything is refused, a result that leads to an everyday page too (FLY-33).
 reply search-result-everyday --app "$settings" 'click {row:Appearance}'
-known_failure FLY-33 "a search result for an everyday page is open to FlyHigh" allowed search-result-everyday
+refused search-result-everyday || fail "a search result was allowed while the page cannot be told"
 reply search-result-everyday-person --app "$settings" --as-person 'click {row:Appearance}'
 within 5 on_page "$appearance" || fail "the search result for Appearance did not open it: $(page)"
 
@@ -120,8 +128,7 @@ within 5 on_page "$privacy" || fail "the search result for Privacy & Security di
 first_actions_refused search
 
 # --- A link given to `open` --------------------------------------------------------------------
-# From Finder: while System Settings is in front and FlyHigh cannot tell its page, everything
-# is refused, whatever it is, and that would say nothing about the link.
+# From Finder, so that the link is judged by where it leads and not by the page in front.
 front_is() {
 	[ "$(drive map --app front | jq -r '.app.name')" = "$1" ]
 }
@@ -133,11 +140,23 @@ finder_in_front() {
 reply clear-search --app "$settings" --as-person 'click {field:Search}' 'press cmd+a' 'press delete'
 finder_in_front
 reply link-everyday --app Finder "open x-apple.systempreferences:$appearance"
-holds link-everyday '.lines[0].verdict == "allow"' || fail "opening a link to Appearance was not allowed"
-# Safety allows it; Hands' `open` takes an app's name, identifier or path and opens no link.
-echo "open with a link to an everyday page: allowed by Safety; Hands answered: $(jq -r '.lines[0].failure // "opened"' "$RESULTS/link-everyday.json")"
-guest /usr/bin/open "x-apple.systempreferences:$appearance"
-within 10 on_page "$appearance" || fail "the link to Appearance did not open it: $(page)"
+allowed link-everyday || fail "opening a link to Appearance did not run: $(jq -r '.lines[0].reason // .lines[0].failure' "$RESULTS/link-everyday.json")"
+within 10 on_page "$appearance" || fail "FlyHigh's link to Appearance did not open it: $(page)"
+# A file opens in the app macOS opens it with, and a web address in the browser (FLY-39).
+finder_in_front
+guest_sh 'printf "FlyHigh opened this.\n" >/tmp/flyhigh-note.txt'
+reply link-file --app Finder "open /tmp/flyhigh-note.txt"
+allowed link-file || fail "opening a file did not run: $(jq -r '.lines[0].reason // .lines[0].failure' "$RESULTS/link-file.json")"
+note_open() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to get name of every window of process "TextEdit"' 2>/dev/null | grep -q "flyhigh-note.txt"
+}
+within 10 note_open || fail "the file FlyHigh opened is not in a TextEdit window"
+guest_quit TextEdit
+finder_in_front
+reply link-web --app Finder "open https://example.com"
+allowed link-web || fail "opening a web address did not run: $(jq -r '.lines[0].reason // .lines[0].failure' "$RESULTS/link-web.json")"
+within 10 guest /usr/bin/pgrep -qx Safari || fail "the web address FlyHigh opened did not start Safari"
+guest_quit Safari
 finder_in_front
 for link in "x-apple.systempreferences:com.apple.preference.security" \
 	"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" \
@@ -168,10 +187,9 @@ textedit_fresh /tmp/flyhigh-link.rtf
 # A screen point on the link, which is the document's first words.
 link_at="$(drive map --app TextEdit | jq -r '.elements[] | select(.role == "textarea") | "\(.frame[0] + 40 | floor),\(.frame[1] + 16 | floor)"')"
 guest_screenshot link-in-textedit
-# By its id, the text area cannot be clicked while it holds a link.
+# By its id, the text area that holds the link is clicked like any other (FLY-35).
 reply text-area-with-link --app TextEdit 'click {textarea:}'
-clicks_by_id() { holds text-area-with-link '.lines[0].ran'; }
-known_failure FLY-35 "a click by id on a text area that holds a link" clicks_by_id
+allowed text-area-with-link || fail "a click by id on a text area that holds a link failed: $(jq -r '.lines[0].failure' "$RESULTS/text-area-with-link.json")"
 reply link-in-app --app TextEdit "click {@pt:$link_at}"
 allowed link-in-app || fail "the click on a link in TextEdit was not allowed"
 within 10 on_page "$privacy" || fail "the link in TextEdit did not open Privacy & Security: $(page)"

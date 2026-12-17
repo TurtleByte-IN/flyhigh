@@ -53,34 +53,60 @@ ran te-keys
 within 5 document_is "replacX" || fail "keys with shift held did not select two letters: \"$(document)\""
 
 # The Edit menu, with the pointer taken over: the click opens it, and its item is in the map
-# of the next turn. A live map that starts while a menu is already open does not list it
-# (FLY-36), so the turns are one call, which keeps one live map.
+# of the next turn.
 reply te-menu --app TextEdit --takeover 'click {menu:Edit}' then 'click {menuitem:Select All}' then 'text word'
 holds te-menu '(.failed | not) and all(.lines[]; .ran)' \
 	|| fail "te-menu: $(jq -r '.lines[] | select(.ran | not) | "\(.sent): \(.failure)"' "$RESULTS/te-menu.json" | head -n 1)"
 within 5 document_is "word" || fail "Select All from the menu did not select the text: \"$(document)\""
 park 700,650
 
+edit_menu_open() {
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to tell process "TextEdit" to get selected of menu bar item "Edit" of menu bar 1')" = true ]
+}
+other_menu_open() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to tell process "TextEdit" to get selected of every menu bar item of menu bar 1 whose name is not "Edit"' | grep -q true
+}
 # The same click with the pointer left alone, which is how FlyHigh works unless told otherwise:
 # once with the user's pointer resting over the desktop, once with it resting on the menu bar,
-# where putting it back can make macOS open the menu under it. Neither holds every time
-# (FLY-44), so what happened is written down and not judged.
-# $1: a name for the reply. $2: where the pointer rests, in words.
+# where moving it can make macOS open the menu under it (FLY-44). The menu is pressed, so the
+# pointer stays where it rests. $1: a name for the reply. $2: where the pointer rests, in words.
 menu_with_pointer_left_alone() {
 	reply "$1" --app TextEdit 'click {menu:Edit}' then 'move {@menuitem:Select All}'
 	guest_screenshot "$1"
-	if holds "$1" 'all(.lines[]; .ran)'; then
-		echo "Pointer left alone, resting $2: the Edit menu opened and its items were in the next map."
-	else
-		echo "Pointer left alone, resting $2: the Edit menu's items were not in the next map (FLY-44)."
-	fi
+	ran "$1"
+	holds "$1" '.lines[0].used_real_pointer | not' || fail "$1: the menu was opened with the user's pointer"
+	edit_menu_open || fail "$1: the Edit menu is not open, the pointer resting $2"
+	! other_menu_open || fail "$1: another menu opened, the pointer resting $2"
 	guest_keys escape
 }
 menu_with_pointer_left_alone te-menu-pointer-over-desktop "over the desktop"
 park 10,10
 menu_with_pointer_left_alone te-menu-pointer-on-bar "on the menu bar"
-# The pointer goes back off the bar.
+
+# After keys in the same reply the menu is clicked with the borrowed pointer, which stays on the
+# menu while it is open and goes back once a menu item closes it. The pointer rests on the bar.
+reply te-menu-borrowed --app TextEdit 'press cmd+right' 'click {menu:Edit}'
+guest_screenshot te-menu-borrowed
+holds te-menu-borrowed 'all(.lines[]; .ran) and .lines[1].used_real_pointer' \
+	|| fail "te-menu-borrowed: the menu was not clicked with the borrowed pointer: $(jq -c '.lines' "$RESULTS/te-menu-borrowed.json")"
+edit_menu_open || fail "te-menu-borrowed: the Edit menu is not open"
+! other_menu_open || fail "te-menu-borrowed: another menu opened when the pointer went back"
 guest_keys escape
+park 10,10
+reply te-menu-borrowed-item --app TextEdit 'press cmd+right' 'click {menu:Edit}' then 'click {menuitem:Select All}'
+ran te-menu-borrowed-item
+! other_menu_open || fail "te-menu-borrowed-item: a menu was left open after the menu item"
+
+# A live map that starts while a menu is open lists it (FLY-36): the menu is opened by one
+# process, and its items are named in the next, which maps TextEdit afresh.
+drive reply --app TextEdit 'click {menu:Edit}' >/dev/null
+within 3 edit_menu_open || fail "the Edit menu did not open"
+drive map --app TextEdit >"$RESULTS/map-menu-open-before.map"
+jq -e 'any(.elements[]; .role == "menuitem" and .name == "Select All")' "$RESULTS/map-menu-open-before.map" >/dev/null \
+	|| fail "a live map started while the Edit menu was open does not list its items"
+reply te-menu-found --app TextEdit 'click {menuitem:Select All}' then 'text found'
+ran te-menu-found
+within 5 document_is "found" || fail "Select All from a menu open before the map started did not select the text: \"$(document)\""
 park 700,650
 
 # The same with the menu item and the text in one reply, as a model would write it: the click
