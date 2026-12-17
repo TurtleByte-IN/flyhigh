@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- The tile's 145 degree gradient, extended to include its first stop at -20%. -->
+    <linearGradient id="current" x1="-5.917%" y1="-29.86%" x2="89.94%" y2="107.04%">
+      <stop stop-color="#abaaff" offset="0"/>
+      <stop stop-color="#4841bb" offset="70.8333%"/>
+      <stop stop-color="#251c87" offset="1"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#current)"/>
+</svg>
