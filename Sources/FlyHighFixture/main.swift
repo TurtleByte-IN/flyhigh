@@ -32,7 +32,7 @@ final class FirstMouseButton: NSButton {
 @MainActor
 final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowDelegate {
     private let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 420, height: 130),
+        contentRect: NSRect(x: 0, y: 0, width: 420, height: 180),
         styleMask: [.titled],
         backing: .buffered,
         defer: false
@@ -40,6 +40,10 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
     private let field = FocusReportingField(frame: NSRect(x: 20, y: 84, width: 260, height: 24))
     private let button = FirstMouseButton(frame: NSRect(x: 292, y: 80, width: 108, height: 32))
     private let label = NSTextField(labelWithString: "Nothing submitted yet")
+    // Controls the bench only looks at through the live map: a password field and a button
+    // that cannot be pressed.
+    private let password = NSSecureTextField(frame: NSRect(x: 20, y: 134, width: 260, height: 24))
+    private let disabled = NSButton(frame: NSRect(x: 292, y: 130, width: 108, height: 32))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         field.placeholderString = "Type here"
@@ -49,22 +53,40 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
         button.target = self
         button.action = #selector(submit)
         label.frame = NSRect(x: 20, y: 24, width: 380, height: 20)
+        password.placeholderString = "Password"
+        disabled.title = "Locked"
+        disabled.bezelStyle = .rounded
+        disabled.isEnabled = false
 
         let content = NSView(frame: window.contentLayoutRect)
         content.addSubview(field)
         content.addSubview(button)
         content.addSubview(label)
+        content.addSubview(password)
+        content.addSubview(disabled)
         window.contentView = content
         window.title = "FlyHigh Fixture"
         window.delegate = self
         window.isMovable = false
         // Stay above other windows so a run is never clicked into whatever covers the fixture.
         window.level = .floating
+        // Text fields take cmd+A, cmd+C and the like from the Edit menu; without one they do nothing.
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        editItem.submenu = edit
+        let mainMenu = NSMenu()
+        mainMenu.addItem(NSMenuItem(title: "Fixture", action: nil, keyEquivalent: ""))
+        mainMenu.addItem(editItem)
+        NSApp.mainMenu = mainMenu
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
         // AppKit focuses the field as the window opens; a run starts with nothing focused.
         window.makeFirstResponder(nil)
+        reportRawInput()
 
         emit(.ready(field: globalRect(of: field), button: globalRect(of: button), label: globalRect(of: label)))
     }
@@ -98,6 +120,55 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
         return CGRect(
             x: onScreen.minX, y: primaryHeight - onScreen.maxY, width: onScreen.width, height: onScreen.height
         )
+    }
+
+    /// Reports raw events as they reach the app, before any control handles them.
+    private func reportRawInput() {
+        let mask: NSEvent.EventTypeMask = [
+            .keyDown, .flagsChanged, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown,
+            .otherMouseDown, .scrollWheel,
+        ]
+        NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+            let at = Instant.now
+            switch event.type {
+            case .keyDown:
+                emit(.input(kind: "keyDown", detail: Self.chord(event), at: at))
+            case .flagsChanged:
+                emit(.input(kind: "flagsChanged", detail: Self.modifiers(event).joined(separator: "+"), at: at))
+            case .leftMouseDown:
+                emit(.input(kind: "leftMouseDown", detail: String(event.clickCount), at: at))
+            case .leftMouseUp:
+                emit(.input(kind: "leftMouseUp", detail: String(event.clickCount), at: at))
+            case .leftMouseDragged:
+                emit(.input(kind: "leftMouseDragged", detail: "", at: at))
+            case .rightMouseDown:
+                emit(.input(kind: "rightMouseDown", detail: String(event.clickCount), at: at))
+            case .otherMouseDown:
+                emit(.input(kind: "otherMouseDown", detail: String(event.clickCount), at: at))
+            case .scrollWheel:
+                let detail = "\(Int(event.scrollingDeltaY.rounded())),\(Int(event.scrollingDeltaX.rounded()))"
+                emit(.input(kind: "scrollWheel", detail: detail, at: at))
+            default:
+                break
+            }
+            return event
+        }
+    }
+
+    private static func modifiers(_ event: NSEvent) -> [String] {
+        var names: [String] = []
+        if event.modifierFlags.contains(.control) { names.append("ctrl") }
+        if event.modifierFlags.contains(.option) { names.append("option") }
+        if event.modifierFlags.contains(.shift) { names.append("shift") }
+        if event.modifierFlags.contains(.command) { names.append("cmd") }
+        return names
+    }
+
+    private static func chord(_ event: NSEvent) -> String {
+        let named: [UInt16: String] = [36: "enter", 48: "tab", 49: "space", 51: "delete", 53: "escape", 123: "left",
+                                       124: "right", 125: "down", 126: "up"]
+        let key = named[event.keyCode] ?? event.charactersIgnoringModifiers?.lowercased() ?? "?"
+        return (modifiers(event) + [key]).joined(separator: "+")
     }
 }
 

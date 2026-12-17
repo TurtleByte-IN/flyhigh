@@ -8,6 +8,7 @@ let package = Package(
     platforms: [.macOS(.v26)],
     products: [
         .library(name: "Clocks", targets: ["Clocks"]),
+        .library(name: "Commands", targets: ["Commands"]),
         .library(name: "Capture", targets: ["Capture"]),
         .library(name: "Hearing", targets: ["Hearing"]),
         .library(name: "Model", targets: ["Model"]),
@@ -19,10 +20,12 @@ let package = Package(
     ],
     targets: [
         .target(name: "Clocks"),
+        // The command grammar. Pure Swift: no system framework, so every module may depend on it.
+        .target(name: "Commands"),
         .target(name: "Capture", dependencies: ["Clocks"]),
         .target(name: "Hearing"),
         .target(name: "Model"),
-        .target(name: "Hands", dependencies: ["Clocks"]),
+        .target(name: "Hands", dependencies: ["Clocks", "Commands"]),
         .target(name: "Safety", dependencies: ["Clocks"]),
         .target(name: "Overlay"),
 
@@ -31,12 +34,13 @@ let package = Package(
         .executableTarget(name: "FlyHighFixture", dependencies: ["Clocks", "FixtureWire"]),
         .executableTarget(
             name: "FlyHighBench",
-            dependencies: ["Clocks", "Capture", "Hands", "Model", "Safety", "FixtureWire"]
+            dependencies: ["Clocks", "Commands", "Capture", "Hands", "Model", "Safety", "FixtureWire"]
         ),
 
         .testTarget(name: "ClocksTests", dependencies: ["Clocks"]),
+        .testTarget(name: "CommandsTests", dependencies: ["Commands"]),
         .testTarget(name: "CaptureTests", dependencies: ["Capture", "Clocks"]),
-        .testTarget(name: "HandsTests", dependencies: ["Hands"]),
+        .testTarget(name: "HandsTests", dependencies: ["Hands", "Commands", "Clocks"]),
         .testTarget(name: "HearingTests", dependencies: ["Hearing"]),
         .testTarget(name: "ModelTests", dependencies: ["Model"], resources: [.copy("Streams")]),
         .testTarget(name: "SafetyTests", dependencies: ["Safety", "Clocks"]),

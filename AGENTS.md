@@ -42,6 +42,7 @@ Decided by Tilak on 17 December 2026.
 | `make permissions` | Builds the app and prints what it has been granted, as JSON |
 | `make test` | Runs the tests (`swift test`) |
 | `make bench` | Runs the speed bench; options go in `ARGS`, for example `make bench ARGS='--runs 50'` |
+| `make bench ARGS='hands'` | Runs the Hands bench: every command of the grammar, and the live map |
 | `make check` | Everything a pull request must pass: module boundaries, tests, app build |
 | `make project` | Generates `FlyHigh.xcodeproj`, to open in Xcode |
 
@@ -57,7 +58,8 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 | `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A stream of one display, scaled on the graphics chip to the picture a model is sent; what changed per frame; stills as JPEG or HEIC with masked rectangles; one-app mode; thumbnails of other displays |
 | `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis | Interface only |
 | `Model` | Talking to model providers, and the user's model keys | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; the always-listening engine is not built |
-| `Hands` | Posting input, accessibility actions | ApplicationServices, `CGEvent`, `AXUIElement`, the Accessibility permission | Pointer moves, clicks and typing through `CGEvent`; no accessibility actions yet |
+| `Hands` | The live map of the front app, carrying out commands, watching the user's own input | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
+| `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
 | `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (off-limits apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
 | `Overlay` | FlyHigh's pointer and drawings | | Interface only |
 | `Clocks` | Timing | | The uptime clock, the names of what is measured, percentiles |
@@ -113,6 +115,77 @@ How `Capture` is used. The types are `ScreenStream`, `CapturedFrame`, `EncodedSt
   https://ai.google.dev/gemini-api/docs/image-understanding, read 17 December 2026). HEIC stays
   a setting for a slow connection to a model that takes it.
 
+## Hands
+
+The command grammar, version 1, is the `Commands` module: `CommandParser.parse` reads one line
+into a `Command` or a named `Rejection` with the text to tell the model, and `CommandLineStream`
+cuts a streaming reply into lines. Drawing lines are not action lines; `CommandParser.verb(of:)`
+tells them apart before either parser runs.
+
+- `LiveMap` lists what can be acted on in one app: role, name, frame, secure, disabled, focused,
+  and an id that an element keeps for as long as it lives and that is never used again.
+  `followFrontApp()` follows the user from app to app. The app is walked once; after that the map
+  follows the app's accessibility notifications, and a change of structure sets off one walk for
+  a burst of notifications. Nothing is walked per frame. `MapSnapshot.lines(in:)` writes the
+  lines the model is given, most useful first (open menus, sheets and dialogs, the focused
+  window, the menu bar, other windows), 150 at most; `secureFrames` is what Capture masks.
+- Every call to another app gives up after `LiveMap.messagingTimeoutSeconds` (0.25 s; left
+  alone, a call to a stopped app took 1.5 s). A walk stops at the first call an app does not
+  answer, and also at 4000 elements read, 800 listed or 400 ms; the snapshot then says
+  `isPartial`.
+- `CommandRunner` carries out one line at a time and returns a `CommandOutcome`: success, or a
+  `CommandFailure` with a name (`stale`, `elementGone`, `keysHeld`, …) and the text for the
+  model. After a failed line the rest of the reply is skipped and everything held is let go;
+  `finishReply()` returns a `ReplyReport` whose `feedback` is the text the model is sent.
+- FlyHigh acts with its own pointer and does not take the user's (Tilak, 17 December 2026). The
+  Mac's pointer stays where the user left it. `move` moves FlyHigh's pointer only;
+  `CommandRunner.pointer` publishes where it is and what it does (moved, pressed, released,
+  dragging, in desktop points) for Overlay to draw.
+- A plain left click on a button, checkbox, tab, link or menu item goes as an accessibility
+  action, and a plain right click on a mapped element as its show-menu action: the Mac's pointer
+  does not move and the app need not be in front. `click #ID` on a field gives it the keyboard
+  the same way, and `text` is put in at the caret in one step. Keys are real events, posted with
+  `CGEvent` at the HID tap; they go to the app that has the keyboard and move nothing.
+  `IOHIDPostEvent` is not used: Apple deprecated it in macOS 11 (IOKit/hidsystem/IOHIDLib.h).
+- What only the real pointer can do borrows it for that one action and puts it back where the
+  user had it, within a point: a click where the app shows no accessibility element, a click by
+  pixel on a text field (where the caret lands matters), a double or middle click, the wheel,
+  and a drag, which keeps the pointer from `hold mouse` to `release`. The outcome says so in
+  `usedRealPointer`. The pointer is put back only after the window server has routed the click;
+  `EventEcho` watches for that.
+- `HandsSettings.takesOverPointer`, off by default, makes FlyHigh move the Mac's pointer for
+  everything and leave it where it acts.
+- Once a reply has posted events, the rest of that reply goes by events too. An accessibility
+  action overtakes events posted just before it (see "What we learnt"). So a click that follows
+  typed keys in the same reply borrows the pointer even on a button.
+- A pixel target is turned into a screen point through `FrameMapping`, which the loop builds
+  from the `FrameGeometry` and capture time of the frame Capture sent (Hands does not import
+  Capture). A click at a point where something changed after that frame was
+  captured fails as `stale`. An element named by `#ID` is read from the app again just before
+  acting and fails as `elementGone` or `elementChanged`.
+- What the grammar leaves open, Hands settles: `scroll` counts positive DY as showing what is
+  further down and positive DX what is further right; a bare `sleep` is 200 ms; a `sleep` counts
+  from the end of the command before it, so the model's own thinking time is not added;
+  `done` lets go of everything held; a `confirm` pause can be ended early with
+  `approveConfirmation()` or `cancelConfirmation()`.
+- Text is typed with the keys of the user's keyboard layout; a character the layout cannot type
+  with one key press goes as the character itself. `hotkey` names are in `SymbolicHotkeys`; the
+  keys come from the user's own settings (the `com.apple.symbolichotkeys` preference domain,
+  which Apple does not document).
+- Every event FlyHigh posts carries `flyHighEventTag` (0x464C5948) in its source user data.
+  `InputMonitor` watches the user's own input and leaves tagged events out; its `UserActivity`
+  feeds the quiet periods.
+- Settings (`HandsSettings`, keys `flyhigh.hands.…`): `takesOverPointer` off; cursor speed
+  `fast` (moves at once; `balanced` is 3000 and `deliberate` 1200 points per second at 600
+  points); quiet periods of 250 ms after the user moves the pointer, 600 ms after a key, 500 ms
+  after a click or scroll. The 500 ms is the system's double-click interval; the other two are
+  first values and were not tested on people.
+- The loop piece still has to: build a `FrameMapping` from each frame, call `beginReply` with it
+  and the map snapshot it sent, route each line (`run(line:)`, or `refuse` when Safety says no),
+  send `finishReply().feedback` back to the model, hand `InputMonitor.inputs` to Safety, hand
+  `CommandRunner.pointer` and `confirmations` to Overlay, and call `stop()` when Safety stops
+  FlyHigh.
+
 ## The interface is designed before it is coded
 
 - Visual work is designed in Open Design first, by its GPT Astra 6.3 agent, and approved by
@@ -145,8 +218,9 @@ How `Capture` is used. The types are `ScreenStream`, `CapturedFrame`, `EncodedSt
 ## The speed bench
 
 `make bench` builds the bench and the fixture app, opens the fixture's window, and runs one turn
-of FlyHigh's loop N times (20 by default). It moves the real pointer and types real keys: nobody
-may use the Mac while it runs. `make bench ARGS='--help'` lists the options.
+of FlyHigh's loop N times (20 by default). It moves the real pointer, because the pointer move
+reaching the screen is what it measures, and puts it back after each run; and it types real
+keys: nobody may use the Mac while it runs. `make bench ARGS='--help'` lists the options.
 
 One run:
 
@@ -182,6 +256,27 @@ uptime clock (`Clocks.Instant`), which is the same in every process:
 - Numbers depend on the Mac, the display's refresh rate and what else is running. Quote them
   with the machine and the date. A change that claims to be faster shows runs from before and
   after on the same Mac.
+
+### The Hands bench
+
+`make bench ARGS='hands'` runs every action line of the grammar against the fixture app through
+`CommandRunner`, 20 times, as three replies per run. It waits until nobody has touched the
+keyboard or pointer for 3 seconds before it starts. `make bench ARGS='hands --help'` lists its
+options.
+
+- Per command kind it prints `ready_to_start_ms` (the line was handed to Hands → the first input
+  was posted or the accessibility action was sent) and `execution_ms` (from there → the fixture
+  reported the effect; for a command with no effect to report, → the command returned), each as
+  p50 and p95, with the route taken.
+- It runs the way the app does by default: the Mac's pointer is left alone. It prints which
+  commands had to borrow the pointer and counts the steps after which the pointer was not back
+  where it had been, which must be zero. `--takeover` runs with the pointer taken over instead.
+- It checks the order of a reply (a long text typed, then the button pressed by id, with no wait
+  between: the button must see the whole text), the named failures, that none of FlyHigh's own
+  events is taken for the user's, and that a walk of a stopped app gives up at the timeout.
+- `--map-app NAME` times full walks of a running app's live map. `--exercise NAME` brings that
+  app forward, presses cmd+N and cmd+W in it and compares the map it kept from notifications
+  with a fresh walk. Finder is a safe app for that.
 
 ### The capture bench
 
@@ -373,12 +468,39 @@ by git and must never be committed or published.
 - AppKit reports a window appearing (`NSWindow.didChangeOcclusionStateNotification`) only while
   its event loop runs. A command-line tool with an async `main` gets none, and calling
   `NSApplication.nextEvent` there ends the process with status 0.
-- Keys posted with `CGEvent` reach the app that has the keyboard, but do not fire other apps'
-  global shortcuts (Carbon `RegisterEventHotKey`), whatever the tap, the event source or the
-  modifier events sent with them. Observed on macOS 27.2.1 from unsigned tools; described for
-  macOS 26 at https://nick-liu.com/posts/tahoe-hotkey-dead-end/. So FlyHigh's own shortcut
-  cannot be tested by posting keys, and `Hands` cannot press another app's global shortcut this
-  way (FLY-4).
+- Keys posted with `CGEvent` reach the app that has the keyboard. Whether they also fire another
+  app's global shortcut (Carbon `RegisterEventHotKey`) depends on who posts them. Posted from
+  unsigned tools they did not, whatever the tap or event source (macOS 27.2.1; the same is
+  described for macOS 26 at https://nick-liu.com/posts/tahoe-hotkey-dead-end/). Posted from a
+  tool run inside a signed terminal that holds the Accessibility grant, they did: a test tool's
+  own registered shortcut fired at both the HID and the session tap, and cmd+space opened the
+  launcher that owns it (Mac17,8, macOS 27.2.1, 17 December 2026). The Developer ID signed app
+  itself has not been tried (FLY-4).
+- An accessibility action overtakes events posted just before it. 27 characters typed as events
+  and then a button pressed by action: the button was pressed before any of the text arrived, in
+  2 rounds of 8. The two go to the app by different roads. So Hands does not mix them inside a
+  reply once events have been posted (Mac17,8, macOS 27.2.1, the Hands bench's order check).
+- An AppKit app that is busy drawing answers about one accessibility call per frame, and asking
+  the system-wide accessibility element for the focused element took about 10 ms. Putting text
+  into a field took 47 ms with five calls, one of them to the system-wide element, and 9 ms
+  with three calls to the app itself. Count the round trips.
+- `KeyboardLayout.current()` reads Text Input Sources on the main thread, out of caution: a call
+  from another thread worked in a test tool on macOS 27.2, and whether older versions stop the
+  process for it was not checked.
+- A text field takes cmd+A, cmd+C and cmd+V from the app's Edit menu. An app without one, as
+  the fixture was, ignores them.
+- Mouse events posted to one app (`CGEvent.postToPid`) do not move the Mac's pointer, and reach
+  the app, but AppKit does nothing with them: the event arrives with no window (window number
+  0), so no control gets the click, and a scroll view does not scroll. Setting the two
+  documented window fields of the event changes nothing. An undocumented field (number 51)
+  makes AppKit accept the window but then puts the click at the wrong place in it; that road
+  was not taken. Tried on macOS 27.2.1 against an AppKit test window, 17 December 2026. So
+  the ways to act without the real pointer are accessibility actions and the keyboard.
+- A posted click is routed by where the Mac's pointer is when the window server gets to it, a
+  few milliseconds after posting. Putting the pointer back (`CGWarpMouseCursorPosition`) within
+  3 ms lost every click; after 8 ms none was lost. Hands waits until a listen-only event tap
+  has seen its own events pass, then puts the pointer back and checks that it stayed.
+- Setting an app's `AXFrontmost` attribute to true brings it forward without a click.
 - A click and keys posted back to back are routed separately: the keys go to whichever app has
   the keyboard when they are dispatched, which is still the old app if the click is what brings
   the target forward. Wait until the target has the keyboard before typing into it.

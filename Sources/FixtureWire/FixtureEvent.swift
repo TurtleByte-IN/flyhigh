@@ -14,4 +14,9 @@ public enum FixtureEvent: Sendable, Equatable, Codable {
     case text(value: String, at: Instant)
     /// The button was pressed while the field held `value`.
     case button(value: String, at: Instant)
+    /// A raw input event reached the fixture's window. `kind` is `keyDown`, `flagsChanged`,
+    /// `leftMouseDown`, `leftMouseUp`, `leftMouseDragged`, `rightMouseDown`, `otherMouseDown`
+    /// or `scrollWheel`. `detail` is the chord for a key (`cmd+a`, `shift+left`), the held
+    /// modifiers for `flagsChanged`, the click count for a button, and `dy,dx` for the wheel.
+    case input(kind: String, detail: String, at: Instant)
 }
