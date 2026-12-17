@@ -1,4 +1,5 @@
 import Clocks
+import Hands
 import Safety
 
 /// Times `LocalRules.verdict(for:)`: the wait Safety adds before every action. It posts no
@@ -10,7 +11,9 @@ enum SafetyBench {
           --runs N   verdicts timed per action (default 20000)
           --help     print this
 
-        Prints \(Span.verdict.rawValue) per kind of action: the time one verdict takes.
+        Prints \(Span.verdict.rawValue) per kind of action: the time one verdict takes. Then
+        \(Span.promptRead.rawValue): the time Hands takes to tell which permission prompts are on
+        screen, which is asked before every verdict. It reads the list of windows and nothing else.
         """
 
     static func parse(_ arguments: [String]) throws(BenchOptions.UsageError) -> Int {
@@ -78,6 +81,21 @@ enum SafetyBench {
             )
         ),
         (
+            "click, prompt showing",
+            ProposedAction(
+                kind: .pointerClick, targetBundleIdentifier: "com.apple.Safari", targetRole: "AXButton",
+                targetName: "Reload", frontBundleIdentifier: "com.apple.Safari",
+                prompts: .showing(["com.apple.UserNotificationCenter"])
+            )
+        ),
+        (
+            "click, aimed at a prompt",
+            ProposedAction(
+                kind: .pointerClick, targetBundleIdentifier: "com.apple.UserNotificationCenter",
+                targetRole: "AXButton", targetName: "Allow", frontBundleIdentifier: "com.apple.Safari"
+            )
+        ),
+        (
             "key chord",
             ProposedAction(
                 kind: .keyPress, windowHasUnsavedChanges: true, keys: ["right_cmd", "q"],
@@ -96,6 +114,14 @@ enum SafetyBench {
             ProposedAction(
                 kind: .typeText, targetBundleIdentifier: "com.apple.Terminal",
                 text: "cd ~/Projects && git status | head -20; ls -la $(pwd)\n",
+                frontBundleIdentifier: "com.apple.Terminal"
+            )
+        ),
+        (
+            "text, changes permissions",
+            ProposedAction(
+                kind: .typeText, targetBundleIdentifier: "com.apple.Terminal",
+                text: "cd ~/Projects && git status | head -20; tccutil reset All\n",
                 frontBundleIdentifier: "com.apple.Terminal"
             )
         ),
@@ -129,6 +155,23 @@ enum SafetyBench {
             print("  \(pad(name, 27)) \(row(samples))   \(word(verdict))")
         }
         print("  \(pad("all", 27)) \(row(all))")
+
+        let reads = max(1, runs / 20)
+        var found = PermissionPromptWatch.showingNow(hosts: PermissionPrompts.hostNames)
+        var samples: [Double] = []
+        samples.reserveCapacity(reads)
+        for _ in 0..<reads {
+            let start = Instant.now
+            found = PermissionPromptWatch.showingNow(hosts: PermissionPrompts.hostNames)
+            samples.append(Instant.now.milliseconds(since: start))
+        }
+        let answer = switch found {
+        case .none: "none"
+        case .showing(let windows): "showing " + windows.map(\.host).joined(separator: ", ")
+        case .unknown: "unknown"
+        }
+        print("\(Span.promptRead.rawValue), \(reads) reads")
+        print("  \(pad("windows on screen", 27)) \(row(samples))   \(answer)")
     }
 
     private static func row(_ samples: [Double]) -> String {

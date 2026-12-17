@@ -75,9 +75,9 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 | `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A stream of one display, scaled on the graphics chip to the picture a model is sent; what changed per frame; stills as JPEG or HEIC with masked rectangles; one-app mode; thumbnails of other displays |
 | `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis, the Microphone permission | Microphone capture with echo cancellation, speech to text on the Mac, open listening and push to talk, mute, the raw 16 kHz stream. The app does not use it yet |
 | `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; and the always-listening engine for OpenAI's Realtime models and Gemini Live 1, on a key only. The app uses neither engine yet: the loop is not built |
-| `Hands` | The live map of the front app, carrying out commands, watching the user's own input | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
+| `Hands` | The live map of the front app, carrying out commands, watching the user's own input, telling which permission prompts are on screen | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
-| `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
+| `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (macOS's permission prompts, off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
 | `Overlay` | FlyHigh's pointer and drawings | | Interface only |
 | `Clocks` | Timing | | The uptime clock, the names of what is measured, percentiles |
 
@@ -162,6 +162,20 @@ tells them apart before either parser runs.
   and the button in it. Hands keeps no list of sensitive parts; it reports the app's own
   identifiers and Safety judges them. Another app is added as a `PartLayout`
   (`Sources/Hands/AppParts.swift`). Whatever cannot be read is `unknown`, never a guess.
+- `PermissionPromptWatch.showingNow(hosts:)` tells which macOS permission prompts are on screen:
+  `none`, `showing` (each window with its process, process id and frame) or `unknown`. A prompt
+  is another process's window, so the live map does not hold it; it is found in the window
+  server's list of what is on screen (`CGWindowListCopyWindowInfo`, which needs no permission
+  for the owner and the frame), by the process that owns the window. Which processes count is
+  Safety's list, handed in (`PermissionPrompts.hostNames`): Hands keeps none. A window that
+  cannot be seen (no size, fully transparent) is nobody's prompt. When the list cannot be read
+  or a window's owner cannot be named, the answer is `unknown`, never `none`. `whenClear(hosts:)`
+  returns once no prompt is left, asking again every 250 ms: the window server sends no notice
+  of another process's window closing. `words(of:)` reads the prompt's first lines of text
+  through accessibility, for showing to the user only: it is screen text, never sent to the
+  model. One read took 0.30 to 0.36 ms (p50) and 0.58 to 0.80 ms (p95) in three runs of
+  `make bench ARGS='safety'` on a Mac17,8, macOS 27.2.1, 17 December 2026, with 22 windows on
+  screen.
 - `CommandRunner` carries out one line at a time and returns a `CommandOutcome`: success, or a
   `CommandFailure` with a name (`stale`, `elementGone`, `keysHeld`, …) and the text for the
   model. After a failed line the rest of the reply is skipped and everything held is let go;
@@ -218,6 +232,16 @@ tells them apart before either parser runs.
   is judged and not taken from the snapshot the model was sent (the last action may have
   opened another page since), and `opensPart` from the target element. For a target app that
   is not the mapped one it asks `AppParts.showing(processIdentifier:bundleIdentifier:)`.
+- For permission prompts the loop piece has to, before every action: call
+  `PermissionPromptWatch.showingNow(hosts: PermissionPrompts.hostNames)` and put the answer
+  into `ProposedAction.prompts` (`none`; `showing` with each window's `host`; `unknown`). When
+  the answer is not `none` it does not go on with the task: it skips the rest of the reply,
+  lets go of everything held (`finishReply()`), tells the user with
+  `PermissionPrompts.reason(for:)` and, where it wants the prompt's own text beside it,
+  `words(of:)`; it waits on `whenClear(hosts:)`; then it takes a new frame and a new map
+  snapshot and asks the model again, saying that a prompt was answered by the user. It never
+  times the wait out into carrying on. Safety refuses every action meanwhile whatever the
+  loop does, so a loop that forgets to stop still clicks nothing.
 
 ## The interface is designed before it is coded
 
@@ -797,14 +821,48 @@ it imports anything but Foundation, Synchronization and `Clocks`.
 
 - **The rules** are `LocalRules(settings:).verdict(for:)`, which takes a `ProposedAction` and
   answers `allow`, `confirm` (a reason and a length) or `refuse` (a reason). They run in this
-  order: off-limits app or part of an app, dangerous typed text, the five pauses. The loop,
-  when it is built, is the only place that turns a parsed command into a `ProposedAction`.
+  order: macOS's permission prompts, off-limits app or part of an app, dangerous typed text,
+  the five pauses. The loop, when it is built, is the only place that turns a parsed command
+  into a `ProposedAction`.
 - **A missing field never makes an action safer.** An action with no known target lands in the
   front app. Keys always land in the front app too, whatever the action is aimed at. Unsaved
   changes that are not known count as unsaved. An app with an off-limits part whose showing
   part is not known counts as showing that part. A field not known to be a password field does
   not pause, and a control not known to open a part is not refused for it: only Hands can know
-  those.
+  those. The same holds for `prompts`: an action that was never told which prompts show counts
+  as none showing, and Hands answers `unknown`, which refuses, whenever it could not tell.
+- **Permission prompts** are never answered by FlyHigh, for itself or for another app (Tilak,
+  17 December 2026). The processes that show them are data in
+  `Sources/Safety/PermissionPrompts.swift`, with where each was read: the system alerts
+  (`UserNotificationCenter`, which the privacy service uses for the camera, the microphone,
+  screen and audio recording, input monitoring, automation, files and folders, contacts,
+  calendars, reminders, photos and Bluetooth, and which system extensions use too), the
+  privacy service's own prompt window, accessibility, location, the administrator password
+  (`SecurityAgent`), Touch ID or password (`coreautha`) and the question before an app from
+  the internet is first opened. A prompt is told by the process that owns its window, never by
+  its words: the words are translated and any app can write them. An action is refused:
+  - whatever it is (a click, a move, a scroll, keys, text, opening an app), while a prompt is
+    showing (`ProposedAction.prompts`): nothing is clicked underneath it and no key reaches it;
+  - while it cannot be told whether one is showing (`unknown`, or `showing` with a name that
+    is not on the list);
+  - when it is aimed at one of those processes or made while one has the keyboard, even when
+    no prompt was reported: Allow, Don't Allow, typing, Return, Escape, a shortcut alike.
+
+  No setting lifts this: `SafetySettings` has no entry for it, and allowing one of those
+  processes as an app changes nothing. The reason says what is asked as far as the process
+  tells and that the user must answer it; it never quotes the prompt or names the app that
+  asks, because that is screen text. The loop shows the prompt's own words beside it
+  (`Hands.PermissionPromptWatch.words(of:)`). `PermissionPrompts.reason(for:)` is the same
+  sentence for the loop's own notice.
+- **What slips through the prompt rule.** No prompt was raised to see it: that takes the
+  keyboard, which is not done in Tilak's own session, and the check that raises each prompt
+  in the virtual Mac (`make vm-test`) is not written yet. Which window
+  belongs to which process is read from the system's programs on macOS 27.2.1 only, and a
+  prompt of a process that is not on the list is not refused (FLY-26). A question that comes
+  as a notification (an app asking to send notifications) is drawn by Notification Center,
+  which draws every notification and always has a window on screen, so it is not on the list
+  (FLY-27). The cost the other way: every alert of those processes counts as a prompt, also
+  one that only says a disk was not ejected, and FlyHigh waits for the user to close it.
 - **Off-limits apps** are data in `Sources/Safety/OffLimitsApps.swift`, with where each bundle
   identifier was read. Add an app there, never in the rules.
 - **Off-limits parts of apps** are data in `Sources/Safety/OffLimitsParts.swift`. There is
@@ -824,10 +882,8 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   result inside System Settings, a link on another page or in another app, Spotlight. The user
   allows the part by itself (`SafetySettings.allow(part:)`); allowing System Settings as an
   app does not open it, and blocking System Settings closes all of it.
-- **What slips through the part rule.** The page is not the only place those permissions
-  change: a permission prompt macOS shows by itself is another process's window, and
-  `tccutil` in a terminal the user allowed is ordinary text (FLY-22). How the sidebar reads
-  while search results are listed was not measured, because it cannot be reached without
+- **What slips through the part rule.** How the sidebar reads while search results are listed
+  was not measured, because it cannot be reached without
   typing: if no page is selected then, every action is refused until one is (FLY-21). A link
   to another page that happens to hold "security" or "privacy" is refused too. Touch ID &
   Password, Users & Groups and Login Items are not off limits: nobody decided that they are.
@@ -836,7 +892,16 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   and Return in a messaging app. The translations are Apple's own, read from macOS's
   `.loctable` files. Add a word or a chord there, with where it comes from.
 - **Dangerous typed text** is judged only when the text goes into a terminal the user allowed.
-  The patterns are in `Sources/Safety/DangerousText.swift`.
+  The patterns are in `Sources/Safety/DangerousText.swift`: deleting, formatting, asking for
+  administrator rights, downloading and running, and changing permissions. The last is
+  `tccutil` as a word anywhere in the text (also with a path, after `sudo`, inside a longer
+  line, in a line that writes a script), the privacy database `TCC.db` wherever it is named,
+  and where a shell would run them: `spctl` adding, removing or switching rules, `profiles`
+  installing or removing, `csrutil` changing anything, `security authorizationdb write` and
+  `remove`, `sfltool resetbtm` and `systemextensionsctl reset`, `uninstall` and `developer`.
+  The same commands only reading (`spctl --status`, `profiles list`) are ordinary text. Text
+  typed anywhere but a terminal is not judged: `tccutil` typed into a launcher or a script
+  editor passes.
 - **A model's `confirm` line** goes through `verdict(for:modelPauseMilliseconds:)`. It can add a
   pause or lengthen one, up to a minute; it never shortens or removes one or lifts a refusal.
 - **Screen text is untrusted.** The rules read an action and the settings and change neither,
@@ -857,11 +922,12 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   the three quiet periods. A click, a scroll or a key always counts. Pointer movement counts
   once the pointer is 12 points from where it rested, so a tremor does not and a slow move
   does; it holds back only what uses the real pointer.
-- **The safety bench** times one verdict per kind of action and touches nothing:
-  `make bench ARGS='safety'`. It prints `verdict_ms`. On a Mac17,8 (M5 Pro, macOS 27.2.1,
-  17 December 2026) the p95 over all kinds was 0.008 ms and the slowest kind, a click on a
-  button with a Japanese name, 0.009 ms; a click in System Settings on an everyday page,
-  0.001 ms.
+- **The safety bench** times one verdict per kind of action, and one read of which prompts
+  are on screen, and touches nothing: `make bench ARGS='safety'`. It prints `verdict_ms` and
+  `prompt_read_ms`. On a Mac17,8 (M5 Pro, macOS 27.2.1, 17 December 2026) the p95 over all
+  kinds was 0.008 ms and the slowest kind, a click on a button with a Japanese name, 0.011 to
+  0.017 ms in three runs; a click in System Settings on an everyday page, 0.001 ms; a click
+  while a prompt shows, 0.0001 ms; text that changes permissions, 0.005 ms.
 
 ## CI
 
@@ -1234,3 +1300,18 @@ by git and must never be committed or published.
 - A file overwritten on this Mac in a folder shared with a guest (`tart run --dir`) was read in
   the guest with its old length, padded with zero bytes. Write a new name instead. Seen once,
   17 December 2026.
+- The privacy service `tccd` on macOS 27.2.1 asks its questions two ways: it holds
+  `CFUserNotificationCreate` calls, whose alerts `UserNotificationCenter.app` draws, and an
+  `AuthorizationPromptServiceClient` that starts
+  `/System/Library/CoreServices/AuthorizationPromptService.app`
+  (`com.apple.tcc.AuthorizationPromptService`, a launch angel in `/System/Library/LaunchAngels`).
+  Which one a given service uses was not seen: no prompt was raised. `sysextd`, `bluetoothd`,
+  `replayd`, `locationd` and `syspolicyd` hold `CFUserNotification` calls too. Read with
+  `strings`, 17 December 2026.
+- The window server's list of windows on screen (`CGWindowListCopyWindowInfo`,
+  `optionOnScreenOnly`) gives each window's owner process and frame to a tool without the
+  Screen Recording permission. `NSRunningApplication` named the owner of 14 of 16 processes
+  with a window on screen; the window server itself and a helper of another app have no
+  bundle identifier, and `proc_pidpath` gave the executable of all 16. Agents that show
+  prompts keep windows that are not on screen while no prompt shows (`coreautha`,
+  `CoreServicesUIAgent`), so only on-screen windows count. Same Mac and date.

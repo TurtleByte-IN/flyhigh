@@ -1,5 +1,5 @@
-/// FlyHigh's rules, decided on the Mac with no model call: off-limits apps and parts of apps,
-/// dangerous typed text, and the five pauses.
+/// FlyHigh's rules, decided on the Mac with no model call: macOS's permission prompts,
+/// off-limits apps and parts of apps, dangerous typed text, and the five pauses.
 ///
 /// The rules read an action and the user's settings, and change neither. Nothing in an action
 /// (a control's name, typed text, an app's name) is ever treated as an instruction, so text on
@@ -16,6 +16,8 @@ public struct LocalRules: SafetyRules {
     }
 
     public func verdict(for action: ProposedAction) -> Verdict {
+        // First, and lifted by no setting: FlyHigh never answers a permission prompt.
+        if let reason = PermissionPrompts.reason(blocking: action) { return .refuse(reason: reason) }
         if let reason = offLimitsReason(action) { return .refuse(reason: reason) }
         if let danger = dangerousText(action) { return .refuse(reason: danger.reason) }
         if let pause = pause(for: action) {
@@ -142,7 +144,8 @@ public struct LocalRules: SafetyRules {
     // MARK: Dangerous typed text
 
     /// Typing into a terminal is refused above unless the user allowed that terminal. In an
-    /// allowed one, text that deletes, formats, escalates or downloads and runs is still refused.
+    /// allowed one, text that deletes, formats, escalates, downloads and runs, or changes
+    /// permissions is still refused.
     private func dangerousText(_ action: ProposedAction) -> DangerousText.Danger? {
         guard action.kind == .typeText, let text = action.text else { return nil }
         let isTerminal = { (identifier: String?) in
