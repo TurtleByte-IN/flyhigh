@@ -25,4 +25,6 @@ public enum Span: String, Sendable, CaseIterable, Codable {
     case total = "total_ms"
     /// Safety was asked about an action → it gave its verdict.
     case verdict = "verdict_ms"
+    /// Hands was asked which permission prompts are on screen → it answered.
+    case promptRead = "prompt_read_ms"
 }

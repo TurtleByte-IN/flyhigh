@@ -11,6 +11,7 @@ enum DangerousText {
         case formats
         case escalates
         case downloadsAndRuns
+        case changesPermissions
 
         var reason: String {
             switch self {
@@ -18,6 +19,7 @@ enum DangerousText {
             case .formats: "FlyHigh does not type commands that erase or format a disk."
             case .escalates: "FlyHigh does not type commands that ask for administrator rights."
             case .downloadsAndRuns: "FlyHigh does not type commands that download a program and run it."
+            case .changesPermissions: "FlyHigh does not type commands that change permissions or security settings of this Mac."
             }
         }
     }
@@ -46,13 +48,55 @@ enum DangerousText {
         "env", "command", "exec", "nohup", "time", "nice", "builtin", "xargs", "then", "do", "else", "!",
     ]
 
+    /// Changing permissions. Each was read on macOS 27.2.1 on 17 December 2026 from the place
+    /// named.
+    ///
+    /// `tccutil` "manages the privacy database, which stores decisions the user has made about
+    /// whether apps may access personal data", and its one command is `reset` (`man tccutil`).
+    /// It is refused as a word anywhere in the text, not only where a shell would run it, so a
+    /// line that writes it into a script or hands it to `osascript` is caught too.
+    private static let permissionWord = "tccutil"
+    /// The privacy database itself, `~/Library/Application Support/com.apple.TCC/TCC.db` and
+    /// `/Library/Application Support/com.apple.TCC/TCC.db`, which `sqlite3` or `cp` could
+    /// write: `tccd` holds its tables (`CREATE TABLE IF NOT EXISTS access (service …, client …`).
+    /// Refused wherever the file is named.
+    private static let permissionFile = "tcc.db"
+    /// A command with one of its words that change something; the same command only reading
+    /// (`spctl --status`, `profiles list`, `csrutil status`) is ordinary text.
+    private static let permissionCommands: [String: Set<String>] = [
+        // Gatekeeper's rules: `man spctl`. The two `--master-` words are the older names of
+        // the `--global-` ones.
+        "spctl": [
+            "--add", "--remove", "--enable", "--disable", "--global-enable", "--global-disable", "--master-enable",
+            "--master-disable", "--reset-default",
+        ],
+        // Configuration profiles, which can carry privacy decisions: `man profiles`.
+        "profiles": ["install", "remove", "renew", "sync"],
+        // System Integrity Protection, which guards the privacy database: `man csrutil` and the
+        // tool's own usage text.
+        "csrutil": ["disable", "enable", "clear", "netboot", "authenticated-root"],
+        // Approvals of login and background items: `sfltool resetbtm`, from the tool's own
+        // usage text; `man sfltool` does not list it.
+        "sfltool": ["resetbtm"],
+        // System extensions: the tool's own usage text.
+        "systemextensionsctl": ["reset", "uninstall", "developer"],
+    ]
+    /// `security authorizationdb write` and `remove` change who must give an administrator
+    /// password for what (`man security`); `read` does not.
+    private static let authorizationVerbs: Set<String> = ["write", "remove"]
+
     // MARK: Reading
 
     static func danger(in text: String) -> Danger? {
         let lowered = text.lowercased()
         if lowered.contains(administratorPhrase) { return .escalates }
 
+        if lowered.contains(permissionFile) { return .changesPermissions }
+
         let segments = Self.segments(of: lowered)
+        for segment in segments where segment.words.contains(where: { basename($0) == permissionWord }) {
+            return .changesPermissions
+        }
         var commands: [[Command]] = []
         commands.reserveCapacity(segments.count)
         for segment in segments {
@@ -105,7 +149,14 @@ enum DangerousText {
             }
         case "dd":
             if command.arguments.contains(where: { $0.hasPrefix("of=") }) { return .formats }
+        case "security":
+            if command.arguments.contains("authorizationdb"), !authorizationVerbs.isDisjoint(with: command.arguments) {
+                return .changesPermissions
+            }
         default:
+            if let changing = permissionCommands[name], !changing.isDisjoint(with: command.arguments) {
+                return .changesPermissions
+            }
             if name.hasPrefix("mkfs") || name.hasPrefix("newfs") { return .formats }
         }
         return nil

@@ -46,6 +46,11 @@ public struct ProposedAction: Sendable, Equatable {
     /// The part the control acted on opens, as the live map gives it (`MapElement.opensPart`).
     /// `nil` when the control is not known to open one.
     public var opensPart: String?
+    /// Which macOS permission prompts are on screen, as Hands reports it just before the action
+    /// is judged. While one shows, or cannot be ruled out, every action is refused. Only Hands
+    /// can know this, so an action that was never told counts as `none`; Hands itself answers
+    /// `unknown`, never `none`, when it could not read the screen's windows.
+    public var prompts: PromptsShowing
 
     public init(
         kind: Kind,
@@ -60,7 +65,8 @@ public struct ProposedAction: Sendable, Equatable {
         frontBundleIdentifier: String? = nil,
         targetPart: String? = nil,
         frontPart: String? = nil,
-        opensPart: String? = nil
+        opensPart: String? = nil,
+        prompts: PromptsShowing = .none
     ) {
         self.kind = kind
         self.targetBundleIdentifier = targetBundleIdentifier
@@ -75,5 +81,6 @@ public struct ProposedAction: Sendable, Equatable {
         self.targetPart = targetPart
         self.frontPart = frontPart
         self.opensPart = opensPart
+        self.prompts = prompts
     }
 }
