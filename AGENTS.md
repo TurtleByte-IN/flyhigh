@@ -20,8 +20,8 @@ Decided by Tilak on 17 December 2026.
   only keeps the keyboard shortcut alive after FlyHigh is quit, as Skydive's does ("The shortcut
   and its helper").
 - The model sits behind one module. Which model runs (OpenAI, Claude, Gemini, a local model) is a
-  setting. Both a turn-based engine and an always-listening engine will be built, and the speed
-  bench decides the default.
+  setting. There are two engines, a turn-based one and an always-listening one; which one runs is
+  part of that setting, and the engine bench decides the default.
 - Speed and the best interface are the point. A change that makes a turn slower needs a reason,
   and the bench numbers before and after.
 
@@ -59,6 +59,7 @@ Decided by Tilak on 17 December 2026.
 | `make shortcut-check` | Builds the app and tries the shortcut helper on this Mac; options go in `ARGS` |
 | `make vm-test` | Runs the checks that really click and type, inside a virtual Mac; `ARGS` names checks or options |
 | `make vm-setup` | Makes that virtual Mac's clean state, once per Mac |
+| `make bench ARGS='live'` | Times both engines on the same spoken requests; needs model keys |
 | `make check` | Everything a pull request must pass: module boundaries, tests, app build |
 | `make project` | Generates `FlyHigh.xcodeproj`, to open in Xcode |
 
@@ -73,7 +74,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 |---|---|---|---|
 | `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A stream of one display, scaled on the graphics chip to the picture a model is sent; what changed per frame; stills as JPEG or HEIC with masked rectangles; one-app mode; thumbnails of other displays |
 | `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis, the Microphone permission | Microphone capture with echo cancellation, speech to text on the Mac, open listening and push to talk, mute, the raw 16 kHz stream. The app does not use it yet |
-| `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; the always-listening engine is not built |
+| `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; and the always-listening engine for OpenAI's Realtime models and Gemini Live 1, on a key only. The app uses neither engine yet: the loop is not built |
 | `Hands` | The live map of the front app, carrying out commands, watching the user's own input | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
 | `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
@@ -656,6 +657,136 @@ https://developers.openai.com/siwc/llms-full.txt), read 17 December 2026.
 
   The row marked `warm` is the first request: it pays for the connection and fills the
   provider's cache, and is left out of the percentiles.
+
+### The always-listening engine
+
+`LiveEngine` keeps one WebSocket open to a live model that hears the user and sees the screen.
+It gives the same `ModelEvent`s as `TurnEngine`, and `Engines.engine(settings:keys:)` returns
+whichever one `ModelChoice.engine` names. Its code is under `Sources/Model/Live/`. Which
+services it can drive, which it cannot and why, their prices and the cost of an hour are in
+`docs/research/live-services.md`.
+
+- **In.** `send(_:)` takes `LiveInput`: Hearing's raw 16 kHz audio, frames as they come, the
+  live map with the held keys and the clock when they change, the results of commands that
+  ran, and word that speech started or ended. The engine sends on only what the service takes:
+  at most one frame a second, state at most once a second.
+- **What the loop wires from Hearing.** Model does not import Hearing, so the loop passes
+  three things on, with nothing to convert but the names:
+  - every chunk of `listener.audio()`, always, as `.audio(chunk.samples)`. Also before any
+    speech: while nothing is streamed the engine only keeps the newest half second of it.
+  - `SpeechMoment.started` of `listener.speech()` as `.speechStarted`. This is what starts
+    streaming under `whileAsking`, and what stops a running reply. The half second kept
+    covers the 57 ms (p50) by which the moment trails the first sound.
+  - `SpeechMoment.ended` as `.speechEnded`. With `onDevice` detection it asks for the reply;
+    with `service` detection it only starts the 15 seconds of lingering. Its instants are not
+    needed: the engine acts when it is told.
+- **Out.** A reply to speech arrives on `events()` as `LiveEvent.reply`, with `replyStarted`
+  before it. A typed request, or a turn that only brings results, goes through `respond(to:)`
+  and its reply comes on the stream that call returns. A reply goes to one of the two, never
+  both. Each ends with `usage` and `replyEnded`, like the turn-based engine's.
+- **Services.** One file each: `OpenAIRealtime.swift` and `GeminiLive.swift`, each a codec
+  between `LiveAction`/`LiveSignal` and the service's JSON, with no SDK. A new service is one
+  more `LiveProvider` and a line in `LiveProviders`.
+- **OpenAI answers in text**, so a line runs the moment its line break arrives. **Gemini Live
+  can only speak**, so it is given one function, `act`, whose argument holds the command lines;
+  a call arrives whole, and its lines are handed out together. What Gemini says aloud is never
+  played: the transcript of it becomes a `say` line. No audio from either service is played,
+  so the engine has no voice of its own for the microphone to hear.
+- **The prompt.** `SystemPrompt.text` is sent unchanged; `LivePrompt` adds how a request
+  arrives in a live session. Both stay byte-for-byte stable.
+- **Interrupting.** `LiveInput.speechStarted`, the service's own word that speech started, a
+  newer `respond(to:)` and `cancel()` each end the running reply at once with
+  `replyEnded(.cancelled)`; what the service still sends of it is dropped.
+- **Reconnecting.** A dropped connection is opened again, five times with growing waits, and
+  `LiveEvent.reconnecting` then `connected` say so. Gemini keeps the session under its id and
+  carries on. OpenAI starts empty: the engine tells it what happened so far, sends the state,
+  the frame and the audio of a request that was under way again, and asks an interrupted reply
+  to carry on. A line handed out before the drop is never handed out again. A refused key or
+  model ends the session instead. A connection is replaced before it is 55 minutes old, between
+  two requests (OpenAI's limit is 60).
+- **Keep-alive.** A WebSocket ping every 20 seconds. Neither service asks for more.
+- **Whose speech detection** is `LiveSettings.speechDetection`: `service` (the default) lets
+  the service find the pause; `onDevice` has the Mac say when speech ends. Measured on OpenAI
+  (the table under "The engine bench"): Hearing's open listening was no faster than the
+  service's own detection (1676 against 1638 ms to the first command), so the service's stays
+  the default: it needs nothing from the Mac. Push to talk is the fast way with either.
+- **What an idle hour costs** is `LiveSettings.streaming`. `whileAsking` (the default) sends
+  audio and frames only from `speechStarted` or a typed turn until `lingerSeconds` (15) after
+  the last speech, reply or result, and keeps the half second before `speechStarted`, so a
+  request keeps its first word. The connection stays open meanwhile, which neither vendor
+  charges for, so the default costs no speed. `always` sends everything.
+- **Settings** are `LiveSettings`, the `live` field of `ModelSettings`. The one model offered
+  first is GPT-Realtime-2.1 (`ModelChoice.suggestedLive`). The other two run when set by hand
+  and are not offered: GPT-Realtime-2.1 mini did not keep to the grammar, and Gemini Live 1
+  writes coordinates on a scale of 0 to 1000 instead of frame pixels (FLY-29).
+- **Checked against the real services, 17 December 2026.** The live check passes on
+  GPT-Realtime-2.1 and on Gemini Live 1: a typed request with a frame, and a recorded spoken
+  request with each kind of speech detection. For Gemini the typed check accepts the click on
+  its 0 to 1000 scale; it only shows that the model saw the frame.
+- **Gemini is sent a typed turn's frame inside the turn.** A frame streamed just ahead of the
+  text was not seen by the model.
+- **Tests.** `LiveEngineTests` replays recorded sessions (`Streams/live-*.session`, format in
+  `Streams/README.md`) through a scripted socket. The live check opens a real session per
+  service whose key is present, with a typed request and with a recorded spoken one:
+  `FLYHIGH_LIVE=1 doppler run --project flyhigh --config dev -- swift test --filter LiveSession`.
+
+### The engine bench
+
+`make bench ARGS='live'` plays the recorded phrases of the hearing bench, at the speed they
+were spoken, to both engines with a screenshot taken when it starts, and times each from the
+last sound of the request (read from the recording). It needs `OPENAI_API_KEY` or
+`GEMINI_API_KEY` in the environment; every request is billed to the key. It clicks and types
+nothing, plays no sound and does not use the microphone. `make bench ARGS='live --help'` lists
+its options.
+
+| Name | From → to |
+|---|---|
+| `speech_end_to_first_command_ms` | The last sound of the request → the first whole command line arrived |
+| `speech_end_to_reply_end_ms` | The last sound of the request → the reply ended |
+
+| Way | What runs |
+|---|---|
+| `turn/open`, `turn/push` | The turn-based engine: Hearing turns the speech into text, in open listening or push to talk, then one request with the frame |
+| `live/service` | The always-listening engine, everything streamed, the service's own detection of the pause |
+| `live/push` | The always-listening engine, told that speech ended as the last word ends: the talk key coming up |
+| `live/hearing` | The always-listening engine, told that speech ended when Hearing's open listening hands out its final phrase |
+
+- The names are defined in `Clocks.LiveSpan`. The first run of each way is a warm-up and is left
+  out: it pays for the connection and the speech model.
+- The live connection is opened before the phrase plays, as the app keeps it open.
+
+On a Mac17,8, macOS 27.2.1, 17 December 2026, three runs of each of four phrases (12 per way),
+a 1280 by 720 screenshot. Terra ran in Fast mode with thinking off; Gemini 4 Hydrogen with
+thinking `low`, because it refuses `off` (FLY-28). Milliseconds from the last sound:
+
+| Way | Model | Valid replies | First command p50 / p95 | Reply end p50 / p95 |
+|---|---|---|---|---|
+| `turn/open` | GPT-6.1 Terra | 11/12 | 1677 / 4906 | 1777 / 4957 |
+| `turn/push` | GPT-6.1 Terra | 12/12 | 1108 / 1489 | 1251 / 1540 |
+| `live/service` | GPT-Realtime-2.1 | 12/12 | 1638 / 2118 | 1723 / 2250 |
+| `live/push` | GPT-Realtime-2.1 | 12/12 | 1090 / 1799 | 1136 / 1799 |
+| `live/hearing` | GPT-Realtime-2.1 | 12/12 | 1676 / 2423 | 1802 / 2423 |
+| `turn/open` | Gemini 4 Hydrogen | 12/12 | 3573 / 4469 | 3573 / 4469 |
+| `turn/push` | Gemini 4 Hydrogen | 12/12 | 2679 / 3270 | 2679 / 3270 |
+| `live/service` | Gemini Live 1 | 12/12 | 1302 / 2391 | 1303 / 3219 |
+| `live/push` | Gemini Live 1 | 12/12 | 955 / 1064 | 955 / 1064 |
+| `live/hearing` | Gemini Live 1 | 12/12 | 1259 / 1795 | 1259 / 2982 |
+
+- **The two engines tie on OpenAI.** Push to talk: 1090 ms live against 1108 ms turn-based.
+  Open listening: 1638 against 1677. What decides the wait there is how the end of speech is
+  found (about 550 ms more for a pause than for a key coming up), not the engine.
+- **On Gemini the live engine is far ahead:** 955 against 2679 ms with push to talk, 1302
+  against 3573 with open listening. Gemini Live 1 with push to talk was the fastest of all.
+- **Speed is not the whole answer for Gemini Live 1.** "Valid" only says every line starts
+  with a verb of the grammar. Among its lines were `click 670, 962` and `click 41 121` (not
+  the grammar's `X,Y`), `open -a Finder`, `hotkey desktop`, and coordinates on its 0 to 1000
+  scale. With push to talk it heard "Stop" as "star" three times out of three and clicked.
+- **So the default stays the turn-based engine with Terra.** On OpenAI the live engine gains
+  no time and cost about 2.7 times as much per request: $0.312 for its 36 measured requests
+  ($0.0087 each) against $0.076 for the turn-based engine's 24 ($0.0032 each), by the engines'
+  own estimates. On Gemini it gains time, but its commands cannot be trusted yet.
+- With 12 runs a way, a p95 is the slowest run. One Realtime reply clicked at 1400,860 in the
+  1280 by 720 frame.
 
 ## Safety
 

@@ -351,7 +351,7 @@ enum ModelBench {
 
     // MARK: The picture
 
-    private static func loadFrame(_ options: Options) throws -> EncodedFrame {
+    static func loadFrame(_ options: Options) throws -> EncodedFrame {
         let url: URL
         if let path = options.frame {
             url = URL(fileURLWithPath: path)

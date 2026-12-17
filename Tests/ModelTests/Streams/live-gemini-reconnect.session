@@ -1,0 +1,13 @@
+> interaction.create
+{"event_type":"interaction.created","interaction_id":"int_7"}
+> input
+{"event_type":"interaction.status_update","status":"in_progress"}
+{"event_type":"function_call","call_id":"call_1","name":"act","arguments":{"commands":"click 10,10"}}
+{"event_type":"interaction.requires_reconnection"}
+! close
+===
+> interaction.connect
+{"event_type":"interaction.connected"}
+{"event_type":"function_call","call_id":"call_1","name":"act","arguments":{"commands":"click 10,10"}}
+{"event_type":"function_call","call_id":"call_2","name":"act","arguments":{"commands":"done"}}
+{"event_type":"interaction.status_update","status":"requires_action"}

@@ -654,7 +654,7 @@ reply line by line.
 | Input | audio, text | text, audio, image | text, audio, image |
 | Output | audio, text | text, audio | text, audio |
 | Video in | no | no | no |
-| Tool calling | function calling; work is handed to a separate backend model ("delegation") | function calling | function calling |
+| Tool calling | function calling; work is handed to a separate backend model ("delegation") | function calling; can also answer in streamed text instead of speech | the same |
 | Price | $0.05 a minute active, $0.02 standby, plus the backend model | text $4 in / $24 out, audio $32 in / $64 out, image $5 in, per 1M tokens | text $0.60 / $2.40, audio $10 / $20, image $0.80, per 1M tokens |
 
 Sources: https://developers.openai.com/api/docs/models/gpt-live-1.1,
@@ -666,7 +666,11 @@ https://developers.openai.com/api/docs/guides/live.
   model that the app chooses. It sees nothing.
 - **Correction to the brief.** The brief said the Realtime models are audio only. Their model
   pages list image input as well. They still take no video, and they are not Terra.
-- **Frame rate:** not stated for image input on these pages. Not checked further.
+- **Frame rate:** not stated for image input on these pages: a picture is one item of the
+  conversation, not a stream.
+- **Read again for the always-listening engine (FLY-20):** transport, formats, turn ending,
+  session length, prices and what FlyHigh builds on are in `live-services.md`. The Realtime
+  models can answer in text (`output_modalities: ["text"]`), which the first reading missed.
 
 ### 3.4 Gemini Live
 
@@ -738,9 +742,9 @@ models, `gemini-4-live-translate` and `gemini-transcribe-live-1`. Their prices w
 | Skydive (not public) | yes | yes | yes | text lines, streamed | not published |
 | GPT-6.1 Terra, Responses | no, images per request | no | yes | streamed text, or `computer_call` | none |
 | GPT-Live-1.1 | no | yes | yes | speech; tasks to a backend | none |
-| GPT-Realtime-2.1 | no, still images | yes | yes | function calls | not stated |
+| GPT-Realtime-2.1 | no, still images | yes | yes | streamed text, or speech with function calls | not stated |
 | Gemini Live Duplex 1 | yes | yes | no | function calls from a background model | about 1 FPS |
-| Gemini Live 1 | yes | yes | yes | function calls | 1 FPS or less |
+| Gemini Live 1 | yes | yes | yes | function calls; it can only speak | 1 FPS or less |
 | Claude Haiku 5.5 | no, screenshots | no | yes | `tool_use` blocks | none |
 
 ---
@@ -925,9 +929,11 @@ small login helper keeps the keyboard shortcut alive after FlyHigh is quit, as S
   and the round-trip time, and offers `wait TIMESTAMP` (1.3).
 - **Recommendation: tell the model what ran.** Skydive sends "Confirmed commands" and command
   feedback with the next picture (1.2, 1.3).
-- **Fact:** the always-listening engine cannot be a like-for-like copy of Skydive. Gemini Live
-  Duplex sees 1 frame a second, speaks its answers, and acts only through function calls that
-  "may occasionally be delayed or skipped" (3.4).
+- **Fact:** the always-listening engine cannot be a like-for-like copy of Skydive. No public
+  service takes continuous video and writes text while it listens. It is built on OpenAI's
+  Realtime models, which hear, take still pictures and answer in streamed text, and on Gemini
+  Live 1, which can only speak and gives its commands as a function call. Gemini Live Duplex
+  and GPT-Live cannot drive the grammar (`live-services.md`).
 - **Recommendation: the bench records Skydive's clocks by the same names,** so numbers can be
   compared: capture to ready, ready to start, execution, and speech or submit to first action
   (1.12).
@@ -1005,14 +1011,11 @@ These are not decided anywhere. Each is his.
 1. **The shortcut after quitting.** Skydive keeps its shortcut alive with a small login helper
    (1.1). Decided by Tilak on 17 December 2026: FlyHigh has such a helper too (FLY-16; AGENTS.md,
    "The shortcut and its helper").
-2. **Typing in the always-listening engine.** Gemini Live Duplex takes no typed text during a
-   session (3.4). Should typed requests in that engine go to the turn-based engine instead, or is
-   that engine voice only?
-3. **Whether the always-listening engine stays in scope as specified.** Its documented limits are
-   1 frame a second, spoken output, actions only through delayed function calls, a 60-second idle
-   timeout, and "not for always-on applications" (3.4). Should it still be built on Gemini Live
-   Duplex, on Gemini Live 1 (which also takes text), or wait for the bench of the turn-based
-   engine?
+2. **Typing in the always-listening engine.** Settled by how it was built (FLY-20): it runs on
+   OpenAI's Realtime models and on Gemini Live 1, and both take typed text in a session.
+3. **Whether the always-listening engine stays in scope as specified.** Settled: Tilak decided on
+   17 December 2026 that both engines get built. It is not built on Gemini Live Duplex, for the
+   limits named in 3.4; the reasons and the services used are in `live-services.md`.
 4. **Memory.** Skydive keeps tasks, notes and a permanent memory on the Mac (1.10). Does FlyHigh
    get any of the three in its first version?
 5. **Local recordings.** Skydive can save a movie and a log of each task (1.7). Does FlyHigh
