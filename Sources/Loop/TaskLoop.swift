@@ -642,8 +642,11 @@ public actor TaskLoop {
         }
 
         let map = await parts.hands.map()
+        // Safety judges an `open` by where it leads: a `.command` file opens in Terminal.
+        var opens: SeenApp?
+        if case .open(let target) = command { opens = await parts.surroundings.appOpening(target) }
         guard let proposal = Proposal(
-            command, mapping: mapping, map: map, held: task.held, pointer: task.pointer,
+            command, mapping: mapping, map: map, held: task.held, pointer: task.pointer, opens: opens,
             surroundings: parts.surroundings
         ) else { return }
 

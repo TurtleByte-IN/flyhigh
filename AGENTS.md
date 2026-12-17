@@ -378,6 +378,10 @@ rules and model settings.
   task to the user, as Pause does. Nothing happens until Resume, from the bar or the feather
   menu. Then the model gets a new frame and a note that the user had the Mac. A permission prompt
   halts the task with its reason and the prompt's own words, until the user has answered it.
+  An `open` is judged by the app it leads to (FLY-52): the loop asks
+  `AppOpener.application(opening:)` which app macOS would open the name, link or file in, and
+  puts that app's bundle identifier into `ProposedAction.targetBundleIdentifier`, beside
+  `targetAppName` as the model wrote it. A `.command` file is therefore judged as Terminal.
 - **Errors a person meets** end the task with a sentence in the command bar
   (`TaskFailure`): no key (the bar's own Add key state), a ChatGPT plan signed out or used up,
   Claude Code missing, outdated or signed out, no network or a broken connection, a refused

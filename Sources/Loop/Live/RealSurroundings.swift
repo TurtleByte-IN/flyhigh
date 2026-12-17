@@ -66,6 +66,14 @@ public struct RealSurroundings: Surroundings {
         Hotkeys.chord(named: name)
     }
 
+    public func appOpening(_ target: String) async -> SeenApp? {
+        await MainActor.run {
+            AppOpener.application(opening: target).map {
+                SeenApp(processIdentifier: 0, bundleIdentifier: $0.bundleIdentifier, name: $0.name)
+            }
+        }
+    }
+
     /// Accessibility only. Asking macOS whether Screen Recording is granted costs about 13 ms a
     /// call (Mac17,8, macOS 27.2.1), and its loss needs no asking: ScreenCaptureKit stops the
     /// stream, and `ScreenEyes` reports that as `.notPermitted`.

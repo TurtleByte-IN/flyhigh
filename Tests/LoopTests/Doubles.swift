@@ -214,6 +214,8 @@ final class ScriptedSurroundings: Surroundings {
         var notification = NotificationLanding.noNotification
         var missing: [Permission] = []
         var hotkeys: [String: [String]] = [:]
+        /// What `open` leads to, by what the model wrote.
+        var opening: [String: SeenApp] = [:]
     }
 
     static let notes = SeenApp(processIdentifier: 100, bundleIdentifier: "com.example.notes", name: "Notes")
@@ -238,6 +240,7 @@ final class ScriptedSurroundings: Surroundings {
     }
     func notification(at point: CGPoint?) -> NotificationLanding { state.withLock { $0.notification } }
     func hotkeyChord(named name: String) -> [String]? { state.withLock { $0.hotkeys[name] } }
+    func appOpening(_ target: String) async -> SeenApp? { state.withLock { $0.opening[target] } }
     func missingPermissions() -> [Permission] { state.withLock { $0.missing } }
 
     /// The user answered the prompt.

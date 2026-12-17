@@ -202,6 +202,9 @@ public protocol Surroundings: Sendable {
     func notification(at point: CGPoint?) -> NotificationLanding
     /// The keys of a named system shortcut, by the grammar's names; `nil` when unknown or off.
     func hotkeyChord(named name: String) -> [String]?
+    /// The app `open` would bring forward for an app's name, a link or a file, without opening
+    /// anything: for a link or a file, the app macOS opens it with. `nil` when none is found.
+    func appOpening(_ target: String) async -> SeenApp?
     /// Which of the permissions FlyHigh cannot work without are missing now.
     func missingPermissions() -> [Permission]
 }

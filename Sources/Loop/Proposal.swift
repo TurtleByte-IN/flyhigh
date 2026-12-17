@@ -38,10 +38,10 @@ struct Proposal {
     ///   - mapping: the frame the model was sent, for a target written as a pixel.
     ///   - map: the live map now.
     ///   - held: keys and buttons held now, by the grammar's names.
-    ///   - pointer: where FlyHigh's own pointer is, for a command that acts there.
+    ///   - opens: for `open`, the app the name, link or file leads to (`Surroundings.appOpening`).
     init?(
         _ command: Command, mapping: FrameMapping?, map: SeenMap, held: [String], pointer: CGPoint?,
-        surroundings: any Surroundings
+        opens: SeenApp? = nil, surroundings: any Surroundings
     ) {
         let kind: ProposedAction.Kind
         var target: Target?
@@ -68,7 +68,10 @@ struct Proposal {
         var action = ProposedAction(kind: kind, text: text, keys: keys?.filter { !$0.hasPrefix("mouse") })
         action.frontBundleIdentifier = front?.bundleIdentifier
         action.frontPart = front.flatMap(surroundings.part(of:))
+        // `open` is judged by the app it leads to, beside the words the model wrote: a file
+        // that Terminal opens is judged as Terminal.
         action.targetAppName = appName
+        if kind == .openApp { action.targetBundleIdentifier = opens?.bundleIdentifier }
 
         // Where the action lands, and on what.
         var element: SeenElement?

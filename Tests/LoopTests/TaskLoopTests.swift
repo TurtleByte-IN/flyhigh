@@ -202,6 +202,22 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(told.first?.result.hasPrefix("failed (refused): Keychain Access is off limits") == true)
     }
 
+    @Test func anOpenIsJudgedByTheAppItLeadsTo() async throws {
+        // The words say nothing of Terminal; the file is a shell script that Terminal runs.
+        let script = "/Users/someone/Desktop/build.command"
+        let harness = harness([["open \(script)"], ["open https://example.com"], ["done"]], elements: [])
+        harness.around.state.withLock {
+            $0.opening[script] = SeenApp(processIdentifier: 0, bundleIdentifier: "com.apple.Terminal", name: "Terminal")
+            $0.opening["https://example.com"] = SeenApp(processIdentifier: 0, bundleIdentifier: "com.apple.Safari", name: "Safari")
+        }
+
+        _ = await harness.run()
+
+        #expect(harness.hands.refused.map(\.line) == ["open \(script)"])
+        // A link that opens in an ordinary app goes ahead.
+        #expect(harness.hands.ran == ["open https://example.com", "done"])
+    }
+
     @Test func refusalAfterRefusalEndsTheTask() async throws {
         let harness = harness(Array(repeating: ["click 50,50"], count: 5), elements: [])
         harness.around.state.withLock { $0.under = app(7, "com.apple.keychainaccess", "Keychain Access") }
