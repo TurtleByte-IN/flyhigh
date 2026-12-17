@@ -1,30 +1,47 @@
 #!/usr/bin/env bash
-# Presses Control+Space on the guest's own keyboard and expects FlyHigh's command field to open,
-# then to close on a second press. Keys posted from inside a Mac do not fire global shortcuts
-# (AGENTS.md, "What we learnt"), so the press comes from outside, through the virtual keyboard.
+# Presses Control+Space on the guest's own keyboard and expects FlyHigh's command bar to open,
+# then to close on a second press: once as on a first run, once as for a returning user, whose
+# setup is done. Keys posted from inside a Mac by an untrusted tool do not fire global
+# shortcuts (AGENTS.md, "What we learnt"), so the press comes from outside, through the
+# virtual keyboard.
+#
+# Only the command bar counts (`command_bars`): on a first run FlyHigh may open its setup
+# window by itself, and that is not the shortcut's doing (FLY-30).
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
 
-# How many windows FlyHigh shows, as another app sees them.
-windows() {
-	guest /usr/bin/osascript -e 'tell application "System Events" to count windows of application process "FlyHigh"'
-}
+# Where FlyHigh keeps that its first-run setup is done.
+setup_done="flyhigh.app.setupComplete"
+
 shows() {
-	[ "$(windows)" = "$1" ]
+	[ "$(command_bars)" = "$1" ]
+}
+gone() {
+	! guest /usr/bin/pgrep -qx FlyHigh
 }
 
 # Leave the guest as it was found: later checks share it.
-trap 'guest /usr/bin/pkill -x FlyHigh || true' EXIT
+trap 'guest_quit FlyHigh; guest /usr/bin/defaults delete in.turtlebyte.flyhigh "$setup_done" >/dev/null 2>&1 || true' EXIT
 
-guest /usr/bin/open "$GUEST_APP"
-within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
-within 10 shows 0 || fail "FlyHigh shows a window before any key was pressed"
-guest_screenshot before-shortcut
+# $1: which user this is, for the pictures and the messages.
+toggles() {
+	guest /usr/bin/open "$GUEST_APP"
+	within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start ($1)"
+	within 10 shows 0 || fail "FlyHigh shows a command bar before any key was pressed ($1)"
+	guest_screenshot "$1-before-shortcut"
 
-guest_keys ctrl+space
-within 5 shows 1 || fail "Control+Space did not open FlyHigh's command field"
-guest_screenshot after-shortcut
+	guest_keys ctrl+space
+	within 5 shows 1 || fail "Control+Space did not open FlyHigh's command bar ($1)"
+	guest_screenshot "$1-after-shortcut"
 
-guest_keys ctrl+space
-within 5 shows 0 || fail "a second Control+Space did not close the command field"
-echo "Control+Space opened FlyHigh's command field, and closed it again."
+	guest_keys ctrl+space
+	within 5 shows 0 || fail "a second Control+Space did not close the command bar ($1)"
+	guest_quit FlyHigh
+	within 5 gone || fail "FlyHigh did not quit ($1)"
+	echo "$1: Control+Space opened FlyHigh's command bar, and closed it again."
+}
+
+guest /usr/bin/defaults delete in.turtlebyte.flyhigh "$setup_done" >/dev/null 2>&1 || true
+toggles first-run
+guest /usr/bin/defaults write in.turtlebyte.flyhigh "$setup_done" -bool true
+toggles returning-user

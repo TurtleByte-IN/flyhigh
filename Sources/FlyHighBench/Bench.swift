@@ -117,10 +117,13 @@ struct Bench {
         if !fixture.isActive {
             // Launched from a terminal, the fixture may open behind it. A click brings it forward;
             // typing before it has the keyboard would land in whatever app was in front.
+            // The pointer goes back where it was once the click has arrived, as after every run.
+            let users = hands.pointerLocation
             try hands.click(at: layout.home)
             _ = try await fixture.next(from: &events, within: .seconds(5), expecting: "that it has the keyboard") {
                 if case .active(true, _) = $0 { true } else { false }
             }
+            hands.putPointerBack(to: users)
         }
         let stream = try await ScreenStream.start()
         var turn = Turn(options: options, layout: layout, hands: hands, stream: stream, fixture: fixture)

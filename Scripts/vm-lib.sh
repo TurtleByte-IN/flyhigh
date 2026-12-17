@@ -97,6 +97,101 @@ guest_screenshot() {
 	guest /usr/sbin/screencapture -x "$GUEST_RESULTS/$1.png"
 }
 
+# Works an app in the guest the way FlyHigh's loop will: maps it with Hands, asks Safety about
+# each command line and carries the lines out. `drive --help` (flyhigh-vm-drive) lists what it
+# takes. Prints JSON.
+drive() {
+	guest "$GUEST_BUILD/flyhigh-vm-drive" "$@"
+}
+
+# Runs command lines as one reply and keeps what happened as $RESULTS/$1.json.
+# $1: a name for the reply. The rest goes to `flyhigh-vm-drive reply`.
+reply() {
+	local name="$1"
+	shift
+	drive reply "$@" >"$RESULTS/$name.json" || fail "the reply \"$name\" could not be run"
+}
+
+# Whether the jq test $2 holds for the reply kept as $1.
+holds() {
+	jq -e "$2" "$RESULTS/$1.json" >/dev/null
+}
+
+# Waits until the live map of the app $1 has stopped changing, for at most ten seconds. A
+# window that is still opening moves its controls, and a reply that names one then fails
+# because the control changed after the map was read.
+map_settles() {
+	local last="" now tries=0
+	while :; do
+		now="$(drive map --app "$1" 2>/dev/null | jq -c '[.elements[] | [.role, .name, .frame]]' || true)"
+		[ -z "$now" ] || [ "$now" != "$last" ] || return 0
+		last="$now"
+		tries=$((tries + 1))
+		[ "$tries" -lt 25 ] || return 1
+		sleep 0.4
+	done
+}
+
+# Brings an app to the front, as a click on its Dock icon does, and waits until it is there.
+# $1: the process's name. Opening an app does not always do this: macOS may leave the front to
+# the app that was chosen last, and the new window then opens behind another app's.
+guest_front() {
+	guest /usr/bin/osascript -e "tell application \"System Events\" to set frontmost of process \"$1\" to true" >/dev/null
+	in_front() {
+		[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to get name of first process whose frontmost is true')" = "$1" ]
+	}
+	within 5 in_front "$1" || fail "$1 did not come to the front"
+}
+
+# Opens TextEdit with one document and nothing left of an earlier run: an empty document, or
+# the file given as $1. Waits until its window has stopped moving.
+textedit_fresh() {
+	guest_quit TextEdit
+	gone() { ! guest /usr/bin/pgrep -qx TextEdit; }
+	within 5 gone || fail "TextEdit did not quit"
+	# What is typed stays as typed: no capital letters and no corrections, which would also put
+	# a suggestion bubble over the text. Set for the guest's user: written for TextEdit alone,
+	# the settings did nothing ("replacX" became "Replace").
+	guest_sh 'for key in NSAutomaticCapitalizationEnabled NSAutomaticSpellingCorrectionEnabled NSAutomaticPeriodSubstitutionEnabled; do
+		defaults write -g "$key" -bool false
+	done'
+	# TextEdit opens again what it had open when it was ended: -F leaves out its windows, and
+	# the document it had not saved is deleted here.
+	guest_sh 'rm -rf ~/Library/Containers/com.apple.TextEdit/Data/Library/"Autosave Information"/*'
+	guest /usr/bin/open -F -a TextEdit "$@"
+	one_document() {
+		[ "$(drive map --app TextEdit 2>/dev/null | jq '[.elements[] | select(.role == "textarea")] | length')" = 1 ]
+	}
+	within 15 one_document || fail "TextEdit did not open one document"
+	guest_front TextEdit
+	map_settles TextEdit
+}
+
+# How many command bars FlyHigh shows, as another app sees them. FlyHigh's other windows (its
+# first-run setup, its settings) are not command bars: the bar is told by its window's name,
+# "FlyHigh" for the placeholder field and "FlyHigh command bar" for the designed one.
+command_bars() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to count (windows of application process "FlyHigh" whose name is "FlyHigh" or name is "FlyHigh command bar")' 2>/dev/null || echo 0
+}
+
+# Ends an app in the guest by its process name, and does not mind when it is not running.
+guest_quit() {
+	guest /usr/bin/pkill -x "$1" || true
+}
+
+# A step that fails today because FlyHigh is wrong, with the issue that says so. The check goes
+# on, and `make vm-test` lists the step as a known failure instead of failing. When the step
+# passes, the check fails until this mark is removed: a fixed defect is never left marked.
+# $1: the issue. $2: what should hold. The rest: the command that succeeds once it does.
+known_failure() {
+	local issue="$1" what="$2"
+	shift 2
+	if "$@"; then
+		fail "\"$what\" holds now. Remove its known_failure mark and close $issue."
+	fi
+	echo "KNOWN FAILURE ($issue): $what" | tee -a "$RESULTS/known-failures.txt"
+}
+
 # Runs a command until it succeeds, for at most $1 seconds.
 within() {
 	local limit="$1" waited=0

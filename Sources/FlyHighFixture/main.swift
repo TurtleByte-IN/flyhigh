@@ -54,6 +54,8 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
         button.action = #selector(submit)
         label.frame = NSRect(x: 20, y: 24, width: 380, height: 20)
         password.placeholderString = "Password"
+        // Reported like the field's text, so a check can see what reached a password field.
+        password.delegate = self
         disabled.title = "Locked"
         disabled.bezelStyle = .rounded
         disabled.isEnabled = false
@@ -131,7 +133,7 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
 
     func controlTextDidChange(_ notification: Notification) {
         let at = Instant.now
-        emit(.text(value: field.stringValue, at: at))
+        emit(.text(value: (notification.object as? NSTextField)?.stringValue ?? field.stringValue, at: at))
     }
 
     @objc private func submit() {

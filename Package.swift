@@ -22,6 +22,7 @@ let package = Package(
         .executable(name: "flyhigh-vm-keys", targets: ["VirtualMacKeys"]),
         .executable(name: "flyhigh-prompt-check", targets: ["PromptCheck"]),
         .executable(name: "flyhigh-prompt-raiser", targets: ["PromptRaiser"]),
+        .executable(name: "flyhigh-vm-drive", targets: ["VirtualMacDrive"]),
     ],
     targets: [
         .target(name: "Clocks"),
@@ -48,6 +49,7 @@ let package = Package(
         // Raises macOS's permission prompts in the virtual Mac, and reads them as the loop will.
         .executableTarget(name: "PromptRaiser"),
         .executableTarget(name: "PromptCheck", dependencies: ["Hands", "Safety"]),
+        .executableTarget(name: "VirtualMacDrive", dependencies: ["Clocks", "Commands", "Hands", "Safety"]),
 
         // The app's shortcut code, built a second time here so `swift test` can reach it. The app
         // and its helper compile these same files in their own Xcode targets (project.yml);

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# The shortcut helper, with the shortcut really pressed (held since FLY-16): runs
+# `flyhigh-shortcut-check --press real` in the guest and presses Control+Space on the guest's
+# keyboard each time the tool asks for it. The tool then expects: pressed with FlyHigh quit,
+# the helper opens FlyHigh with its command bar; pressed with FlyHigh running, one press is one
+# toggle. Its other twenty steps (who holds the shortcut as the app and the helper start, quit
+# and crash) run too. Once as on a first run, once as for a returning user (FLY-30).
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+setup_done="flyhigh.app.setupComplete"
+log="/tmp/flyhigh-shortcut-check.log"
+
+trap 'guest_quit flyhigh-shortcut-check; guest_quit FlyHigh
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh "$setup_done" >/dev/null 2>&1 || true' EXIT
+
+# $1: which user this is.
+pressing() {
+	local name="$1" pressed=0 asked out
+	guest_sh "nohup '$GUEST_BUILD/flyhigh-shortcut-check' --app '$GUEST_APP' --press real >'$log' 2>&1 &"
+	while :; do
+		out="$(guest /bin/cat "$log" 2>/dev/null || true)"
+		asked="$(grep -c '>>> Press' <<<"$out" || true)"
+		if [ "$asked" -gt "$pressed" ]; then
+			pressed=$((pressed + 1))
+			guest_keys ctrl+space
+			# What the press brought: the bar opening, closing, opening.
+			sleep 0.7
+			guest_screenshot "$name-after-press-$pressed"
+		fi
+		! grep -qE '^(Shortcut check (passed|FAILED)|No app at|FlyHigh is running)' <<<"$out" || break
+		sleep 0.5
+	done
+	printf '%s\n' "$out" | tee "$RESULTS/$name.txt"
+	grep -q '^Shortcut check passed' <<<"$out" || fail "the shortcut check failed ($name)"
+	[ "$pressed" -eq 3 ] || fail "the tool asked for $pressed presses, not 3 ($name)"
+}
+
+guest /usr/bin/defaults delete in.turtlebyte.flyhigh "$setup_done" >/dev/null 2>&1 || true
+pressing first-run
+guest /usr/bin/defaults write in.turtlebyte.flyhigh "$setup_done" -bool true
+pressing returning-user

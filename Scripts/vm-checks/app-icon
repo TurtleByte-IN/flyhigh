@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# The Quill icon as the guest's Finder draws it, large, small and in a list, and FlyHigh's item
+# in the menu bar, each in the light and the dark appearance, as pictures (held since FLY-17).
+# It also asks the system for the icon at each size and passes only when every size is the
+# bundle's own icon, not the generic one, and is a white shape on a blue tile.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+show="$GUEST_HOME/FlyHigh Icon"
+finder_plist="$GUEST_HOME/Library/Preferences/com.apple.finder.plist"
+
+dark() {
+	guest /usr/bin/osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1"
+}
+trap 'dark false || true; guest_quit FlyHigh; guest /bin/rm -rf "$show"
+	guest /usr/bin/defaults delete com.apple.finder FXPreferredViewStyle >/dev/null 2>&1 || true
+	guest /usr/bin/killall Finder || true' EXIT
+
+drive icons --app "$GUEST_APP" --out "$GUEST_RESULTS/icon-sizes" | tee "$RESULTS/icon-sizes.json"
+jq -e 'all(.sizes[]; .differs_from_generic)' "$RESULTS/icon-sizes.json" >/dev/null \
+	|| fail "at some size the system draws its generic app icon, not FlyHigh's"
+jq -e 'all(.sizes[]; .white_share > 0.03 and .blue_share > 0.5)' "$RESULTS/icon-sizes.json" >/dev/null \
+	|| fail "at some size the icon is not a white shape on a blue tile"
+
+# A folder's view is remembered once Finder has shown it, so each view gets a folder of its
+# own, opened after Finder was restarted with that view as its default.
+finder_shows() {
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to get name of window 1 of process "Finder"' 2>/dev/null)" = "$1" ]
+}
+# $1: the folder's name. $2: icnv (icons) or Nlsv (list). $3: the icon size, for icons.
+in_finder() {
+	guest_sh "
+		set -e
+		mkdir -p '$show/$1' && cp -R '$GUEST_APP' '$show/$1/'
+		defaults write com.apple.finder FXPreferredViewStyle -string $2
+		/usr/libexec/PlistBuddy -c 'Set :StandardViewSettings:IconViewSettings:iconSize ${3:-64}' '$finder_plist'
+		killall cfprefsd Finder
+	"
+	within 15 guest /usr/bin/pgrep -qx Finder || fail "Finder did not come back"
+	opened() { guest /usr/bin/open "$show/$1" 2>/dev/null; }
+	within 15 opened "$1" || fail "Finder did not open $1"
+	within 10 finder_shows "$1" || fail "Finder shows no window for $1"
+}
+menu_bar_item() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to count menu bar items of menu bar 1 of application process "FlyHigh"'
+}
+
+for look in light dark; do
+	[ "$look" = light ] || dark true
+	for view in "Large icons:icnv:256" "Small icons:icnv:32" "List:Nlsv"; do
+		IFS=: read -r name style size <<<"$view"
+		in_finder "$name $look" "$style" "$size"
+		guest_screenshot "finder-$(tr 'A-Z ' 'a-z-' <<<"$name")-$look"
+	done
+
+	guest /usr/bin/open "$GUEST_APP"
+	within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+	found() { [ "$(menu_bar_item 2>/dev/null)" = 1 ]; }
+	within 10 found || fail "FlyHigh shows no item in the menu bar"
+	# The right half of the menu bar, where the item is. The display is 1024 points wide.
+	guest /usr/sbin/screencapture -x -R512,0,512,32 "$GUEST_RESULTS/menu-bar-$look.png"
+	# What the item is made of: a title is text, the Quill glyph has none.
+	word="$(guest /usr/bin/osascript -e 'tell application "System Events" to get title of menu bar item 1 of menu bar 1 of application process "FlyHigh"' 2>/dev/null || true)"
+	guest_quit FlyHigh
+done
+
+echo "Pictures: finder-*-light.png, finder-*-dark.png, menu-bar-light.png, menu-bar-dark.png, icon-sizes/."
+if [ -n "$word" ] && [ "$word" != "missing value" ]; then
+	echo "The menu bar item of this build is the word \"$word\", not the Quill glyph: the glyph is bundled, and the shell that shows it comes with the command bar (FLY-10)."
+else
+	echo "The menu bar item of this build is a picture: see menu-bar-light.png and menu-bar-dark.png for the Quill glyph."
+fi

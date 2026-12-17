@@ -121,7 +121,13 @@ var somebodyHoldsTheShortcut: Bool {
     return status != noErr
 }
 
-/// FlyHigh's windows on screen, leaving out its menu-bar item.
+/// FlyHigh's windows that are not the command bar: its first-run setup and its settings, which
+/// open without any press of the shortcut.
+let otherWindowNames: Set<String> = ["FlyHigh Setup", "FlyHigh Settings"]
+
+/// FlyHigh's command bars on screen, leaving out its menu-bar item, its setup and its settings.
+/// The system gives a window's name only to a caller that may record the screen; without the
+/// name every window counts as a command bar.
 func windowsOnScreen(of pid: pid_t) -> Int {
     let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     return all.count { window in
@@ -130,6 +136,7 @@ func windowsOnScreen(of pid: pid_t) -> Int {
             let bounds = window[kCGWindowBounds as String] as? [String: Any],
             let height = (bounds["Height"] as? NSNumber)?.doubleValue
         else { return false }
+        if let name = window[kCGWindowName as String] as? String, otherWindowNames.contains(name) { return false }
         return height >= 30
     }
 }
