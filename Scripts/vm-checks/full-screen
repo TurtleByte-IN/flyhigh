@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# A full-screen space, which the virtual Mac's first checks left untried: TextEdit is put into
+# full screen with real keys, and FlyHigh then maps it, types into it by accessibility and by
+# key events, clicks by picture coordinates, and leaves the pointer where it was. It also
+# records what reaches an app whose window is in another space than the one showing.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+events="/tmp/flyhigh-fixture.jsonl"
+trap 'guest_quit TextEdit; guest_quit flyhigh-fixture' EXIT
+
+full_screen() {
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to get value of attribute "AXFullScreen" of window 1 of process "TextEdit"' 2>/dev/null)" = "$1" ]
+}
+document() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"'
+}
+document_is() {
+	[ "$(document)" = "$1" ]
+}
+
+# The fixture stays on the desktop's space.
+guest_sh "nohup '$GUEST_BUILD/flyhigh-fixture' >'$events' 2>&1 &"
+within 10 guest /usr/bin/grep -q '"ready"' "$events" || fail "the fixture app did not open its window"
+
+textedit_fresh
+# By its id: the fixture's window floats over the middle of the document.
+reply enter --app TextEdit 'click {textarea:}' 'press ctrl+cmd+f'
+holds enter 'all(.lines[]; .ran)' || fail "could not press the full-screen shortcut"
+within 10 full_screen true || fail "TextEdit did not go into full screen"
+
+# The move into the space takes a moment, and the map changes under a reply until it is over.
+typed() {
+	reply type --app TextEdit 'click {textarea:}' 'text Typed in a full-screen space.'
+	holds type '(.failed | not) and all(.lines[]; .ran)'
+}
+within 10 typed || fail "typing into the full-screen app failed: $(jq -r '.feedback' "$RESULTS/type.json")"
+within 5 document_is "Typed in a full-screen space." || fail "the text did not arrive: \"$(document)\""
+
+drive map --app TextEdit >"$RESULTS/map.json"
+jq -e '(.is_partial | not) and (.elements | length) > 5' "$RESULTS/map.json" >/dev/null || fail "the live map of the full-screen app is not whole"
+
+# By picture coordinates and key events: the click lands in the document, at the end of its text.
+at="$(jq -r '.elements[] | select(.role == "textarea") | "\(.frame[0] + .frame[2] / 2 | floor),\(.frame[1] + .frame[3] / 2 | floor)"' "$RESULTS/map.json" | head -n 1)"
+reply events --app TextEdit "click {@pt:$at}" 'text  More, by keys.'
+holds events '(.failed | not) and all(.lines[]; .ran)' || fail "a click by coordinates and keys failed in full screen"
+holds events '.pointer_displaced | not' || fail "the Mac's pointer was not put back in the full-screen space"
+within 5 document_is "Typed in a full-screen space. More, by keys." || fail "the keys did not arrive: \"$(document)\""
+guest_screenshot full-screen
+
+# The fixture's window is in the desktop's space, which is not showing. Accessibility actions
+# reach it all the same.
+reply other-space --app flyhigh-fixture 'click {field:Type here}' 'text from another space' 'click {button:Submit}'
+holds other-space '(.failed | not) and all(.lines[]; .route == "accessibility")' || fail "accessibility actions did not run for an app in another space"
+submitted() {
+	guest /bin/cat "$events" | jq -e 'select(.button.value == "from another space")' >/dev/null
+}
+within 5 submitted || fail "an app in another space did not get its text and its button press"
+echo "An app whose window is in another space took text and a button press by accessibility."
+
+reply leave --app TextEdit 'press ctrl+cmd+f'
+within 10 full_screen false || fail "TextEdit did not leave full screen"

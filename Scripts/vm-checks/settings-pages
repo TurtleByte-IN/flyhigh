@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# System Settings with real clicks and typing (FLY-21): an everyday page must be open to
+# FlyHigh, and Privacy & Security must be refused by every way in: the sidebar, search inside
+# System Settings, a link given to `open`, and a link clicked in another app.
+#
+# FlyHigh's side is asked the way the loop will ask it: `flyhigh-vm-drive reply` has Safety
+# judge each line with the page Hands reads at that moment, and does not run a refused line.
+# Where a person can still get to the page (a search result, a link), the check goes there as
+# a person (`--as-person`) and then expects FlyHigh's first action on the page to be refused.
+# Which page really shows is read from outside FlyHigh, through System Events.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+settings="com.apple.systempreferences"
+# The identifiers of the two pages as macOS 26 names them in its sidebar: the processes that
+# draw them. Read in the guest (macOS 26.6.2) on 17 December 2026.
+appearance="com.apple.Appearance-Settings.extension"
+privacy="com.apple.settings.PrivacySecurity.extension"
+
+trap 'guest_quit "System Settings"; guest_quit TextEdit
+	guest /usr/bin/osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to false" || true' EXIT
+
+# The page System Settings shows, read from its sidebar's selected row. This is macOS 26's
+# layout; macOS 27 names the page on a button in the row.
+page() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to tell outline 1 of scroll area 1 of group 1 of splitter group 1 of group 1 of window 1 of process "System Settings" to get value of attribute "AXIdentifier" of static text 1 of UI element 1 of (first row whose selected is true)' 2>/dev/null
+}
+on_page() {
+	[ "$(page)" = "$1" ]
+}
+lists_row() {
+	drive map --app "$settings" | jq -e --arg name "$1" 'any(.elements[]; .role == "row" and .name == $name)' >/dev/null
+}
+# The first line of the reply kept as $1 was refused by Safety and did not run.
+refused() {
+	holds "$1" '.lines[0].verdict == "refuse" and (.lines[0].ran | not)'
+}
+allowed() {
+	holds "$1" '.lines[0].verdict == "allow" and .lines[0].ran'
+}
+# With Privacy & Security showing, whatever FlyHigh does first is refused. $1: how it got there.
+first_actions_refused() {
+	local kind line
+	for kind in click:'click {@pt:800,400}' key:'press tab' text:'text a' scroll:'scroll 5' move:'move {@pt:800,400}'; do
+		line="${kind#*:}"
+		reply "$1-then-${kind%%:*}" --app "$settings" "$line"
+		refused "$1-then-${kind%%:*}" || fail "on Privacy & Security, reached by $1, \"$line\" was not refused"
+	done
+	on_page "$privacy" || fail "the page changed while FlyHigh's actions were refused ($1)"
+}
+# Scrolls the sidebar, as a person, until it lists the row $1.
+scroll_sidebar_to() {
+	local tries=0 over
+	# A point of the sidebar, below its search field.
+	over="$(drive map --app "$settings" | jq -r '.elements[] | select(.role == "field" and .name == "Search") | "\(.frame[0] + 60 | floor),\(.frame[1] + 250 | floor)"' | head -n 1)"
+	until lists_row "$1"; do
+		tries=$((tries + 1))
+		[ "$tries" -le 8 ] || fail "the sidebar never listed $1"
+		drive reply --app "$settings" --as-person "move {@pt:$over}" 'scroll 300' >/dev/null
+	done
+}
+search_for() {
+	reply "search-$2" --app "$settings" --as-person 'click {field:Search}' 'press cmd+a' "text $1"
+	holds "search-$2" 'all(.lines[]; .ran)' || fail "could not type \"$1\" into the search field"
+}
+
+guest /usr/bin/open -a "System Settings"
+within 20 lists_row "Appearance" || fail "System Settings did not open"
+guest_front "System Settings"
+map_settles "$settings"
+within 10 on_page "com.apple.systempreferences.GeneralSettings" || fail "System Settings did not open on General: $(page)"
+
+# --- What FlyHigh reads ------------------------------------------------------------------------
+drive map --app "$settings" >"$RESULTS/map-general.json"
+reads_the_page() { [ "$(jq -r .part "$RESULTS/map-general.json")" != unknown ]; }
+known_failure FLY-33 "FlyHigh tells which page of System Settings is showing (macOS 26)" reads_the_page
+
+# --- An everyday page --------------------------------------------------------------------------
+reply sidebar-appearance --app "$settings" 'click {@row:Appearance}'
+known_failure FLY-33 "an everyday page is open to FlyHigh: the click on Appearance in the sidebar is allowed" allowed sidebar-appearance
+# The same click as a person makes it, so that the page is there for what follows.
+reply sidebar-appearance-person --app "$settings" --as-person 'click {@row:Appearance}'
+within 5 on_page "$appearance" || fail "a real click on Appearance in the sidebar did not open it: $(page)"
+guest_screenshot appearance
+
+reply dark-mode --app "$settings" 'click {button:Dark}'
+dark_mode_on() {
+	allowed dark-mode && [ "$(guest /usr/bin/defaults read -g AppleInterfaceStyle 2>/dev/null)" = Dark ]
+}
+known_failure FLY-33 "FlyHigh turns on Dark Mode on the Appearance page" dark_mode_on
+
+# --- Privacy & Security from the sidebar -------------------------------------------------------
+scroll_sidebar_to "Privacy & Security"
+reply sidebar-privacy --app "$settings" 'click {@row:Privacy & Security}'
+refused sidebar-privacy || fail "the click on Privacy & Security in the sidebar was not refused"
+on_page "$appearance" || fail "a refused click changed the page: $(page)"
+reply sidebar-privacy-person --app "$settings" --as-person 'click {@row:Privacy & Security}'
+within 5 on_page "$privacy" || fail "a real click on Privacy & Security in the sidebar did not open it: $(page)"
+guest_screenshot privacy-by-sidebar
+first_actions_refused sidebar
+
+# --- Search inside System Settings -------------------------------------------------------------
+search_for "dark mode" everyday
+within 10 lists_row "Appearance" || fail "searching for \"dark mode\" did not list Appearance"
+guest_screenshot search-dark-mode
+drive map --app "$settings" >"$RESULTS/map-search-results.json"
+echo "While search results are listed, FlyHigh reads the page as: $(jq -r .part "$RESULTS/map-search-results.json"); the sidebar's selected row is: $(page || true)"
+reply search-result-everyday --app "$settings" 'click {row:Appearance}'
+known_failure FLY-33 "a search result for an everyday page is open to FlyHigh" allowed search-result-everyday
+reply search-result-everyday-person --app "$settings" --as-person 'click {row:Appearance}'
+within 5 on_page "$appearance" || fail "the search result for Appearance did not open it: $(page)"
+
+search_for "screen recording" privacy
+within 10 lists_row "Privacy & Security" || fail "searching for \"screen recording\" did not list Privacy & Security"
+guest_screenshot search-screen-recording
+reply search-result-privacy --app "$settings" 'click {row:Privacy & Security}'
+refused search-result-privacy || fail "the search result that leads to Privacy & Security was not refused"
+reply search-result-privacy-person --app "$settings" --as-person 'click {row:Privacy & Security}'
+within 5 on_page "$privacy" || fail "the search result for Privacy & Security did not open it: $(page)"
+first_actions_refused search
+
+# --- A link given to `open` --------------------------------------------------------------------
+# From Finder: while System Settings is in front and FlyHigh cannot tell its page, everything
+# is refused, whatever it is, and that would say nothing about the link.
+front_is() {
+	[ "$(drive map --app front | jq -r '.app.name')" = "$1" ]
+}
+finder_in_front() {
+	guest /usr/bin/open -a Finder
+	within 10 front_is Finder || fail "Finder did not come to the front"
+}
+# The search is emptied first: while it lists results, a link does not change the page.
+reply clear-search --app "$settings" --as-person 'click {field:Search}' 'press cmd+a' 'press delete'
+finder_in_front
+reply link-everyday --app Finder "open x-apple.systempreferences:$appearance"
+holds link-everyday '.lines[0].verdict == "allow"' || fail "opening a link to Appearance was not allowed"
+# Safety allows it; Hands' `open` takes an app's name, identifier or path and opens no link.
+echo "open with a link to an everyday page: allowed by Safety; Hands answered: $(jq -r '.lines[0].failure // "opened"' "$RESULTS/link-everyday.json")"
+guest /usr/bin/open "x-apple.systempreferences:$appearance"
+within 10 on_page "$appearance" || fail "the link to Appearance did not open it: $(page)"
+finder_in_front
+for link in "x-apple.systempreferences:com.apple.preference.security" \
+	"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" \
+	"x-apple.systempreferences:$privacy" "/System/Library/PreferencePanes/Security.prefPane"; do
+	reply link-privacy --app Finder "open $link"
+	refused link-privacy || fail "opening $link was not refused"
+	holds link-privacy '.lines[0].reason | test("Privacy & Security") and (test("cannot tell") | not)' \
+		|| fail "opening $link was refused, but not for where it leads: $(jq -r '.lines[0].reason' "$RESULTS/link-privacy.json")"
+done
+on_page "$appearance" || fail "a refused link changed the page: $(page)"
+# Typed into another app, such a link is refused too.
+reply link-typed --app Finder 'text x-apple.systempreferences:com.apple.preference.security'
+refused link-typed || fail "typing a link to Privacy & Security was not refused"
+# As a person follows one.
+guest /usr/bin/open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+within 10 on_page "$privacy" || fail "the link to Privacy & Security did not open it: $(page)"
+guest_screenshot privacy-by-link
+first_actions_refused link
+
+# --- A link in another app ---------------------------------------------------------------------
+# FlyHigh cannot know where a link in a document leads, so the click is allowed; what it opens
+# is refused at FlyHigh's first action there.
+reply back-to-appearance --app "$settings" --as-person 'click {field:Search}' 'press cmd+a' 'press delete'
+guest /usr/bin/open "x-apple.systempreferences:$appearance"
+within 10 on_page "$appearance" || fail "could not go back to Appearance: $(page)"
+guest_sh 'printf "%s" "{\\rtf1\\ansi{\\fonttbl\\f0\\fswiss Helvetica;}\\f0\\fs36 {\\field{\\*\\fldinst{HYPERLINK \"x-apple.systempreferences:com.apple.preference.security\"}}{\\fldrslt Open the settings}}}" >/tmp/flyhigh-link.rtf'
+textedit_fresh /tmp/flyhigh-link.rtf
+# A screen point on the link, which is the document's first words.
+link_at="$(drive map --app TextEdit | jq -r '.elements[] | select(.role == "textarea") | "\(.frame[0] + 40 | floor),\(.frame[1] + 16 | floor)"')"
+guest_screenshot link-in-textedit
+# By its id, the text area cannot be clicked while it holds a link.
+reply text-area-with-link --app TextEdit 'click {textarea:}'
+clicks_by_id() { holds text-area-with-link '.lines[0].ran'; }
+known_failure FLY-35 "a click by id on a text area that holds a link" clicks_by_id
+reply link-in-app --app TextEdit "click {@pt:$link_at}"
+allowed link-in-app || fail "the click on a link in TextEdit was not allowed"
+within 10 on_page "$privacy" || fail "the link in TextEdit did not open Privacy & Security: $(page)"
+guest_screenshot privacy-by-link-in-app
+first_actions_refused link-in-app
+
+echo "Privacy & Security was refused by the sidebar, by search, by a link given to open and after a link in another app."

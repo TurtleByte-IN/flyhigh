@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# The speed bench's full click and type run in the guest (FLY-32): 20 turns of capture, the
+# stand-in model and hands together, each taking the real pointer and putting it back. Then the
+# capture bench, which ends with its own checks on real pictures. Passes when every run
+# completed and the pointer is where it was before the bench.
+#
+# The milliseconds it prints were measured in the guest. They are not speed numbers: the guest
+# has no hardware JPEG encoder (AGENTS.md, "What the virtual Mac cannot do").
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+trap 'guest_quit flyhigh-fixture' EXIT
+
+before="$(drive pointer)"
+guest "$GUEST_BUILD/flyhigh-bench" --runs 20 --output "$GUEST_RESULTS/speed.json" | tee "$RESULTS/speed.txt"
+guest_screenshot after-speed-bench
+after="$(drive pointer)"
+jq -e '(.runs | length) == 20' "$RESULTS/speed.json" >/dev/null || fail "the bench did not complete 20 runs"
+[ "$before" = "$after" ] || fail "the bench left the pointer at $after; it was at $before"
+echo "Measured in the guest. 20 runs completed; the pointer is back at $after."
+
+capture_bench_runs() {
+	guest "$GUEST_BUILD/flyhigh-bench" --capture --output "$GUEST_RESULTS/capture.json" >"$RESULTS/capture.txt" 2>&1
+}
+known_failure FLY-48 "the capture bench runs and its checks on real pictures hold" capture_bench_runs
+tail -n 3 "$RESULTS/capture.txt"

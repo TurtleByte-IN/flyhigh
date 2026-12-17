@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# The command grammar against two ordinary Apple apps, TextEdit and Calculator, with the Mac's
+# pointer left alone: every kind of action line runs at least once, and what the app then holds
+# is read back from outside (System Events, the clipboard). Passes when every line did what it
+# says and the pointer was back where it had been after every reply. It prints which lines had
+# to borrow the real pointer.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+trap 'guest_quit TextEdit; guest_quit Calculator' EXIT
+
+# Every line of the reply kept as $1 ran, and the pointer is where it was.
+ran() {
+	holds "$1" '(.failed | not) and all(.lines[]; .ran)' \
+		|| fail "$1: $(jq -r '.lines[] | select(.ran | not) | "\(.sent): \(.failure)"' "$RESULTS/$1.json" | head -n 1)"
+	holds "$1" '.pointer_displaced | not' || fail "$1: the Mac's pointer was not put back"
+}
+document() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"'
+}
+document_is() {
+	[ "$(document)" = "$1" ]
+}
+# A screen point on the document's first line of text, $1 points from its left edge. The line
+# of 12-point text is some 14 points high: lower than that is below the text.
+in_text() {
+	drive map --app TextEdit | jq -r --argjson dx "$1" \
+		'.elements[] | select(.role == "textarea") | "\(.frame[0] + $dx | floor),\(.frame[1] + 7 | floor)"' | head -n 1
+}
+has() {
+	drive map --app "$1" | jq -e --arg role "$2" --arg name "$3" 'any(.elements[]; .role == $role and .name == $name)' >/dev/null
+}
+
+# --- TextEdit ---------------------------------------------------------------------------------
+textedit_fresh
+# The user's pointer rests where a person's would, off the menu bar. In a guest that has just
+# started it is in the top left corner, on the Apple menu, which is the case tried further down.
+park() {
+	drive reply --app TextEdit --as-person --takeover "move {@pt:$1}" >/dev/null
+}
+park 700,650
+
+reply te-type --app TextEdit 'click {textarea:}' 'text FlyHigh wrote this.' 'press enter' 'text Second line'
+ran te-type
+within 5 document_is $'FlyHigh wrote this.\nSecond line' || fail "typed text did not arrive: \"$(document)\""
+
+# The same click once the document holds text.
+reply te-click-with-text --app TextEdit 'click {textarea:}'
+ran te-click-with-text
+
+reply te-keys --app TextEdit 'press cmd+a' 'text replaced' 'hold shift' 'press left' 'press left' 'release' 'text X'
+ran te-keys
+within 5 document_is "replacX" || fail "keys with shift held did not select two letters: \"$(document)\""
+
+# The Edit menu, with the pointer taken over: the click opens it, and its item is in the map
+# of the next turn. A live map that starts while a menu is already open does not list it
+# (FLY-36), so the turns are one call, which keeps one live map.
+reply te-menu --app TextEdit --takeover 'click {menu:Edit}' then 'click {menuitem:Select All}' then 'text word'
+holds te-menu '(.failed | not) and all(.lines[]; .ran)' \
+	|| fail "te-menu: $(jq -r '.lines[] | select(.ran | not) | "\(.sent): \(.failure)"' "$RESULTS/te-menu.json" | head -n 1)"
+within 5 document_is "word" || fail "Select All from the menu did not select the text: \"$(document)\""
+park 700,650
+
+# The same click with the pointer left alone, which is how FlyHigh works unless told otherwise:
+# once with the user's pointer resting over the desktop, once with it resting on the menu bar,
+# where putting it back can make macOS open the menu under it. Neither holds every time
+# (FLY-44), so what happened is written down and not judged.
+# $1: a name for the reply. $2: where the pointer rests, in words.
+menu_with_pointer_left_alone() {
+	reply "$1" --app TextEdit 'click {menu:Edit}' then 'move {@menuitem:Select All}'
+	guest_screenshot "$1"
+	if holds "$1" 'all(.lines[]; .ran)'; then
+		echo "Pointer left alone, resting $2: the Edit menu opened and its items were in the next map."
+	else
+		echo "Pointer left alone, resting $2: the Edit menu's items were not in the next map (FLY-44)."
+	fi
+	guest_keys escape
+}
+menu_with_pointer_left_alone te-menu-pointer-over-desktop "over the desktop"
+park 10,10
+menu_with_pointer_left_alone te-menu-pointer-on-bar "on the menu bar"
+# The pointer goes back off the bar.
+guest_keys escape
+park 700,650
+
+# The same with the menu item and the text in one reply, as a model would write it.
+reply te-menu-one-reply --app TextEdit --takeover 'click {menu:Edit}' then 'click {menuitem:Select All}' 'text alpha beta'
+in_order() { within 3 document_is "alpha beta"; }
+known_failure FLY-37 "text typed right after a menu item in the same reply comes after the menu item's action" in_order
+park 700,650
+reply te-reset --app TextEdit 'press cmd+a' 'text alpha beta'
+ran te-reset
+within 5 document_is "alpha beta" || fail "could not set the document's text: \"$(document)\""
+
+# What only the real pointer can do: a double click, a right click, the wheel, a drag.
+reply te-double --app TextEdit "move {@pt:$(in_text 48)}" "click {@pt:$(in_text 48)} 2" 'text gamma'
+ran te-double
+within 5 document_is "alpha gamma" || fail "a double click did not select the second word: \"$(document)\""
+
+# The context menu: its Paste is named in the next turn, which fails when the menu is not in the map.
+reply te-right --app TextEdit "click {@pt:$(in_text 30)} right" then 'move {@menuitem:Paste}'
+ran te-right
+guest_screenshot textedit-context-menu
+reply te-escape --app TextEdit 'press escape' 'scroll 40' 'scroll -40'
+ran te-escape
+
+reply te-drag --app TextEdit "move {@pt:$(in_text 6)}" 'hold mouse' "move {@pt:$(in_text 300)}" 'release' 'text dragged'
+ran te-drag
+within 5 document_is "dragged" || fail "a drag did not select the line: \"$(document)\""
+guest_screenshot textedit
+
+# --- Calculator -------------------------------------------------------------------------------
+# `open` from TextEdit, then buttons by id and by picture coordinates, a confirmation pause, a
+# sleep, a wait, and what the model says and ends with.
+reply open-calculator --app TextEdit 'open Calculator'
+ran open-calculator
+within 15 has Calculator button "Equals" || fail "Calculator did not open"
+map_settles Calculator
+
+soon="$(drive uptime | awk '{ printf "%.3f", $1 + 2 }')"
+reply calculator --app Calculator 'click {button:All Clear}' 'click {button:7}' 'click {@button:Add}' 'sleep 50' \
+	'click {button:8}' "wait $soon" 'confirm 300 {button:Equals}' 'click {button:Equals}' 'press cmd+c' \
+	'say Seven and eight make fifteen.' 'done Added 7 and 8.'
+ran calculator
+copied() { [ "$(guest /usr/bin/pbpaste)" = "$1" ]; }
+within 5 copied 15 || fail "Calculator did not come to 15: the clipboard holds \"$(guest /usr/bin/pbpaste)\""
+guest_screenshot calculator
+
+# A named system shortcut, and the same again to close what it opened.
+spotlight_windows() {
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to count windows of process "Spotlight"')" = "$1" ]
+}
+reply hotkey --app Calculator 'hotkey spotlight'
+ran hotkey
+within 5 spotlight_windows 1 || fail "hotkey spotlight did not open Spotlight"
+reply hotkey-again --app Calculator 'hotkey spotlight'
+ran hotkey-again
+within 5 spotlight_windows 0 || fail "the second hotkey spotlight did not close Spotlight"
+
+echo "Lines that borrowed the Mac's pointer, of $(jq -s '[.[].lines[]] | length' "$RESULTS"/*.json) lines run:"
+jq -r '.app.name as $app | .lines[] | select(.used_real_pointer) | "  \($app): \(.line)"' "$RESULTS"/*.json
+echo "The pointer was back where it had been after every reply."

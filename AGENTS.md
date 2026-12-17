@@ -91,8 +91,8 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 - A module marked "interface only" has its public types and tests of them, and no behaviour.
   Never put fake behaviour in one to make something else work.
 - `FixtureWire`, `FlyHighFixture`, `FlyHighBench`, `FlyHighShortcutCheck`, `FixtureCheck`,
-  `PromptCheck`, `PromptRaiser` and `VirtualMacKeys` are test tooling. Nothing in them is linked
-  into the app.
+  `PromptCheck`, `PromptRaiser`, `VirtualMacKeys` and `VirtualMacDrive` are test tooling.
+  Nothing in them is linked into the app.
 - `PromptRaiser` is the one place the boundary script leaves out. It makes macOS ask for each
   permission in the virtual Mac, so it uses the frameworks of every module on purpose. Never
   take code from it into a module, and never run it outside the virtual Mac.
@@ -500,8 +500,12 @@ helper switched on, it also does so after FlyHigh was quit: the helper opens Fly
   the panel's parts are named at https://support.apple.com/guide/mac-help/mtusr003/26/mac/26).
   Switching FlyHigh off there makes the state `requiresApproval`: the helper does not run until
   the user switches it back on, and `SMAppService.openSystemSettingsLoginItems()` opens that
-  panel. Not seen here: the panel was not opened on this Mac while this was written, and
-  whether macOS shows its "Background Items Added" notice for it was not observed.
+  panel. Seen in the virtual Mac (macOS 26.6.2, 18 December 2026, `login-item-approval`): the
+  panel lists FlyHigh with its icon and "1 item" under App Background Activity; switching it
+  off gave `requiresApproval` and ended the helper, switching it on gave `enabled` and the
+  helper ran again. When the helper is first registered macOS shows a notice, "App Background
+  Activity: "FlyHigh" can run in the background. You can manage background activity in Login
+  Items & Extensions."
 - **After an update** the app registers an enabled helper again, because the system keeps
   running the helper it was given ("must be re-registered or it may not launch", `SMAppService.h`).
 - **Deleting FlyHigh** leaves nothing running: the helper watches the app's folder and leaves
@@ -532,8 +536,15 @@ not be running. It restores the saved shortcut and both switches when it ends.
   otherwise) through System Events and watches FlyHigh's command bar: FlyHigh opens with the bar
   when it was quit, and one press is one toggle when it runs. It types real keys and the bar
   takes the keyboard: hands off the Mac. `ARGS='--press real'` waits for a person to press.
-- Neither pressing mode had been run when this was written: Tilak stopped tests that post
-  input on his Mac on 17 December 2026, before they could be.
+- `--press real` runs in the virtual Mac, where the check `shortcut-helper` presses the guest's
+  keyboard each time the tool asks: 27 steps passed there on 18 December 2026. `--press
+  simulated` has not been run.
+- The command bar is told by its window's name, "FlyHigh command bar", which the system gives
+  only to a caller that may record the screen. The bar floats at a level where FlyHigh's
+  menu-bar item also is, so nothing else tells it. Without that permission the tool counts
+  every ordinary window of FlyHigh as the bar and misses the real one: a first run, which
+  opens setup, then fails the step "started without a press" (FLY-30), and the pressing steps
+  fail too.
 - CI does not run it: the runner has no user session to register a login item in.
 
 ## The speed bench
@@ -1114,9 +1125,11 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   result inside System Settings, a link on another page or in another app, Spotlight. The user
   allows the part by itself (`SafetySettings.allow(part:)`); allowing System Settings as an
   app does not open it, and blocking System Settings closes all of it.
-- **What slips through the part rule.** How the sidebar reads while search results are listed
-  was not measured, because it cannot be reached without
-  typing: if no page is selected then, every action is refused until one is (FLY-21). A link
+- **What slips through the part rule.** While search results are listed in System Settings no
+  page is selected, and a result carries no identifier (read in the guest, macOS 26.6.2):
+  every action is refused until a page is selected, a result that leads to an everyday page
+  included. On macOS 26 the page is not told at all, so all of System Settings is refused
+  there (FLY-33). A link
   to another page that happens to hold "security" or "privacy" is refused too. Touch ID &
   Password, Users & Groups and Login Items are not off limits: nobody decided that they are.
 - **The pauses** are recognised from the signals in `Sources/Safety/PauseSignals.swift`: the
@@ -1215,7 +1228,9 @@ clean virtual Mac, starts the copy with no window, puts the build in, runs the c
 deletes the copy. It exits 0 only when every check passed. A check that runs longer than five
 minutes is stopped and counts as failed. Results go to `vm-results/<time>/` (not committed):
 
-- `summary.txt`: each check, passed or failed, and what the Mac it ran on did meanwhile.
+- `summary.txt`: each check, `passed`, `FAILED` or `known`, and what the Mac it ran on did
+  meanwhile. `known` means it passed but for steps that fail because FlyHigh is wrong, each
+  listed with the issue that says so ("A step that fails because FlyHigh is wrong").
 - `<check>/log.txt`, and whatever the check saved: pictures of the guest's screen, JSON.
 - `<check>/at-failure.png`: the guest's screen when a check failed.
 - `host-watch.tsv`: the app in front and the pointer's place on this Mac, once a second
@@ -1224,7 +1239,10 @@ minutes is stopped and counts as failed. Results go to `vm-results/<time>/` (not
 
 Two runs can go at the same moment, each in its own copy: macOS runs at most two macOS guests at
 a time, so a third run waits for one to finish. Copies are cheap (APFS copies only what
-changes), and a copy per run is the only reset that leaves nothing behind.
+changes), and a copy per run is the only reset that leaves nothing behind. Every thread shares
+the two slots: run the checks you changed, not all of them, and do not keep a guest up
+(`--keep`) longer than the look takes. A run that is stopped (Control+C, `kill`) stops and
+deletes its guest.
 
 ### Looking at the guest's screen
 
@@ -1247,6 +1265,15 @@ a pass. It runs on this Mac and reaches into the guest with the helpers of `Scri
 | `guest_keys ctrl+space` | Presses keys on the guest's own keyboard, from outside; the only way to fire a global shortcut |
 | `guest_screenshot <name>` | Saves a picture of the guest's screen into the check's results |
 | `within <seconds> <command>` | Runs a command until it succeeds |
+| `drive <command> …` | Runs `flyhigh-vm-drive` in the guest: works an app the way FlyHigh's loop will (below) |
+| `reply <name> [options] <line>…` | `drive reply`, with what happened kept as `$RESULTS/<name>.json` |
+| `holds <name> '<jq test>'` | Whether the test holds for that kept reply |
+| `map_settles <app>` | Waits until the app's live map has stopped changing: a window that is still opening moves its controls |
+| `textedit_fresh [file]` | Opens TextEdit with one document and nothing left of an earlier run |
+| `command_bars` | How many command bars FlyHigh shows; its setup and settings windows do not count |
+| `guest_quit <process>` | Ends an app in the guest |
+| `guest_front <process>` | Brings an app to the front and waits until it is there; opening an app does not always do it |
+| `known_failure <issue> "<what should hold>" <command>` | A step that fails because FlyHigh is wrong (below) |
 | `fail "<why>"` | Ends the check as failed |
 
 - `$GUEST_APP` is the FlyHigh.app that was just built, in the guest. `$GUEST_BUILD` holds every
@@ -1255,23 +1282,103 @@ a pass. It runs on this Mac and reaches into the guest with the helpers of `Scri
 - Start the app with `guest /usr/bin/open "$GUEST_APP"`, so that macOS answers for FlyHigh
   itself. A tool started with `guest` answers to the Tart guest agent, which may post input,
   record the screen and read other apps' windows through System Events.
-- Input that FlyHigh would post goes through `Hands`, in a tool that runs in the guest
-  (`Sources/FixtureCheck` is the example). `guest_keys` is for what a person presses.
+- Input that FlyHigh would post goes through `Hands`, in a tool that runs in the guest:
+  `flyhigh-vm-drive` (`Sources/VirtualMacDrive`), or a tool of the check's own
+  (`Sources/FixtureCheck`). `guest_keys` is for what a person presses.
+- `flyhigh-vm-drive reply --app <app> '<line>' …` does one reply as the loop will once it is
+  built: it maps the app with `LiveMap`, has `LocalRules` judge each line (with the page read at
+  that moment), does not run a refused line, runs the others with `CommandRunner`, and prints
+  JSON: per line the verdict, the route and whether the real pointer was borrowed; whether the
+  pointer is back where it was; the app and the page in front afterwards. In a line,
+  `{button:Submit}` is that element's `#ID`, `{@button:Submit}` the pixel at its middle and
+  `{@pt:X,Y}` the pixel of a screen point. The word `then` between lines starts the next turn
+  with the same live map, which is how a menu the last turn opened gets into the map.
+  `--as-person` runs refused lines too: for what a person does on the way (an approval, a page
+  FlyHigh may not open), never for what is being checked. `drive map` prints an app's live map.
+- Write a pause of the grammar (`sleep 150`) only in a check's file, never in a command typed
+  into an agent's shell: the rule against sleeping takes it for seconds.
 - Wait for what you expect (`within`), never for a fixed time. Move the pointer to a place
   before clicking there, and wait until the system lists a window before clicking in it.
 - Checks of one run share a guest, in alphabetical order. Leave it as you found it: quit what
-  you opened.
-- The checks today: `fixture-typing` (click the fixture's field, type a sentence, click Submit,
-  read back "Submitted: …" from its window), `global-shortcut` (Control+Space opens and closes
-  the command field), `permissions` (the new build holds Screen Recording and Accessibility),
-  `permission-prompts` (raises sixteen permission prompts and the first opening of a
-  downloaded app, and for each: the watch names the expected process, its words are read,
-  every action is refused, it stays unanswered, and nothing is reported once it is gone) and
-  `permission-notifications` (a click is allowed on a posted notification and refused on the
-  question whether an app may notify and on the background-activity notice).
+  you opened, in a `trap … EXIT`.
 - A check that raises a prompt never answers it. It puts the prompt away by ending the
   process that draws it (`sudo kill -9`: `CoreLocationAgent` and `CoreServicesUIAgent` ignore
   a plain `kill`).
+- Do not switch a control you did not come for. In Login Items & Extensions the switch above
+  FlyHigh's belongs to the guest agent, and macOS asks for a password before it changes;
+  `login-item-approval` dismisses that question with Escape.
+
+### A step that fails because FlyHigh is wrong
+
+A check does not fix FlyHigh and does not hide what it found. When a step fails because a
+module is wrong, file an issue with the failing output and mark the step:
+
+```sh
+known_failure FLY-33 "an everyday page is open to FlyHigh" allowed sidebar-appearance
+```
+
+The check goes on, and the run's summary lists the check as `known` with that line. When the
+step passes, the check fails and says so: whoever fixes the issue removes the mark in the same
+pull request. A step that fails because the guest cannot do it is not marked: it goes into
+"What the virtual Mac cannot do".
+
+### The checks, and what each proves
+
+All were run in the guest (macOS 26.6.2) on 18 December 2026. What they print in milliseconds
+was measured in the guest and is not a speed number.
+
+| Check | What it proves when it passes |
+|---|---|
+| `app-icon` | Finder draws FlyHigh's own icon, not the generic one, at 16 to 512 points, a white shape on a blue tile, and FlyHigh's menu bar item is a picture, not a word. Pictures: Finder with large icons, small icons and a list, and the menu bar item, each light and dark |
+| `fixture-typing` | A click, a typed sentence and a second click, posted through Hands, arrive in the fixture app in that order |
+| `full-screen` | In a full-screen space FlyHigh maps the app whole, types by accessibility and by keys, clicks by picture coordinates and leaves the pointer where it was; an app whose window is in another space still takes accessibility actions |
+| `global-shortcut` | Control+Space, pressed on the keyboard, opens the command bar and closes it again, on a first run and for a returning user. FlyHigh's setup window is not taken for the bar |
+| `hands-apps` | Every kind of line of the grammar does what it says in TextEdit and Calculator, read back from outside; the pointer is back after every reply. Prints which lines borrowed it |
+| `hands-bench` | The Hands bench, 20 runs with the pointer left alone and 20 with it taken over: every command ran, the pointer was back after every step, none of FlyHigh's events was taken for the user's; the maps of Finder and TextEdit were walked whole |
+| `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
+| `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
+| `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back |
+| `permission-notifications` | A click is allowed on a posted notification and refused on the question whether an app may notify and on the background-activity notice |
+| `permission-prompts` | Sixteen permission prompts and the first opening of a downloaded app are raised, and for each: the watch names the expected process, its words are read, every action is refused, it stays unanswered, and nothing is reported once it is gone |
+| `permissions` | A new build keeps the Screen Recording and Accessibility grants of the guest |
+| `posted-shortcut` | Keys posted with FlyHigh's signed identity fire another app's global shortcut, FlyHigh's own Control+Space and the system's Spotlight (FLY-4) |
+| `settings-pages` | Privacy & Security is refused by every way in: the sidebar, a search result, a link given to `open`, a link typed, and at the first action after a link in another app opened it. Real clicks and typing; the page is read from outside FlyHigh |
+| `shortcut-helper` | `flyhigh-shortcut-check --press real` with the shortcut really pressed: with FlyHigh quit the helper opens it with the command bar, with FlyHigh running one press is one toggle; and its twenty steps of who holds the shortcut |
+| `speed-bench` | The speed bench's 20 turns of capture, stand-in model and hands complete and leave the pointer where it was; the capture bench's checks on real pictures hold |
+
+Known failures on 18 December 2026, each marked in its check:
+
+| Issue | Check | What fails |
+|---|---|---|
+| FLY-33 | `settings-pages` | On macOS 26 FlyHigh cannot tell which page of System Settings shows, so it refuses all of System Settings: an everyday page, Dark Mode and a search result for one are closed to it |
+| FLY-34 | `password-field` | A password typed for an app that is behind another lands in the front app |
+| FLY-35 | `settings-pages` | A click by id on a text area that holds a link fails as "changed after the picture was taken" |
+| FLY-37 | `hands-apps` | Text that follows a menu item click in the same reply arrives before the menu item has acted |
+| FLY-48 | `speed-bench` | The capture bench crashes: it makes its window off the main thread. It ran in the guest until the bench's start was changed on 18 December 2026 |
+
+One thing is printed and not judged, because it fails only some of the time: opening a menu of
+the menu bar with the pointer left alone (`hands-apps`, FLY-44). The check opens menus with the
+pointer taken over where it needs one open. Seen the same day in a run of every check, once
+in three: the helper did not let go of the shortcut within three seconds of FlyHigh starting
+(`shortcut-helper`, step 12 of 27).
+
+### What still needs a real Mac and a person
+
+- **Speed.** Every number that is quoted as speed (AGENTS.md's own tables) comes from a real
+  Mac. The guest proves that the benches run, not how fast.
+- **macOS 27.** The guest is macOS 26.6.2. System Settings is laid out differently on 27.2.1,
+  where the page was read but nothing was clicked: the sidebar, search and links there are
+  still unclicked.
+- **A Developer ID build.** The guest signs with a certificate of its own, and System
+  Integrity Protection is off in it. That a notarised, Developer ID signed FlyHigh fires
+  another app's global shortcut with posted keys (FLY-4), and registers its helper, is not
+  shown by the guest.
+- **The consent windows.** The guest's grants are written directly; nobody has clicked Allow
+  for Screen Recording, Accessibility or the microphone in a window.
+- **The microphone, a second display, a trackpad.** The guest has none
+  ("What the virtual Mac cannot do").
+- **How it looks.** A check brings pictures back; whether the icon, the glyph and the command
+  bar look right is for a person to say.
 
 ### How the virtual Mac is made
 
@@ -1333,9 +1440,9 @@ a pass. It runs on this Mac and reaches into the guest with the helpers of `Scri
 | What | Why | A way round |
 |---|---|---|
 | Speed numbers | The guest has no hardware JPEG encoder: a still takes 13.5 ms there against 1.3 ms here (capture bench in the guest, 17 December 2026; it still captures 60 frames a second) | None. Quote speed only from a real Mac |
-| The speed bench itself | Not run in the guest since the fixture began to wait for its window (FLY-24); before that it clicked too early and failed there | Run it there; its numbers would still not count |
+| The benches' numbers | The speed bench, the Hands bench and the capture bench run in the guest (`speed-bench`, `hands-bench`), and pass or fail there; what they print is slower than a real Mac and uneven from run to run | None. They prove the benches run |
 | The microphone | The guest is started with `--no-audio` and has an output that goes nowhere and no input. With audio on, Tart joins the guest to this Mac's own microphone and speakers (`Sources/tart/VM.swift`) | Feed `Hearing` recorded audio. A loopback sound driver in the guest: not tried |
-| A global shortcut pressed by posted keys | Posted keys do not fire global shortcuts on any Mac ("What we learnt") | `guest_keys`, which presses the virtual keyboard from outside |
+| A global shortcut pressed by posted keys, as a user's Mac would treat them | In the guest, keys posted by a process that holds the Accessibility grant do fire global shortcuts (`posted-shortcut`), but System Integrity Protection is off there, and unsigned tools on a real Mac were refused ("What we learnt") | `guest_keys`, which presses the virtual keyboard from outside, for what a person presses |
 | More than one display | Tart gives a guest exactly one (`Sources/tart/Platform/Darwin.swift`) | None with Tart |
 | Real pointer feel: acceleration, gestures, Force Touch | A guest with no window has nobody at a trackpad; posted events carry exact positions | None needed for what FlyHigh posts |
 | macOS 27 | The guest is macOS 26.6.2; Tilak's Mac runs 27.2.1 | Cirrus Labs publishes macOS 27 images; the setup script would need their new place for the permission database |
@@ -1345,8 +1452,9 @@ a pass. It runs on this Mac and reaches into the guest with the helpers of `Scri
 | More than two guests at once | macOS refuses a third ("The number of VMs exceeds the system limit") | The command queues |
 | The monthly "may it keep recording the screen" reminder for FlyHigh itself | Setup moves that reminder to 2099 for the guest agent only; FlyHigh.app does not record the screen yet, so macOS has no record of it to move | When the app records, add its record in `Scripts/vm-guest-setup` |
 
-Not checked yet, and nothing known that would stop them: typing into a password field,
-full-screen spaces, the approval of a login item in System Settings.
+Tried on 18 December 2026, and they work in the guest: typing into a password field
+(`password-field`), a full-screen space (`full-screen`), the approval of a login item in System
+Settings (`login-item-approval`).
 
 ## Private material
 
@@ -1389,8 +1497,13 @@ by git and must never be committed or published.
   described for macOS 26 at https://nick-liu.com/posts/tahoe-hotkey-dead-end/). Posted from a
   tool run inside a signed terminal that holds the Accessibility grant, they did: a test tool's
   own registered shortcut fired at both the HID and the session tap, and cmd+space opened the
-  launcher that owns it (Mac17,8, macOS 27.2.1, 17 December 2026). The Developer ID signed app
-  itself has not been tried (FLY-4).
+  launcher that owns it (Mac17,8, macOS 27.2.1, 17 December 2026). In the virtual Mac (macOS
+  26.6.2, 18 December 2026, `posted-shortcut`) keys posted through Hands fired a test tool's
+  shortcut, FlyHigh's Control+Space and Spotlight, both from a tool the guest agent started and
+  from a bundle with FlyHigh's identifier and the guest's signature, started with `open`. So
+  what decides is the Accessibility grant of whoever macOS answers for. The guest has System
+  Integrity Protection off; a Developer ID signed FlyHigh on a user's Mac has not been tried
+  (FLY-4).
 - An accessibility action overtakes events posted just before it. 27 characters typed as events
   and then a button pressed by action: the button was pressed before any of the text arrived, in
   2 rounds of 8. The two go to the app by different roads. So Hands does not mix them inside a
@@ -1609,3 +1722,50 @@ by git and must never be committed or published.
   it, more than the 130 to 530 ms a signed-out start takes. Claude on a key is not measured:
   no Anthropic key of ours exists, so how much slower this route is than a key is still
   unknown. Every request read 1,790 input tokens from the cache and wrote 3,062 to it.
+- `tart exec <name> <command> <arguments>` reads an argument that starts with dashes as an
+  option of its own ("Invalid option: ---"). Keep such words out of what a check passes on.
+- Opening an app does not always bring it to the front. With the fixture app clicked forward,
+  `open -a TextEdit` left the fixture in front for as long as was watched (6 s); a click in
+  TextEdit's window brought it forward. Guest, macOS 26.6.2, 18 December 2026.
+- TextEdit, ended with a document open, opens that document again: `open -F` leaves out its
+  windows, and the unsaved document itself lives in
+  `~/Library/Containers/com.apple.TextEdit/Data/Library/Autosave Information`.
+- A line of 12-point text in TextEdit is about 14 points high, starting at the top of the text
+  area. A click 14 points down is below the text, and puts the caret at the end.
+- A live map read while a window is still opening names controls at places they then leave:
+  the reply's first `#ID` fails as changed. Wait until two readings agree (`map_settles`).
+- Calculator's display could not be read through System Events on macOS 26.6.2; cmd+C copies
+  the result, and `pbpaste` reads it.
+- System Settings on macOS 26.6.2 is not laid out as on 27.2.1. The sidebar is an outline at
+  the same place (window, group, split group `main, SidebarNavigationSplitView`, group, scroll
+  area) but has no identifier, and the selected row names its page with a static text in its
+  cell, whose identifier is that of the process that draws the page:
+  `com.apple.Appearance-Settings.extension`, `com.apple.settings.PrivacySecurity.extension`,
+  `com.apple.systempreferences.GeneralSettings`; some carry a suffix after `*`
+  (`com.apple.Battery-Settings.extension*BatteryPreferences`). Rows scrolled out of view are
+  not in the live map. Read through System Events in the guest, 17 December 2026 (FLY-33).
+- On macOS 26.6.2, text put into System Settings' search field through accessibility does
+  start a search: the sidebar lists the results. On 27.2.1 it did not (above).
+- A link in a rich-text document in TextEdit is an `AXLink` inside the text area and is not in
+  the live map; a click on it by picture coordinates follows it.
+- A fresh `LiveMap` does not list a menu that was open before it started (FLY-36): a check
+  that opens a menu and then names its item does both in one `flyhigh-vm-drive reply`, with
+  `then` between.
+- A password field in the guest: text typed as key events arrives whole while secure input is
+  on, System Events reads the field's value as empty, and the live map shows only its
+  placeholder. The fixture reports what a field holds, which is how the check knows.
+- An app whose window is in another space than the one showing still takes accessibility
+  actions (text, a button press). A click by picture coordinates lands in what the screen
+  shows, whatever app was mapped.
+- `SMAppService` in the guest: an agent registered from the build the guest signed starts
+  within seconds; the switch in Login Items & Extensions has no accessibility name, and
+  neither it nor the row's text could be found through System Events' `entire contents`.
+- Hands' `open` opens an app by name, identifier or path, not a link: `open
+  x-apple.systempreferences:…` fails as `appNotFound`, after Safety has judged the link
+  (FLY-39).
+- While System Settings lists search results, opening a link to another page
+  (`open x-apple.systempreferences:…` from a shell) does not change the page. Guest, macOS
+  26.6.2.
+- `flyhigh-bench`'s first click, which brings the fixture forward when it opened behind
+  another app, used to leave the pointer on the fixture: every run puts the pointer back to
+  where it was at the run's start, which was then the fixture. The click now puts it back too.

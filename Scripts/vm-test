@@ -102,7 +102,10 @@ run_in_slot() {
 			| tee "$RESULTS/$check/log.txt" || status=$?
 		[ "$status" -ne 124 ] || echo "FAILED: $check ran longer than ${FLYHIGH_VM_CHECK_SECONDS:-300} seconds and was stopped" \
 			| tee -a "$RESULTS/$check/log.txt"
-		if [ "$status" -eq 0 ]; then
+		if [ "$status" -eq 0 ] && [ -s "$RESULTS/$check/known-failures.txt" ]; then
+			# Passed but for steps that fail because FlyHigh is wrong, each with its issue.
+			summary+="known   $check"$'\n'"$(sed 's/^/          /' "$RESULTS/$check/known-failures.txt")"$'\n'
+		elif [ "$status" -eq 0 ]; then
 			summary+="passed  $check"$'\n'
 		else
 			summary+="FAILED  $check"$'\n'
@@ -193,11 +196,23 @@ FLYHIGH_VM_RESULTS="$(cd "$results" && pwd)"
 
 # Two slots, because macOS runs at most two macOS guests at a time. Each run has a virtual Mac
 # of its own, so two threads can run checks at the same moment; a third waits for a slot.
+# When this command is stopped, the half that holds the guest is told, so that it stops and
+# deletes its virtual Mac: a slot is never left held by a run that is over.
+holder=""
+release() {
+	[ -z "$holder" ] || pkill -TERM -P "$holder" 2>/dev/null || true
+	[ -z "$holder" ] || wait "$holder" 2>/dev/null || true
+	exit 143
+}
+trap release INT TERM
 announced=0
 while :; do
 	for slot in 1 2; do
 		status=0
-		FLYHIGH_VM_SLOT="$slot" lockf -k -s -t 0 "$VM_STATE_DIR/slot-$slot.lock" "$0" || status=$?
+		FLYHIGH_VM_SLOT="$slot" lockf -k -s -t 0 "$VM_STATE_DIR/slot-$slot.lock" "$0" &
+		holder=$!
+		wait "$holder" || status=$?
+		holder=""
 		# 75: lockf could not have the lock, somebody else runs in this slot.
 		[ "$status" -eq 75 ] || exit "$status"
 	done

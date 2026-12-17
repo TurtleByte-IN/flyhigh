@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# FLY-4: do keys that FlyHigh posts fire global shortcuts? Asked of three shortcuts: another
+# app's (a test tool holding Control+Option+Command+Shift+F12), FlyHigh's own Control+Space,
+# and the system's Spotlight.
+#
+# The keys are posted through Hands by a stand-in for the app: `flyhigh-vm-drive` inside a
+# bundle with FlyHigh's identifier, signed with the guest's certificate and started with
+# `open`. macOS grants by identifier and signature, so the stand-in holds exactly the grants of
+# the FlyHigh.app the guest signed, and macOS answers for it and not for a terminal. FlyHigh.app
+# itself has no way to be told to press keys, and must not get one: any program could then
+# type through FlyHigh's Accessibility grant.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+standin="$GUEST_BUILD/Stand-in/FlyHigh.app"
+heard="/tmp/flyhigh-hotkey-listener.txt"
+chord="ctrl+option+cmd+shift+f12"
+
+trap 'guest_quit flyhigh-vm-drive; guest_quit FlyHigh' EXIT
+
+guest_sh "
+	set -e
+	rm -rf '$GUEST_BUILD/Stand-in' && mkdir -p '$standin/Contents/MacOS'
+	cp '$GUEST_BUILD/flyhigh-vm-drive' '$standin/Contents/MacOS/FlyHigh'
+	cat >'$standin/Contents/Info.plist' <<-'PLIST'
+	<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+	<plist version=\"1.0\"><dict>
+	<key>CFBundleIdentifier</key><string>in.turtlebyte.flyhigh</string>
+	<key>CFBundleExecutable</key><string>FlyHigh</string>
+	<key>CFBundleName</key><string>FlyHigh</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>LSUIElement</key><true/>
+	</dict></plist>
+	PLIST
+	security unlock-keychain -p '$GUEST_KEYCHAIN_PASSWORD' '$GUEST_KEYCHAIN'
+	codesign --force --sign '$GUEST_SIGNER' --keychain '$GUEST_KEYCHAIN' --options runtime '$standin'
+" >"$RESULTS/stand-in.log" 2>&1 || { cat "$RESULTS/stand-in.log" >&2; fail "could not make the signed stand-in"; }
+
+# Has the stand-in run command lines as one reply; what happened is kept as $RESULTS/$1.json.
+posts() {
+	local name="$1" out="/tmp/flyhigh-posted-$1.json"
+	shift
+	guest /bin/rm -f "$out"
+	guest /usr/bin/open -n --stdout "$out" "$standin" --args reply --app Finder "$@"
+	written() { guest /bin/cat "$out" 2>/dev/null | jq -e '.lines' >/dev/null 2>&1; }
+	within 10 written || fail "the stand-in did not report ($name)"
+	guest /bin/cat "$out" >"$RESULTS/$name.json"
+	holds "$name" '.bundle_identifier == "in.turtlebyte.flyhigh" and .accessibility_granted and .can_post_events' \
+		|| fail "the stand-in does not hold FlyHigh's identity and grants ($name)"
+	holds "$name" 'all(.lines[]; .ran)' || fail "the stand-in could not post ($name)"
+}
+fired() {
+	[ "$(guest /usr/bin/grep -c '^fired' "$heard" || true)" = "$1" ]
+}
+shows() {
+	[ "$(command_bars)" = "$1" ]
+}
+spotlight_windows() {
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to count windows of process "Spotlight"')" = "$1" ]
+}
+
+# Another app's shortcut.
+guest_sh "nohup '$GUEST_BUILD/flyhigh-vm-drive' hotkey-listen --seconds 120 >'$heard' 2>&1 &"
+within 5 guest /usr/bin/grep -q '^listening' "$heard" || fail "the test tool could not register its shortcut"
+posts another-apps "press $chord"
+within 5 fired 1 || fail "keys posted with FlyHigh's signed identity did not fire another app's global shortcut"
+echo "Posted with FlyHigh's signed identity, $chord fired another app's global shortcut."
+
+# For the record, the same from a tool that `tart exec` starts: macOS answers for the Tart
+# guest agent then, which also holds the Accessibility grant.
+reply from-agent --app Finder "press $chord"
+if within 5 fired 2; then
+	echo "Posted by a tool the guest agent started, it fired too."
+else
+	echo "Posted by a tool the guest agent started, it did not fire."
+fi
+
+# FlyHigh's own shortcut.
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+within 10 shows 0 || fail "FlyHigh shows a command bar before any key was posted"
+posts flyhighs-own "press ctrl+space"
+within 5 shows 1 || fail "a posted Control+Space did not open FlyHigh's command bar"
+guest_screenshot posted-control-space
+posts flyhighs-own-again "press ctrl+space"
+within 5 shows 0 || fail "a second posted Control+Space did not close the command bar"
+echo "A posted Control+Space opened FlyHigh's command bar, and closed it again."
+guest_quit FlyHigh
+
+# The system's: Spotlight, by its name in the grammar. A second one closes it.
+within 5 spotlight_windows 0 || fail "Spotlight shows before any key was posted"
+posts spotlight "hotkey spotlight"
+within 5 spotlight_windows 1 || fail "the posted Spotlight shortcut did not open Spotlight"
+guest_screenshot posted-spotlight
+posts spotlight-again "hotkey spotlight"
+within 5 spotlight_windows 0 || fail "the second posted Spotlight shortcut did not close Spotlight"
+echo "The posted Spotlight shortcut opened Spotlight, and closed it again."

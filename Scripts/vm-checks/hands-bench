@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# The Hands bench in the guest, 20 runs, twice: with the Mac's pointer left alone, which is how
+# FlyHigh works unless told otherwise, and with the pointer taken over. Every action line of
+# the grammar runs against the fixture app; the live maps of Finder and TextEdit are walked and
+# Finder's is followed through a new window. Passes when every run completed, the pointer was
+# back where the user had it after every step, and none of FlyHigh's own events was taken for
+# the user's. It prints which commands had to borrow the real pointer.
+#
+# The milliseconds it prints were measured in the guest. They are not speed numbers
+# (AGENTS.md, "What the virtual Mac cannot do").
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+trap 'guest_quit TextEdit; guest_quit flyhigh-fixture' EXIT
+
+guest /usr/bin/open -a TextEdit
+within 10 guest /usr/bin/pgrep -qx TextEdit || fail "TextEdit did not start"
+
+guest "$GUEST_BUILD/flyhigh-bench" hands --runs 20 --map-app Finder --map-app TextEdit --exercise Finder \
+	--output "$GUEST_RESULTS/pointer-left-alone.json" | tee "$RESULTS/pointer-left-alone.txt"
+guest_screenshot after-pointer-left-alone
+result="$RESULTS/pointer-left-alone.json"
+jq -e '.runs == 20 and all(.commands[]; .ready_to_start_ms.count >= 20)' "$result" >/dev/null \
+	|| fail "not every command ran in all 20 runs"
+jq -e '.takeover == false and .pointer_left_displaced == 0' "$result" >/dev/null \
+	|| fail "the Mac's pointer was not put back after $(jq .pointer_left_displaced "$result") steps"
+jq -e '.untagged_inputs_seen == 0' "$result" >/dev/null \
+	|| fail "$(jq .untagged_inputs_seen "$result") of FlyHigh's own events were taken for the user's"
+jq -e '(.real_apps | map(.app) | sort) == ["Finder", "TextEdit"] and all(.real_apps[]; .is_partial | not)' "$result" >/dev/null \
+	|| fail "the live maps of Finder and TextEdit were not both walked whole"
+
+echo
+echo "Measured in the guest. Commands that borrowed the Mac's pointer, of 20 runs each:"
+jq -r '.commands[] | select(.used_real_pointer > 0) | "  \(.kind): \(.used_real_pointer)"' "$result"
+jq -r '"Share of all commands: \(.real_pointer_share * 100 | round) %. Pointer not put back: \(.pointer_left_displaced) steps."' "$result"
+
+guest "$GUEST_BUILD/flyhigh-bench" hands --runs 20 --takeover \
+	--output "$GUEST_RESULTS/pointer-taken-over.json" | tee "$RESULTS/pointer-taken-over.txt"
+guest_screenshot after-pointer-taken-over
+jq -e '.runs == 20 and .takeover and .untagged_inputs_seen == 0' "$RESULTS/pointer-taken-over.json" >/dev/null \
+	|| fail "the run with the pointer taken over did not complete cleanly"

@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# The approval of the shortcut helper in System Settings > General > Login Items & Extensions,
+# which the virtual Mac's first checks left untried. With the helper switched on, FlyHigh is
+# listed there under App Background Activity. Switching it off, as only the user may, must
+# leave the helper needing approval and not running; switching it back on must start it again.
+# The switch is clicked as a person (`--as-person`): the approval is the user's, never
+# FlyHigh's.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+settings="com.apple.systempreferences"
+status_file="/tmp/flyhigh-shortcut-status.json"
+
+# Asks FlyHigh.app itself, through `open`: the system ties a login item to the app that asks.
+helper_says() {
+	guest /bin/rm -f "$status_file"
+	guest /usr/bin/open -n -g --stdout "$status_file" "$GUEST_APP" --args "$@"
+	answered() { guest /bin/cat "$status_file" 2>/dev/null | jq -e '.helper' >/dev/null 2>&1; }
+	within 10 answered || fail "FlyHigh did not answer $*"
+	guest /bin/cat "$status_file" | jq -r '.helper'
+}
+helper_is() {
+	[ "$(helper_says --shortcut-status)" = "$1" ]
+}
+helper_runs() {
+	guest /usr/bin/pgrep -qf 'FlyHighHelper.app/Contents/MacOS/FlyHighHelper'
+}
+helper_gone() {
+	! helper_runs
+}
+
+trap 'helper_says --shortcut-helper off >/dev/null 2>&1 || true; guest_quit "System Settings"; guest_close_notices' EXIT
+
+[ "$(helper_says --shortcut-helper on)" = enabled ] || fail "switching the helper on did not leave it enabled"
+within 10 helper_runs || fail "the system did not start the helper"
+
+guest /usr/bin/open "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+switches() {
+	drive map --app "$settings" | jq -r '.elements[] | select(.role == "switch") | "\(.frame[0] + .frame[2] / 2 | floor),\(.frame[1] + .frame[3] / 2 | floor)"'
+}
+listed() { [ -n "$(switches)" ]; }
+within 20 listed || fail "Login Items & Extensions shows no switches"
+guest_front "System Settings"
+map_settles "$settings"
+guest_screenshot login-items-helper-on
+
+# The switches have no names that a program can read. FlyHigh's is the one that leaves its
+# helper needing approval. Another one is switched straight back; when macOS asks for a
+# password before it lets that one change, the question is dismissed with Escape, as a person
+# who clicked the wrong switch would.
+asks_for_password() {
+	[ "$(drive map --app front | jq -r '.app.name')" != "System Settings" ] \
+		|| drive map --app "$settings" | jq -e 'any(.elements[]; .secure)' >/dev/null
+}
+ours="" tried=0
+for at in $(switches); do
+	tried=$((tried + 1))
+	drive reply --app "$settings" --as-person "click {@pt:$at}" >/dev/null
+	if within 3 helper_is requiresApproval; then
+		ours="$at"
+		break
+	fi
+	guest_screenshot "not-flyhighs-switch-$tried"
+	if asks_for_password; then
+		echo "Switch $tried is not FlyHigh's: macOS asks for a password before it changes. Dismissed."
+		guest_keys escape
+		settled() { ! asks_for_password; }
+		within 5 settled || fail "the password question did not go away"
+	else
+		echo "Switch $tried is not FlyHigh's. Switched back."
+		drive reply --app "$settings" --as-person "click {@pt:$at}" >/dev/null
+	fi
+done
+[ -n "$ours" ] || fail "no switch on the page is FlyHigh's: none left the helper needing approval"
+within 10 helper_gone || fail "the helper still runs after FlyHigh was switched off in System Settings"
+guest_screenshot login-items-helper-off
+echo "Switched off in System Settings: the helper needs approval and does not run."
+
+drive reply --app "$settings" --as-person "click {@pt:$ours}" >/dev/null
+within 5 helper_is enabled || fail "switching FlyHigh back on in System Settings did not enable the helper"
+within 20 helper_runs || fail "the helper did not start again after it was approved"
+guest_screenshot login-items-helper-approved
+echo "Switched back on: the helper is enabled and runs again."
