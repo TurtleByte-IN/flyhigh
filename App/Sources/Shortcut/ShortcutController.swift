@@ -11,6 +11,8 @@ final class ShortcutController: ShortcutControlling {
     private let log = Logger(subsystem: ShortcutHandoff.logSubsystem, category: "app")
     /// The helper opened FlyHigh because the shortcut was pressed, and nobody was told yet.
     private var pressedBeforeLaunch: Bool
+    /// Processes that may hold the shortcut this app was refused, watched until they exit.
+    private var holderExits: [pid_t: any DispatchSourceProcess] = [:]
 
     var onPressed: (() -> Void)? {
         didSet {
@@ -24,7 +26,7 @@ final class ShortcutController: ShortcutControlling {
         shortcut = ShortcutStore.load()
         hotKey = GlobalHotKey()
         pressedBeforeLaunch = CommandLine.arguments.contains(ShortcutHandoff.launchArgument)
-        take()
+        if !take() { retakeWhenHoldersExit() }
         LoginItems.refreshHelperAfterUpdate()
     }
 
@@ -71,14 +73,59 @@ final class ShortcutController: ShortcutControlling {
         hotKey.hold(shortcut) { [weak self] in self?.onPressed?() }
     }
 
+    /// Refused, the shortcut can come free later: an older FlyHigh that was still quitting when
+    /// this one started (FlyHigh restarts itself that way after a permission changed), or a
+    /// helper that was ended as stuck. Nobody else takes it then: the helper holds nothing
+    /// while a FlyHigh runs. So each of them is watched, and the shortcut asked for again when
+    /// one exits. The system's notice that an app quit did not bring it back when an older
+    /// FlyHigh quit, every time of nine (virtual Mac, 18 December 2026); a process's own exit
+    /// is told for every process.
+    private func retakeWhenHoldersExit() {
+        let me = getpid()
+        let holders = (NSRunningApplication.runningApplications(withBundleIdentifier: ShortcutHandoff.appBundleID)
+            + Self.helpers).map(\.processIdentifier).filter { $0 != me && holderExits[$0] == nil }
+        for pid in holders {
+            let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated { self?.holderExited(pid) }
+            }
+            holderExits[pid] = source
+            source.resume()
+            // Gone before the watch began: no exit will be reported.
+            if kill(pid, 0) != 0 { holderExited(pid) }
+        }
+    }
+
+    private func holderExited(_ pid: pid_t) {
+        guard let source = holderExits.removeValue(forKey: pid) else { return }
+        source.cancel()
+        retake(triesLeft: HelperHandoff.retries)
+    }
+
+    /// Asks again for a shortcut that was refused. The system frees a dead app's hot key a
+    /// moment after the app is gone, so one refusal more is not the end.
+    private func retake(triesLeft: Int) {
+        guard hotKey.held == nil, !take() else { return }
+        guard triesLeft > 0 else { return retakeWhenHoldersExit() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + HelperHandoff.retryGap) { [weak self] in
+            MainActor.assumeIsolated { self?.retake(triesLeft: triesLeft - 1) }
+        }
+    }
+
     /// Takes the shortcut, from the helper if it has it.
     @discardableResult
     private func take() -> Bool {
         let claim = ShortcutClaim(
             hold: { self.hold() },
-            helperHolds: { ShortcutHandoff.helperHolds.value == 1 && !Self.helpers.isEmpty },
-            postClaim: { ShortcutHandoff.claim.post(UInt64(getpid())) },
-            endHelper: { Self.helpers.forEach { $0.forceTerminate() } },
+            helperHolds: { ShortcutHandoff.holdingHelper != nil },
+            postClaim: {
+                self.log.info("asking the helper to let go")
+                ShortcutHandoff.claim.post(UInt64(getpid()))
+            },
+            endHelper: {
+                self.log.error("the helper did not let go: ending it")
+                Self.helpers.forEach { $0.forceTerminate() }
+            },
             pause: { Thread.sleep(forTimeInterval: $0) }
         )
         let taken = claim.take()

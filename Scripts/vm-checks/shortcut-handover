@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# FlyHigh takes the shortcut from its helper on every start (FLY-45): runs
+# `flyhigh-shortcut-check --handover` in the guest. Each round starts FlyHigh six times: with
+# the helper holding the shortcut, a second FlyHigh started before the first quits, quit and
+# started again at once, crashed and started again at once, with a helper launchd has only just
+# started again, and with no helper running. After each start the helper must say it holds
+# nothing, the shortcut must be held, and both must still be so 1.3 seconds later. Presses
+# nothing: the shortcut is a key no keyboard has.
+# FLYHIGH_HANDOVER_ROUNDS: how many rounds (4). A round takes about half a minute, because
+# launchd waits before it starts a crashed helper again.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+setup_done="flyhigh.app.setupComplete"
+messages="/tmp/flyhigh-shortcut-messages.txt"
+
+trap 'guest_quit flyhigh-shortcut-check; guest_quit FlyHigh; guest_quit log; guest_quit yes
+	guest /bin/cp "$messages" "$GUEST_RESULTS/messages.txt" >/dev/null 2>&1 || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh "$setup_done" >/dev/null 2>&1 || true
+	guest_close_notices' EXIT
+
+# A returning user, as at login: no setup window opens with every start.
+guest /usr/bin/defaults write in.turtlebyte.flyhigh "$setup_done" -bool true
+# What FlyHigh and the helper say as they hand over, for reading after a failure.
+guest_sh "nohup /usr/bin/log stream --level info --style compact \
+	--predicate 'subsystem == \"in.turtlebyte.flyhigh.shortcut\"' >'$messages' 2>&1 &"
+# A busy Mac is where the handover used to fail: the helper took the shortcut before it could
+# hear FlyHigh ask for it. FLYHIGH_HANDOVER_LOAD: how many programs keep a processor busy (0).
+for _ in $(seq 1 "${FLYHIGH_HANDOVER_LOAD:-0}"); do
+	guest_sh "nohup /usr/bin/yes >/dev/null 2>&1 &"
+done
+
+guest "$GUEST_BUILD/flyhigh-shortcut-check" --app "$GUEST_APP" --handover "${FLYHIGH_HANDOVER_ROUNDS:-4}" \
+	| tee "$RESULTS/starts.txt" || true
+grep -q '^Shortcut check passed' "$RESULTS/starts.txt" || fail "a start did not end with FlyHigh holding the shortcut"

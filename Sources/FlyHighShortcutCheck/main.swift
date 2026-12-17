@@ -30,6 +30,7 @@ enum Press: String {
 var appPath = ".build/xcode/Build/Products/Release/FlyHigh.app"
 var press = Press.none
 var chosenKeys: Keys?
+var handoverRounds = 0
 
 var arguments = CommandLine.arguments.dropFirst()
 while let argument = arguments.popFirst() {
@@ -49,6 +50,12 @@ while let argument = arguments.popFirst() {
             exit(2)
         }
         chosenKeys = Keys(keyCode: parts[0], modifiers: parts[1])
+    case "--handover":
+        guard let rounds = arguments.popFirst().flatMap({ Int($0) }), rounds > 0 else {
+            print("--handover takes a number of rounds")
+            exit(2)
+        }
+        handoverRounds = rounds
     default:
         print(
             """
@@ -61,6 +68,10 @@ while let argument = arguments.popFirst() {
               --press real       the same, but waits for a person to press the shortcut.
               --shortcut         the shortcut to try. Default: Control+Space when pressing, else a
                                  key no keyboard has (F19 with every modifier), so nothing collides.
+              --handover N       instead of the steps: N rounds of five starts of FlyHigh (the
+                                 helper holding, FlyHigh quit or crashed and started again at
+                                 once, the helper only just started, no helper running), and
+                                 after each whether the shortcut ended with FlyHigh.
             """
         )
         exit(argument == "--help" ? 0 : 2)
@@ -99,14 +110,16 @@ func processes(endingWith suffix: String) -> [pid_t] {
 var appProcesses: [pid_t] { processes(endingWith: "/FlyHigh.app/Contents/MacOS/FlyHigh") }
 var helperProcesses: [pid_t] { processes(endingWith: "/FlyHighHelper.app/Contents/MacOS/FlyHighHelper") }
 
-/// What the helper says: whether it holds the shortcut.
+/// What the helper says: whether it holds the shortcut. It says so with its process id, and
+/// is believed only while that process exists: a killed helper's number stays behind.
 var helperSaysItHolds: Bool {
     var token: Int32 = 0
     guard notify_register_check(helperHoldsName, &token) == NOTIFY_STATUS_OK else { return false }
     defer { notify_cancel(token) }
     var state: UInt64 = 0
     notify_get_state(token, &state)
-    return state == 1
+    let pid = pid_t(truncatingIfNeeded: state)
+    return pid > 0 && kill(pid, 0) == 0
 }
 
 /// What the system says: whether some process holds the shortcut. Asked the way FlyHigh asks,
@@ -182,14 +195,122 @@ func field(_ name: String, in json: String) -> String? {
 }
 
 /// Opens FlyHigh behind everything else, as a login item would: no window, no focus taken.
-@MainActor func startApp() -> pid_t? {
+@MainActor func startApp(besides running: [pid_t] = []) -> pid_t? {
     run("/usr/bin/open", ["-n", "-g", appURL.path])
     var pid: pid_t?
     _ = wait(upTo: 10) {
-        pid = appProcesses.first
+        pid = appProcesses.first { !running.contains($0) }
         return pid != nil
     }
     return pid
+}
+
+// MARK: - Many starts (`--handover`)
+
+var starts = 0
+var failedStarts = 0
+var handoverTimes: [Double] = []
+
+/// One start of FlyHigh, and whether the shortcut ended with it: the helper says it holds
+/// nothing, somebody holds the shortcut, and no other FlyHigh is left. `others` are FlyHighs
+/// already running or just ended. Answers with the new FlyHigh.
+@MainActor func handover(
+    _ what: String, others: [pid_t] = [], helperRuns: Bool = true, thenQuit: pid_t? = nil
+) -> pid_t? {
+    starts += 1
+    let helpers = helperRuns ? helperProcesses : []
+    var began = Date()
+    guard let pid = startApp(besides: others) else {
+        failedStarts += 1
+        print("  FAIL start \(starts), \(what): FlyHigh did not start")
+        return nil
+    }
+    if let thenQuit {
+        // Long enough for the new FlyHigh to have asked for the shortcut and been refused.
+        usleep(500_000)
+        began = Date()
+        kill(thenQuit, SIGTERM)
+    }
+    let handedOver = { @MainActor in !helperSaysItHolds && somebodyHoldsTheShortcut && appProcesses == [pid] }
+    let done = wait(upTo: 3, for: handedOver)
+    let milliseconds = Date().timeIntervalSince(began) * 1000
+    // It has to stay so. A helper that asks again takes up to a second (five tries, 0.2 s
+    // apart), and a FlyHigh that gave up leaves the shortcut to nobody once the old one is gone.
+    usleep(1_300_000)
+    let stays = handedOver()
+    // A helper that did not let go is ended by FlyHigh after a second. That is the way out of
+    // a stuck helper, not a handover.
+    let helperEnded = !helpers.isEmpty && !helpers.allSatisfy { kill($0, 0) == 0 }
+    var faults: [String] = []
+    if !done { faults.append("not handed over within 3 s") }
+    if !stays {
+        faults.append(
+            "1.3 s later: helper says it holds \(helperSaysItHolds), somebody holds \(somebodyHoldsTheShortcut), FlyHigh \(appProcesses)")
+    }
+    if helperEnded { faults.append("the helper was ended instead of letting go") }
+    if faults.isEmpty {
+        if thenQuit == nil { handoverTimes.append(milliseconds) }
+        print("  ok   start \(starts), \(what): \(Int(milliseconds)) ms")
+    } else {
+        failedStarts += 1
+        print("  FAIL start \(starts), \(what): \(faults.joined(separator: "; "))")
+    }
+    return pid
+}
+
+/// FlyHigh is quit: the helper has to hold the shortcut again.
+@MainActor func quitAndGiveBack(_ pid: pid_t?) {
+    guard let pid else { return }
+    kill(pid, SIGTERM)
+    if !wait(upTo: 3, for: { appProcesses.isEmpty && helperSaysItHolds && somebodyHoldsTheShortcut }) {
+        failures += 1
+        print("  FAIL after start \(starts): FlyHigh quit and the helper does not hold the shortcut within 3 s")
+    }
+}
+
+/// Six starts a round, each a way FlyHigh meets its helper.
+@MainActor func runHandoverRounds(_ rounds: Int) {
+    for round in 1...rounds {
+        print("Round \(round) of \(rounds)")
+        let first = handover("the helper holds the shortcut")
+        // FlyHigh restarts itself by opening a second FlyHigh and then quitting: the second
+        // starts while the first still holds the shortcut.
+        let restarted = handover(
+            "a second FlyHigh started and the first then quit", others: first.map { [$0] } ?? [], thenQuit: first)
+        // Quit and opened again at once: the old FlyHigh may still be there, and the helper
+        // may be taking the shortcut back, as the new one starts.
+        restarted.map { _ = kill($0, SIGTERM) }
+        let second = handover("FlyHigh quit and started again at once", others: [first, restarted].compactMap { $0 })
+        second.map { _ = kill($0, SIGKILL) }
+        let third = handover(
+            "FlyHigh crashed and started again at once", others: [first, restarted, second].compactMap { $0 })
+        quitAndGiveBack(third)
+
+        // The helper is only just starting: launchd starts it again after a crash.
+        let crashed = killHelper()
+        _ = wait(upTo: 20) { newHelper(after: crashed) }
+        usleep(useconds_t(round % 4) * 60_000)
+        quitAndGiveBack(handover("the helper was just started again"))
+
+        // No helper at all when FlyHigh starts; it comes while FlyHigh runs.
+        let crashedAgain = killHelper()
+        let fifth = handover("the helper was not running", helperRuns: false)
+        let helperBack = wait(upTo: 20) { newHelper(after: crashedAgain) }
+        usleep(1_300_000)
+        if !helperBack || helperSaysItHolds || !somebodyHoldsTheShortcut {
+            failures += 1
+            print("  FAIL after start \(starts): the helper that came while FlyHigh ran: back \(helperBack), says it holds \(helperSaysItHolds), somebody holds \(somebodyHoldsTheShortcut)")
+        }
+        quitAndGiveBack(fifth)
+    }
+    let sorted = handoverTimes.sorted()
+    if let slowest = sorted.last {
+        // Nearest rank, as the benches count. From `open` being run to the shortcut being FlyHigh's.
+        let p50 = sorted[max(0, Int((Double(sorted.count) * 0.5).rounded(.up)) - 1)]
+        print("Handed over in p50 \(Int(p50)) ms, at most \(Int(slowest)) ms, from running open.")
+    }
+    print("Starts: \(starts). Failed: \(failedStarts).")
+    failures += failedStarts
 }
 
 func savedShortcut() -> [String: Any]? {
@@ -296,6 +417,11 @@ if helperState == "requiresApproval" {
 require(helperState == "enabled", "switching the helper on leaves it enabled (it is: \(helperState))")
 require(wait(upTo: 5) { helperProcesses.count == 1 }, "the system started the helper")
 require(wait(upTo: 3) { helperSaysItHolds && somebodyHoldsTheShortcut }, "FlyHigh not running: the helper holds the shortcut")
+
+if handoverRounds > 0 {
+    runHandoverRounds(handoverRounds)
+    finish()
+}
 
 // FlyHigh starts: it takes the shortcut from the helper.
 guard let firstApp = startApp() else {
