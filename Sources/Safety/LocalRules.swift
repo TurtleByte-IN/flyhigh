@@ -121,13 +121,11 @@ public struct LocalRules: SafetyRules {
     /// Why an action in an app with these off-limits parts may not run, or `nil`.
     private func reason(forParts parts: [OffLimitsPart]?, showing: Showing, opens: String?) -> String? {
         guard let parts else { return nil }
-        let opens = opens?.lowercased()
         for part in parts where !isAllowed(part) {
-            let identifier = part.identifier.lowercased()
-            if opens == identifier { return Self.offLimitsReason(for: part) }
+            if let opens, part.isNamed(by: opens) { return Self.offLimitsReason(for: part) }
             guard case .part(let shown) = showing else { continue }
             guard let shown else { return Self.unknownPartReason(for: part) }
-            if shown.lowercased() == identifier { return Self.offLimitsReason(for: part) }
+            if part.isNamed(by: shown) { return Self.offLimitsReason(for: part) }
         }
         return nil
     }

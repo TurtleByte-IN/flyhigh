@@ -153,6 +153,12 @@ public actor CommandRunner {
     /// where FlyHigh left it.
     private var owed: (users: CGPoint, target: CGPoint)?
 
+    /// The user's pointer, borrowed to open a menu of the menu bar, not given back while that
+    /// menu is open: moved along the bar under an open menu, the pointer opens the menu it
+    /// lands on, and moved while the app still tracks the click, it closed the menu (FLY-44).
+    /// `target` is where FlyHigh last left the pointer; `item` is the menu bar item.
+    private var menuHold: (users: CGPoint, target: CGPoint, item: AXElement)?
+
     /// Starts a new reply. Keys and buttons held by the last reply stay held: a drag may span
     /// two pictures.
     public func beginReply(_ context: CommandContext) {
@@ -330,7 +336,7 @@ public actor CommandRunner {
             if !settings.takesOverPointer {
                 // A drag needs the real pointer for as long as the button is down. It goes
                 // back to where the user had it when the button is let go.
-                parkedAt = parkedAt ?? poster.pointerLocation
+                parkedAt = parkedAt ?? usersPointer
                 progress.usedRealPointer = true
             }
             progress.posted(try events { () throws(HandsError) in try poster.hold(button, at: place) })
@@ -381,10 +387,10 @@ public actor CommandRunner {
             let down = Int((Double(dy) * scale.height).rounded())
             let right = Int((Double(dx) * scale.width).rounded())
             let place = pointerPlace
-            let users = poster.pointerLocation
+            let users = usersPointer
             progress.posted(try events(ordered: false) { () throws(HandsError) in try poster.move(to: place) })
             progress.posted(try events { () throws(HandsError) in try poster.scroll(down: down, right: right, at: place) })
-            await giveBack(users, from: place)
+            await returnPointer(users, from: place)
             progress.usedRealPointer = true
             map?.invalidate()
 
@@ -429,7 +435,12 @@ public actor CommandRunner {
             } catch {
                 switch error {
                 case .notFound:
-                    throw CommandFailure(.appNotFound, "No app named \"\(name)\" was found. Use its name, bundle identifier or full path.")
+                    throw CommandFailure(
+                        .appNotFound,
+                        "No app or file named \"\(name)\" was found. Use an app's name, bundle identifier or full path, or a link or a file's full path."
+                    )
+                case .noAppOpens:
+                    throw CommandFailure(.appNotFound, "No app on this Mac opens \"\(name)\".")
                 case .ambiguous(let paths):
                     throw CommandFailure(
                         .appAmbiguous,
@@ -544,6 +555,12 @@ public actor CommandRunner {
         agentPointer ?? poster.pointerLocation
     }
 
+    /// Where the user's own pointer is to go back to: where it is now, unless FlyHigh still
+    /// holds it for an open menu.
+    private var usersPointer: CGPoint {
+        menuHold?.users ?? poster.pointerLocation
+    }
+
     private func emit(_ phase: AgentPointerEvent.Phase, _ button: MouseButton? = nil) {
         pointerEvents.yield(AgentPointerEvent(phase: phase, location: pointerPlace, button: button, at: .now))
     }
@@ -562,11 +579,38 @@ public actor CommandRunner {
         return result
     }
 
-    /// Puts the user's pointer back after a borrowed drag, when one has just ended.
+    /// Puts the user's pointer back after a borrowed drag, when one has just ended, and after a
+    /// borrowed menu of the menu bar, once that menu has closed.
     private func settleOwed() async {
+        if let hold = menuHold {
+            if Self.menuIsOpen(hold.item) { return }
+            menuHold = nil
+            // A pointer that is no longer where FlyHigh left it was moved by the user.
+            let now = poster.pointerLocation
+            if owed == nil, hypot(now.x - hold.target.x, now.y - hold.target.y) <= 1.5 {
+                await giveBack(hold.users, from: hold.target)
+            }
+        }
         guard let owed else { return }
         self.owed = nil
         await giveBack(owed.users, from: owed.target)
+    }
+
+    /// Gives the user's pointer back after one borrowed action, unless it is held for an open
+    /// menu: then it goes back when the menu closes.
+    private func returnPointer(_ users: CGPoint, from target: CGPoint) async {
+        if menuHold != nil {
+            menuHold?.target = target
+        } else {
+            await giveBack(users, from: target)
+        }
+    }
+
+    /// Whether the menu of a menu bar item is open: the item is then selected. An item that
+    /// does not answer counts as closed.
+    private static func menuIsOpen(_ item: AXElement) -> Bool {
+        let (values, error) = item.values([kAXSelectedAttribute])
+        return error == .success && values[0] as? Bool == true
     }
 
     /// Puts the Mac's pointer back where the user had it, once the window server has routed
@@ -674,6 +718,9 @@ public actor CommandRunner {
                         if hit.element.isSecure { secretField = hit.handle }
                     }
                     if let mapped { keysGoTo = (mapped, true) }
+                    if let hold = menuHold, hit.element.role == "menuitem" {
+                        _ = await menuBarMenu(of: hold.item, becomesOpen: false)
+                    }
                     // A context menu cannot be closed and its item still pressed: the next line
                     // waits until it has closed and the app answers again.
                     if pressedInOpenMenu, let menu, let mapped, await !menuHasClosed(menu, of: mapped) {
@@ -700,12 +747,33 @@ public actor CommandRunner {
         // The app takes this click only from the real pointer. Unless FlyHigh has taken the
         // pointer over, it is borrowed for the click and put back where the user had it.
         let borrowed = !settings.takesOverPointer && poster.heldButtons.isEmpty
-        let users = poster.pointerLocation
+        let users = usersPointer
         progress.posted(try events { () throws(HandsError) in try poster.click(at: place.point, button: button, count: count) })
-        if borrowed {
-            await giveBack(users, from: place.point)
-            progress.usedRealPointer = true
+        guard borrowed else { return }
+        progress.usedRealPointer = true
+        // A menu of the menu bar: the pointer stays while the menu is open.
+        if button == .left, count == 1,
+           let item = place.element ?? map?.element(atScreenPoint: place.point), item.element.role == "menu",
+           await menuBarMenu(of: item.handle, becomesOpen: true) {
+            menuHold = (users, place.point, item.handle)
+            return
         }
+        // A click while the pointer is held for an open menu, most often on one of its items,
+        // closes the menu a moment later; the pointer then goes back once this line is over.
+        if let hold = menuHold { _ = await menuBarMenu(of: hold.item, becomesOpen: false) }
+        await returnPointer(users, from: place.point)
+    }
+
+    /// Waits for the menu of a menu bar item to open, or to close: an app opens a menu it
+    /// opens for the first time, and closes one after its item was chosen, some time after the
+    /// click. `false` when that has not happened within 300 ms.
+    private func menuBarMenu(of item: AXElement, becomesOpen open: Bool) async -> Bool {
+        let began = Instant.now
+        while Instant.now.milliseconds(since: began) < 300 {
+            if Self.menuIsOpen(item) == open { return true }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return false
     }
 
     private enum ElementAction {
@@ -714,13 +782,15 @@ public actor CommandRunner {
 
     /// The accessibility action that does what a click on this kind of element does. `nil`
     /// where a click means more than one action can say: where in a text the caret lands,
-    /// which end of a slider. Pop-up buttons, menu buttons and the menus of the menu bar are
-    /// left to real clicks too: an app tracks an open menu inside the press, and Apple warns
-    /// that such an action can outlast the messaging timeout (AXUIElement.h,
-    /// `AXUIElementPerformAction`). Not measured here.
+    /// which end of a slider. Pop-up buttons and menu buttons are left to real clicks: an app
+    /// tracks an open menu inside the press, and Apple warns that such an action can outlast
+    /// the messaging timeout (AXUIElement.h, `AXUIElementPerformAction`). Not measured here.
+    /// A menu of the menu bar is pressed: in TextEdit in the virtual Mac (macOS 26.6.2) the
+    /// press returned at once, confirmed, and opened the menu every time, where the borrowed
+    /// real pointer opened the wrong menu or none (FLY-44).
     private static func action(for role: String, addressedByID: Bool) -> ElementAction? {
         switch role {
-        case "button", "checkbox", "switch", "radio", "tab", "link", "menuitem", "disclosure": .press
+        case "button", "checkbox", "switch", "radio", "tab", "link", "menuitem", "menu", "disclosure": .press
         case "field", "textarea", "combobox": addressedByID ? .focus : nil
         case "row": addressedByID ? .select : nil
         default: nil

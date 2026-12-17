@@ -98,6 +98,38 @@ private func open(_ target: String) -> ProposedAction {
         #expect(rules.verdict(for: click(showing: appearance, opens: "com.apple.settings.general")) == .allow)
     }
 
+    @Test func onMacOS26ThePagesAreNamedByTheirProcessAndJudgedTheSame() {
+        // macOS 26.6.2 names each page by the process that draws it (FLY-33).
+        let privacy26 = "com.apple.settings.PrivacySecurity.extension"
+        #expect(rules.verdict(for: click(showing: privacy26)) == refusal)
+        #expect(rules.verdict(for: click(showing: privacy26 + "*SomeSubpage")) == refusal)
+        #expect(rules.verdict(for: click(showing: appearance, opens: privacy26, name: "Privacy & Security")) == refusal)
+        for everyday in [
+            "com.apple.Appearance-Settings.extension", "com.apple.systempreferences.GeneralSettings",
+            "com.apple.Battery-Settings.extension*BatteryPreferences",
+        ] {
+            #expect(rules.verdict(for: click(showing: everyday)) == .allow)
+            #expect(rules.verdict(for: click(showing: appearance, opens: everyday)) == .allow)
+        }
+        // Allowing the part allows it under either name.
+        var settings = SafetySettings()
+        settings.allow(part: privacy)
+        #expect(LocalRules(settings: settings).verdict(for: click(showing: privacy26)) == .allow)
+    }
+
+    @Test func openingALinkIsJudgedAsTheAppThatOpensIt() {
+        // FLY-39: the loop names the app macOS opens a link or a file with.
+        let web = ProposedAction(kind: .openApp, targetBundleIdentifier: "com.apple.Safari", targetAppName: "https://example.com")
+        #expect(rules.verdict(for: web) == .allow)
+        let script = ProposedAction(
+            kind: .openApp, targetBundleIdentifier: "com.apple.Terminal", targetAppName: "/Users/me/run.command"
+        )
+        guard case .refuse = rules.verdict(for: script) else {
+            Issue.record("a file that a terminal opens was not refused")
+            return
+        }
+    }
+
     @Test func returnOnTheFocusedRowThatOpensPrivacyAndSecurityIsRefused() {
         let action = ProposedAction(
             kind: .keyPress, targetRole: "AXRow", keys: ["enter"], frontBundleIdentifier: settingsApp,

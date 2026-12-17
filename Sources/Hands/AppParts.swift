@@ -25,23 +25,51 @@ public enum ShowingPart: Sendable, Equatable {
 /// `AppParts.showing(in:layout:)`; nothing that reads a `ShowingPart` changes.
 struct PartLayout: Sendable, Equatable {
     let bundleIdentifier: String
-    /// The accessibility identifier of the outline, table or list of pages. The identifier
-    /// found in its selected row names the part showing, and an element in it with an
-    /// identifier opens the part of that name.
-    let navigatorIdentifier: String
+    /// The accessibility identifiers of the outline, table or list of pages: one per version
+    /// of the app that names it. The identifier found in its selected row names the part
+    /// showing, and an element in it with an identifier opens the part of that name.
+    let navigatorIdentifiers: Set<String>
+    /// For a version of the app whose list of pages has no identifier of its own: the
+    /// identifier of what holds it. The first list found inside that, in reading order, is the
+    /// list of pages.
+    let navigatorHolderIdentifiers: Set<String>
 
-    /// System Settings, read on macOS 27.2.1 on 17 December 2026: the sidebar is an `AXOutline`
-    /// with this identifier, five levels below the window, and each row holds a button whose
-    /// identifier names its page (`com.apple.settings.appearance`). A sub-page leaves its
-    /// page's row selected. Identifiers are the developer's, not translated
-    /// (`kAXIdentifierAttribute`, AXAttributeConstants.h;
+    /// System Settings.
+    ///
+    /// macOS 27.2.1, read on 17 December 2026: the sidebar is an `AXOutline` with the identifier
+    /// `com.apple.settings.sidebar.collectionView`, five levels below the window, and each row
+    /// holds a button whose identifier names its page (`com.apple.settings.appearance`).
+    ///
+    /// macOS 26.6.2, read in the virtual Mac on 18 December 2026 (FLY-33): the outline has no
+    /// identifier. It sits in the first group of a split group whose identifier is
+    /// `main, SidebarNavigationSplitView`; the second group holds the search field and the
+    /// third the page. Each row's cell holds a static text whose identifier is that of the
+    /// process that draws the page (`com.apple.Appearance-Settings.extension`,
+    /// `com.apple.settings.PrivacySecurity.extension`,
+    /// `com.apple.systempreferences.GeneralSettings`); some carry a suffix after `*`.
+    ///
+    /// On both, a sub-page leaves its page's row selected. Identifiers are the developer's, not
+    /// translated (`kAXIdentifierAttribute`, AXAttributeConstants.h;
     /// https://developer.apple.com/documentation/appkit/nsaccessibilityprotocol/accessibilityidentifier()).
     static let systemSettings = PartLayout(
         bundleIdentifier: "com.apple.systempreferences",
-        navigatorIdentifier: "com.apple.settings.sidebar.collectionView"
+        navigatorIdentifiers: ["com.apple.settings.sidebar.collectionView"],
+        navigatorHolderIdentifiers: ["main, SidebarNavigationSplitView"]
     )
 
     static let all = [systemSettings]
+
+    /// Whether a list is the list of pages: it carries one of `navigatorIdentifiers`, or it is
+    /// the first list met inside one of the `navigatorHolderIdentifiers`. The part reader and
+    /// the walk both ask this, so that they find the same list.
+    func isNavigator(identifier: String?, firstListInsideHolder: Bool) -> Bool {
+        firstListInsideHolder || identifier.map(navigatorIdentifiers.contains) == true
+    }
+
+    /// Whether an element holds the list of pages.
+    func isHolder(_ identifier: String?) -> Bool {
+        identifier.map(navigatorHolderIdentifiers.contains) == true
+    }
 
     static func layout(for bundleIdentifier: String?) -> PartLayout? {
         guard let bundleIdentifier = bundleIdentifier?.lowercased() else { return nil }
@@ -95,17 +123,17 @@ public enum AppParts {
 
     static func showing<Node: PartNode>(inWindow window: Node, layout: PartLayout) -> ShowingPart {
         var budget = navigatorSearchLimit
-        guard let navigator = navigator(in: window, layout: layout, depth: 0, budget: &budget),
+        guard let navigator = navigator(in: window, layout: layout, depth: 0, insideHolder: false, budget: &budget),
               let rows = navigator.selectedRows, rows.count == 1,
               let identifier = identifier(in: rows[0], depth: 0)
         else { return .unknown }
         return .known(identifier)
     }
 
-    private static let listRoles: Set<String> = [kAXOutlineRole, kAXTableRole, kAXListRole]
+    static let listRoles: Set<String> = [kAXOutlineRole, kAXTableRole, kAXListRole]
 
     private static func navigator<Node: PartNode>(
-        in node: Node, layout: PartLayout, depth: Int, budget: inout Int
+        in node: Node, layout: PartLayout, depth: Int, insideHolder: Bool, budget: inout Int
     ) -> Node? {
         guard budget > 0 else { return nil }
         budget -= 1
@@ -116,11 +144,14 @@ public enum AppParts {
         }
         if let role, listRoles.contains(role) {
             // Another list's rows are not walked.
-            return identifier == layout.navigatorIdentifier ? node : nil
+            return layout.isNavigator(identifier: identifier, firstListInsideHolder: insideHolder) ? node : nil
         }
         guard depth < navigatorDepth else { return nil }
+        let inside = insideHolder || layout.isHolder(identifier)
         for child in node.children {
-            if let found = navigator(in: child, layout: layout, depth: depth + 1, budget: &budget) { return found }
+            if let found = navigator(in: child, layout: layout, depth: depth + 1, insideHolder: inside, budget: &budget) {
+                return found
+            }
             if budget <= 0 { return nil }
         }
         return nil

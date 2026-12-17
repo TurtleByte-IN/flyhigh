@@ -44,6 +44,26 @@ private func settingsWindow(
     )
 }
 
+/// System Settings' window as read on macOS 26.6.2: the sidebar outline has no identifier and
+/// sits in the first group of the split group; each row names its page with a static text in
+/// its cell. The page beside it holds a list of its own.
+private func settingsWindow26(selected: [String?], holder: String = "main, SidebarNavigationSplitView") -> Node {
+    func row(_ identifier: String?) -> Node {
+        Node(role: "AXRow", children: [Node(role: "AXCell", children: [Node(role: "AXStaticText", identifier: identifier)])])
+    }
+    let pages = [
+        "com.apple.systempreferences.GeneralSettings", "com.apple.Appearance-Settings.extension",
+        "com.apple.settings.PrivacySecurity.extension",
+    ]
+    let outline = Node(role: "AXOutline", children: pages.map(row), selected: selected.map(row))
+    let sidebar = Node.group(Node(role: "AXScrollArea", children: [outline]))
+    let search = Node.group(Node(role: "AXTextField"))
+    let pageList = Node(role: "AXOutline", children: [row("page.list")], selected: [row("page.list")])
+    let content = Node.group(Node.group(Node(role: "AXScrollArea", children: [pageList])))
+    let split = Node(role: "AXSplitGroup", identifier: holder, children: [sidebar, search, Node(role: "AXSplitter"), content])
+    return Node(role: "AXWindow", identifier: "main", children: [.group(split)])
+}
+
 @Suite struct AppPartsTests {
     @Test func thePartShowingIsTheIdentifierInTheSelectedSidebarRow() {
         for page in ["com.apple.settings.appearance", "com.apple.settings.privacyAndSecurity"] {
@@ -123,6 +143,18 @@ private func settingsWindow(
         #expect(elements.map(\.opensPart) == [
             "com.apple.settings.privacyAndSecurity", "com.apple.settings.privacyAndSecurity", nil, nil,
         ])
+    }
+
+    @Test func onMacOS26ThePageIsTheIdentifierInTheSelectedRowOfTheFirstListInTheSplitView() {
+        for page in ["com.apple.Appearance-Settings.extension", "com.apple.settings.PrivacySecurity.extension"] {
+            #expect(AppParts.showing(inWindow: settingsWindow26(selected: [page]), layout: layout) == .known(page))
+        }
+        // Search results listed: no row selected, or one without an identifier.
+        #expect(AppParts.showing(inWindow: settingsWindow26(selected: []), layout: layout) == .unknown)
+        #expect(AppParts.showing(inWindow: settingsWindow26(selected: [nil]), layout: layout) == .unknown)
+        // Without the split view's identifier, no list counts: not the page's own list either.
+        let renamed = settingsWindow26(selected: ["com.apple.Appearance-Settings.extension"], holder: "other")
+        #expect(AppParts.showing(inWindow: renamed, layout: layout) == .unknown)
     }
 }
 

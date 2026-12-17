@@ -39,7 +39,7 @@ public enum SystemPrompt {
         sleep [MILLISECONDS]
         wait TIMESTAMP              seconds on the monotonic clock the model is given
         confirm MILLISECONDS X,Y    pause before the next click at that point; also: confirm cancel
-        open NAME                   an app by name, bundle identifier or path
+        open NAME                   an app by name, bundle identifier or path; or a link or a file's path, opened in its app
         say TEXT                    a short answer shown on screen
         done [SUMMARY]              the task is finished
 

@@ -179,6 +179,14 @@ tells them apart before either parser runs.
   a burst of notifications. Nothing is walked per frame. `MapSnapshot.lines(in:)` writes the
   lines the model is given, most useful first (open menus, sheets and dialogs, the focused
   window, the menu bar, other windows), 150 at most; `secureFrames` is what Capture masks.
+- An open menu is known from the app's notice that it opened. The first walk of an app also
+  looks for menus open before the map listened (FLY-36): the menu of the menu bar's selected
+  item, and a menu shown for the focused element or the app itself, as TextEdit's context menu
+  is shown for its text area. Not found then: a context menu of an element without the
+  keyboard, and the open submenu of an open menu.
+- An element with no name of its own is named after the first text inside it, by one rule for
+  the walk and for the read made just before acting (`AXWalker.nameInside`). Where the two
+  differed, a click by id on a text area holding a link failed as changed every time (FLY-35).
 - Every call to another app gives up after `LiveMap.messagingTimeoutSeconds` (0.25 s; left
   alone, a call to a stopped app took 1.5 s). A walk stops at the first call an app does not
   answer, and also at 4000 elements read, 800 listed or 400 ms; the snapshot then says
@@ -191,6 +199,13 @@ tells them apart before either parser runs.
   and the button in it. Hands keeps no list of sensitive parts; it reports the app's own
   identifiers and Safety judges them. Another app is added as a `PartLayout`
   (`Sources/Hands/AppParts.swift`). Whatever cannot be read is `unknown`, never a guess.
+- System Settings is read in two layouts. macOS 27 names its sidebar and puts the page's
+  identifier on a button in each row. macOS 26 names neither: the sidebar is the first list in
+  the split view `main, SidebarNavigationSplitView`, and a static text in each row carries the
+  identifier of the process that draws the page (`com.apple.Appearance-Settings.extension`,
+  `com.apple.settings.PrivacySecurity.extension`). On macOS 26 the page cannot be told while
+  search results are listed (no row is selected, and a result carries no identifier), nor if a
+  later version renames the split view: System Settings is then refused whole (FLY-33).
 - `PermissionPromptWatch.showingNow(hosts:)` tells which macOS permission prompts are on screen:
   `none`, `showing` (each window with its process, process id and frame) or `unknown`. A prompt
   is another process's window, so the live map does not hold it; it is found in the window
@@ -225,11 +240,12 @@ tells them apart before either parser runs.
   Mac's pointer stays where the user left it. `move` moves FlyHigh's pointer only;
   `CommandRunner.pointer` publishes where it is and what it does (moved, pressed, released,
   dragging, in desktop points) for Overlay to draw.
-- A plain left click on a button, checkbox, tab, link or menu item goes as an accessibility
-  action, and a plain right click on a mapped element as its show-menu action: the Mac's pointer
-  does not move and the app need not be in front. `click #ID` on a field gives it the keyboard
-  the same way, and `text` is put in at the caret in one step. Keys are real events, posted with
-  `CGEvent` at the HID tap; they go to the app that has the keyboard and move nothing.
+- A plain left click on a button, checkbox, tab, link, menu item or a menu of the menu bar goes
+  as an accessibility action, and a plain right click on a mapped element as its show-menu
+  action: the Mac's pointer does not move and the app need not be in front. `click #ID` on a
+  field gives it the keyboard the same way, and `text` is put in at the caret in one step. Keys
+  are real events, posted with `CGEvent` at the HID tap; they go to the app that has the
+  keyboard and move nothing.
   `IOHIDPostEvent` is not used: Apple deprecated it in macOS 11 (IOKit/hidsystem/IOHIDLib.h).
 - Keys never reach another app than the one they are for (FLY-34). That app is the one the
   model was shown, until a line of the reply says another: `open`, a click by `#ID`, or a real
@@ -253,7 +269,14 @@ tells them apart before either parser runs.
   pixel on a text field (where the caret lands matters), a double or middle click, the wheel,
   and a drag, which keeps the pointer from `hold mouse` to `release`. The outcome says so in
   `usedRealPointer`. The pointer is put back only after the window server has routed the click;
-  `EventEcho` watches for that.
+  `EventEcho` watches for that. A menu of the menu bar clicked with the borrowed pointer keeps
+  it until the menu closes: moved along the bar under an open menu, the pointer opens the menu
+  it lands on, and moved while the app still tracks the click, it closed the menu (FLY-44).
+- `open` takes an app's name, bundle identifier or path, or a link or a file's path, which it
+  opens in the app macOS opens it with (Tilak, 18 December 2026: every link works, FLY-39).
+  `AppOpener.application(opening:)` names that app without opening anything: the loop puts its
+  bundle identifier into `ProposedAction.targetBundleIdentifier`, so a file that a terminal
+  opens is judged as the terminal.
 - `HandsSettings.takesOverPointer`, off by default, makes FlyHigh move the Mac's pointer for
   everything and leave it where it acts.
 - Once a reply has posted events, the rest of that reply goes by events too. An accessibility
@@ -1164,8 +1187,7 @@ it imports anything but Foundation, Synchronization and `Clocks`.
 - **What slips through the part rule.** While search results are listed in System Settings no
   page is selected, and a result carries no identifier (read in the guest, macOS 26.6.2):
   every action is refused until a page is selected, a result that leads to an everyday page
-  included. On macOS 26 the page is not told at all, so all of System Settings is refused
-  there (FLY-33). A link
+  included (FLY-33). A link
   to another page that happens to hold "security" or "privacy" is refused too. Touch ID &
   Password, Users & Groups and Login Items are not off limits: nobody decided that they are.
 - **The pauses** are recognised from the signals in `Sources/Safety/PauseSignals.swift`: the
@@ -1352,7 +1374,7 @@ A check does not fix FlyHigh and does not hide what it found. When a step fails 
 module is wrong, file an issue with the failing output and mark the step:
 
 ```sh
-known_failure FLY-33 "an everyday page is open to FlyHigh" allowed sidebar-appearance
+known_failure FLY-37 "text typed right after a menu item in the same reply comes after the menu item's action" in_order
 ```
 
 The check goes on, and the run's summary lists the check as `known` with that line. When the
@@ -1371,7 +1393,7 @@ was measured in the guest and is not a speed number.
 | `fixture-typing` | A click, a typed sentence and a second click, posted through Hands, arrive in the fixture app in that order |
 | `full-screen` | In a full-screen space FlyHigh maps the app whole, types by accessibility and by keys, clicks by picture coordinates and leaves the pointer where it was; an app whose window is in another space still takes accessibility actions |
 | `global-shortcut` | Control+Space, pressed on the keyboard, opens the command bar and closes it again, on a first run and for a returning user. FlyHigh's setup window is not taken for the bar |
-| `hands-apps` | Every kind of line of the grammar does what it says in TextEdit and Calculator, read back from outside; the pointer is back after every reply. Prints which lines borrowed it |
+| `hands-apps` | Every kind of line of the grammar does what it says in TextEdit and Calculator, read back from outside; the pointer is back after every reply. A menu of the menu bar opens with the pointer left alone, also with it resting on the bar, and no other menu opens; clicked with the borrowed pointer after keys, the menu keeps the pointer until a menu item closes it; a live map started while a menu is open lists its items. Prints which lines borrowed the pointer |
 | `hands-bench` | The Hands bench, 20 runs with the pointer left alone and 20 with it taken over: every command ran, the pointer was back after every step, none of FlyHigh's events was taken for the user's; the maps of Finder and TextEdit were walked whole |
 | `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
 | `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
@@ -1380,22 +1402,12 @@ was measured in the guest and is not a speed number.
 | `permission-prompts` | Sixteen permission prompts and the first opening of a downloaded app are raised, and for each: the watch names the expected process, its words are read, every action is refused, it stays unanswered, and nothing is reported once it is gone |
 | `permissions` | A new build keeps the Screen Recording and Accessibility grants of the guest |
 | `posted-shortcut` | Keys posted with FlyHigh's signed identity fire another app's global shortcut, FlyHigh's own Control+Space and the system's Spotlight (FLY-4) |
-| `settings-pages` | Privacy & Security is refused by every way in: the sidebar, a search result, a link given to `open`, a link typed, and at the first action after a link in another app opened it. Real clicks and typing; the page is read from outside FlyHigh |
+| `settings-pages` | FlyHigh tells the page of System Settings, and an everyday page is open to it: the click on Appearance in the sidebar and on Dark. Privacy & Security is refused by every way in: the sidebar, a search result, a link given to `open`, a link typed, and at the first action after a link in another app opened it. `open` opens a link to a settings page, a file and a web address. A click by id on a text area that holds a link runs. Real clicks and typing; the page is read from outside FlyHigh |
 | `shortcut-handover` | `flyhigh-shortcut-check --handover`: FlyHigh starts 24 times (4 rounds of six ways it meets its helper) and the shortcut ends with it every time, within 3 seconds, and stays so. Presses nothing |
 | `shortcut-helper` | `flyhigh-shortcut-check --press real` with the shortcut really pressed: with FlyHigh quit the helper opens it with the command bar, with FlyHigh running one press is one toggle; and its twenty steps of who holds the shortcut |
 | `speed-bench` | The speed bench's 20 turns of capture, stand-in model and hands complete and leave the pointer where it was; the capture bench's checks on real pictures hold |
 
-Known failures on 18 December 2026, each marked in its check:
-
-| Issue | Check | What fails |
-|---|---|---|
-| FLY-33 | `settings-pages` | On macOS 26 FlyHigh cannot tell which page of System Settings shows, so it refuses all of System Settings: an everyday page, Dark Mode and a search result for one are closed to it |
-| FLY-35 | `settings-pages` | A click by id on a text area that holds a link fails as "changed after the picture was taken" |
-
-
-One thing is printed and not judged, because it fails only some of the time: opening a menu of
-the menu bar with the pointer left alone (`hands-apps`, FLY-44). The check opens menus with the
-pointer taken over where it needs one open.
+No step is marked as a known failure since 18 December 2026.
 
 ### What still needs a real Mac and a person
 
@@ -1786,9 +1798,13 @@ by git and must never be committed or published.
   start a search: the sidebar lists the results. On 27.2.1 it did not (above).
 - A link in a rich-text document in TextEdit is an `AXLink` inside the text area and is not in
   the live map; a click on it by picture coordinates follows it.
-- A fresh `LiveMap` does not list a menu that was open before it started (FLY-36): a check
-  that opens a menu and then names its item does both in one `flyhigh-vm-drive reply`, with
-  `then` between.
+- A context menu is a child of the element it was shown for: in TextEdit, of the text area.
+  An open menu of the menu bar is the child of the menu bar's selected item; the item is
+  selected while its menu is open. The app's focused element stayed the text area while either
+  menu was open. Guest, macOS 26.6.2, 18 December 2026.
+- `AXPress` on a menu bar item (TextEdit's Edit) opened its menu and returned at once,
+  confirmed, also for the first menu opened since TextEdit started, and left the user's pointer
+  where it was. Guest, macOS 26.6.2, 18 December 2026 (FLY-44).
 - A password field in the guest: text typed as key events arrives whole while secure input is
   on, System Events reads the field's value as empty, and the live map shows only its
   placeholder. The fixture reports what a field holds, which is how the check knows.
@@ -1798,9 +1814,9 @@ by git and must never be committed or published.
 - `SMAppService` in the guest: an agent registered from the build the guest signed starts
   within seconds; the switch in Login Items & Extensions has no accessibility name, and
   neither it nor the row's text could be found through System Events' `entire contents`.
-- Hands' `open` opens an app by name, identifier or path, not a link: `open
-  x-apple.systempreferences:…` fails as `appNotFound`, after Safety has judged the link
-  (FLY-39).
+- `NSWorkspace.urlForApplication(toOpen:)` names the app a link or a file opens in, without
+  opening it; `NSWorkspace.open(_:configuration:)` opens it and returns that app. Hands' `open`
+  uses both for links and files (FLY-39).
 - While System Settings lists search results, opening a link to another page
   (`open x-apple.systempreferences:…` from a shell) does not change the page. Guest, macOS
   26.6.2.

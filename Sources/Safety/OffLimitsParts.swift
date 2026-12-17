@@ -7,6 +7,8 @@ public struct OffLimitsPart: Sendable, Equatable {
     /// (`ProposedAction.targetPart`), and what `SafetySettings.allow(part:)` takes. Compared
     /// without regard to case.
     public let identifier: String
+    /// What else Hands reports while the part is showing, on other versions of the app.
+    let otherIdentifiers: [String]
     /// The app the part belongs to, as shown to the user.
     public let appName: String
     public let appBundleIdentifiers: [String]
@@ -20,6 +22,14 @@ public struct OffLimitsPart: Sendable, Equatable {
     let wordsInLinks: [String]
     /// A path leads to the part when it holds one of these file names.
     let fileNames: [String]
+
+    /// Whether Hands reports this part when it reports `shown`, compared without regard to
+    /// case. A suffix after `*` is the app's own and is left out: macOS 26 names some pages
+    /// `<process>*<suffix>`.
+    func isNamed(by shown: String) -> Bool {
+        let base = shown.split(separator: "*", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? shown
+        return ([identifier] + otherIdentifiers).contains { $0.caseInsensitiveCompare(base) == .orderedSame }
+    }
 
     /// Whether opening this text, typing it into an address bar or following it as a link lands
     /// in the part.
@@ -58,11 +68,16 @@ public struct OffLimitsPart: Sendable, Equatable {
 ///   sub-pages are reached with `?Privacy_…` after either identifier. Every one of these holds
 ///   the word "security" or "privacy", which is what a link is tested for: a link to a page
 ///   Apple adds later under the same extension is caught too.
+///
+/// Read in the virtual Mac on 18 December 2026, macOS 26.6.2 (FLY-33): the sidebar names each
+/// page by the process that draws it, so Hands reports Privacy and Security there as
+/// `com.apple.settings.PrivacySecurity.extension`, also on its sub-pages.
 public enum OffLimitsParts {
     public static let starting: [OffLimitsPart] = [
         OffLimitsPart(
             name: "Privacy & Security",
             identifier: "com.apple.settings.privacyAndSecurity",
+            otherIdentifiers: ["com.apple.settings.PrivacySecurity.extension"],
             appName: "System Settings",
             appBundleIdentifiers: ["com.apple.systempreferences"],
             otherAppNames: ["System Preferences"],

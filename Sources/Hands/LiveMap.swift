@@ -48,6 +48,9 @@ public final class LiveMap: @unchecked Sendable {
     private var application: AXElement?
     private var observer: AXObserver?
     private var openMenus: [AXElement] = []
+    /// The next walk is the first of this app: menus open already must be looked for, since no
+    /// notification of them will come.
+    private var looksForOpenMenus = false
     private var walkScheduled = false
     private var generation = 0
     private var counts = Statistics()
@@ -157,7 +160,9 @@ public final class LiveMap: @unchecked Sendable {
         var answered = false
         for _ in 0..<3 where !answered {
             do {
-                answer = try AXWalker.read(handle, layer: known.layer, focused: known.isFocused ? handle : nil)
+                answer = try AXWalker.read(
+                    handle, layer: known.layer, focused: known.isFocused ? handle : nil, knownName: known.name
+                )
                 answered = true
             } catch {}
         }
@@ -238,6 +243,7 @@ public final class LiveMap: @unchecked Sendable {
         // Ids carry on, so one is never used twice; everything on screen counts as changed now.
         store = MapStore(firstID: store.upcomingID, firstVersion: store.version + 1, since: .now)
         store.app = app
+        looksForOpenMenus = true
         walk()
     }
 
@@ -310,7 +316,9 @@ public final class LiveMap: @unchecked Sendable {
         guard let known = store.element(for: element) else { return }
         let read: ScannedElement<AXElement>?
         do {
-            read = try AXWalker.read(element, layer: known.layer, focused: known.isFocused ? element : nil)
+            read = try AXWalker.read(
+                element, layer: known.layer, focused: known.isFocused ? element : nil, knownName: known.name
+            )
         } catch {
             // An app too busy to answer has not said the element is gone; the next
             // notification or walk will tell.
@@ -347,8 +355,8 @@ public final class LiveMap: @unchecked Sendable {
         let began = Instant.now
         let layout = PartLayout.layout(for: store.app?.bundleIdentifier)
         var walker = AXWalker()
-        walker.navigatorIdentifier = layout?.navigatorIdentifier
-        let result = walker.walk(application: application, openMenus: openMenus)
+        walker.partLayout = layout
+        let result = walker.walk(application: application, openMenus: openMenus, findOpenMenus: looksForOpenMenus)
         let now = Instant.now
         if result.unresponsive {
             // Keep what was known, say it may be out of date, and ask again in a while.
@@ -362,6 +370,8 @@ public final class LiveMap: @unchecked Sendable {
                 scheduleWalk()
             }
         } else {
+            looksForOpenMenus = false
+            openMenus += result.menusFoundOpen
             store.isPartial = result.isPartial
             store.replaceAll(result.elements, at: now)
             store.setPart(layout.map { AppParts.showing(in: application, layout: $0) } ?? .wholeApp)
