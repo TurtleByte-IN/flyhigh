@@ -578,6 +578,9 @@ public final class ChatGPTPlan: Sendable {
             )
             guard (200..<300).contains(answer.status) else {
                 let failure = PlanAuth.failure(in: answer.body)
+                if let error = ModelError.onPlan(code: failure.code, message: Self.scrub(failure.message ?? "", [token])) {
+                    throw error
+                }
                 throw ModelError.rejected(
                     status: answer.status, message: Self.scrub(failure.message ?? failure.code ?? "", [token])
                 )

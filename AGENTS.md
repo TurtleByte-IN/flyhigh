@@ -10,9 +10,9 @@ Decided by Tilak on 17 December 2026.
 
 - Open source under MIT. Users bring their own model key, or use a subscription they already
   pay for where its vendor allows that in another app: a ChatGPT plan through OpenAI's Sign in
-  with ChatGPT (FLY-13: the `Model` module's half is built, its screens are FLY-15), and a
-  Claude plan through the user's own installed Claude Code, as a slower route (FLY-14: the
-  `Model` half is built, its screens are FLY-15). Google allows no such route, so Gemini takes a
+  with ChatGPT, and a Claude plan through the user's own installed Claude Code, as a slower
+  route. Setup and Settings share `ModelsView` and the command bar checks the same selected
+  connection (`App/State/Models.swift`). Google allows no such route, so Gemini takes a
   key. Never reuse a vendor's own sign-in in a way its terms forbid. Nothing is paid. There is
   no server of ours.
 - macOS 26 or later, Apple silicon only.
