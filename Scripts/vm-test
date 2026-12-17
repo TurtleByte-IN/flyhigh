@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+# Runs FlyHigh's real-input checks inside a virtual Mac, so nothing clicks, types or takes the
+# front on the Mac it is started from. AGENTS.md, "Checks that really click and type".
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source Scripts/vm-lib.sh
+
+usage() {
+	cat <<-EOF
+	usage: make vm-test [ARGS='[options] [check...]']
+
+	Builds FlyHigh and its test tools, starts a fresh copy of the clean virtual Mac with no
+	window, copies the build in, runs the checks there, and brings back their results and
+	pictures of the guest's screen. Exits 0 when every check passed. With no check named, runs
+	all of them.
+
+	  --list            print the checks and leave
+	  --app <path>      use this FlyHigh.app instead of building one
+	  --tools <dir>     use the test tools in this directory instead of building them
+	                    (flyhigh-fixture, flyhigh-fixture-check, flyhigh-vm-keys, ...)
+	  --results <dir>   where the results go (default: vm-results/<time>)
+	  --keep            keep the virtual Mac up after the checks, until this command is stopped,
+	                    to look around in it; it prints how
+
+	The clean virtual Mac is made once with: make vm-setup
+	EOF
+}
+
+checks_available() {
+	find Scripts/vm-checks -type f -perm -100 -exec basename {} \; | sort
+}
+
+# Runs a command for at most $1 seconds. Exits 124 when it had to be stopped.
+limited() {
+	perl -e '
+		my $limit = shift;
+		my $pid = fork // die "fork: $!";
+		if (!$pid) { setpgrp(0, 0); exec @ARGV; die "exec: $!" }
+		$SIG{ALRM} = sub { kill "TERM", -$pid; $stopped = 1 };
+		alarm $limit;
+		waitpid $pid, 0;
+		exit($stopped ? 124 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
+	' "$@"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Second half: runs with a slot held, so at most two virtual Macs run at once.
+# ---------------------------------------------------------------------------------------------
+run_in_slot() {
+	# Not local: cleanup runs when the script exits, after this function has returned.
+	slot="$FLYHIGH_VM_SLOT" stage="$FLYHIGH_VM_STAGE" keep="$FLYHIGH_VM_KEEP" watch_pid=""
+	export RESULTS="$FLYHIGH_VM_RESULTS"
+	export VM="flyhigh-run-$slot-$$"
+
+	cleanup() {
+		[ -z "$watch_pid" ] || kill "$watch_pid" 2>/dev/null || true
+		vm_stop "$VM" 2
+		tart delete "$VM" >/dev/null 2>&1 || true
+		rm -rf "$stage"
+	}
+	trap cleanup EXIT
+	trap 'exit 130' INT TERM
+
+	# Whoever held this slot before and died without cleaning up left its virtual Mac behind.
+	local stale
+	for stale in $(tart list --source local --quiet | grep "^flyhigh-run-$slot-" || true); do
+		tart stop "$stale" --timeout 2 >/dev/null 2>&1 || true
+		tart delete "$stale" >/dev/null 2>&1 || true
+	done
+
+	# What the Mac this runs on shows, once a second: the app in front and where the pointer is.
+	Scripts/vm-host-watch >"$RESULTS/host-watch.tsv" &
+	watch_pid=$!
+
+	tart clone "$VM_CLEAN" "$VM"
+	vm_start "$VM" --dir="payload:$stage:ro" --dir="results:$RESULTS"
+	vm_wait "$VM"
+	export VM_VNC_URL
+	VM_VNC_URL="$(vm_vnc_url)"
+	[ -n "$VM_VNC_URL" ] || die "the virtual Mac did not say where its keyboard is"
+	export VM_KEYS="$stage/tools/flyhigh-vm-keys"
+	export GUEST_BUILD GUEST_APP
+
+	# The build goes onto the guest's own disk, and the app gets the guest's signature: the
+	# guest's permissions are granted to that signature, so every build keeps them.
+	guest_sh "
+		set -e
+		rm -rf '$GUEST_BUILD' && mkdir -p '$GUEST_BUILD'
+		cp -R '$GUEST_SHARED/payload/FlyHigh.app' '$GUEST_SHARED/payload/tools/'* '$GUEST_BUILD/'
+		security unlock-keychain -p '$GUEST_KEYCHAIN_PASSWORD' '$GUEST_KEYCHAIN'
+		codesign --force --sign '$GUEST_SIGNER' --keychain '$GUEST_KEYCHAIN' --options runtime \
+			--preserve-metadata=identifier,entitlements '$GUEST_APP'
+	" >"$RESULTS/guest-install.log" 2>&1 || { cat "$RESULTS/guest-install.log" >&2; die "could not put the build into the virtual Mac"; }
+
+	local check status failed=0 summary=""
+	for check in $FLYHIGH_VM_CHECKS; do
+		mkdir -p "$RESULTS/$check"
+		echo "== $check"
+		status=0
+		RESULTS="$RESULTS/$check" GUEST_RESULTS="$GUEST_SHARED/results/$check" \
+			limited "${FLYHIGH_VM_CHECK_SECONDS:-300}" "Scripts/vm-checks/$check" 2>&1 \
+			| tee "$RESULTS/$check/log.txt" || status=$?
+		[ "$status" -ne 124 ] || echo "FAILED: $check ran longer than ${FLYHIGH_VM_CHECK_SECONDS:-300} seconds and was stopped" \
+			| tee -a "$RESULTS/$check/log.txt"
+		if [ "$status" -eq 0 ]; then
+			summary+="passed  $check"$'\n'
+		else
+			summary+="FAILED  $check"$'\n'
+			failed=1
+			# What the guest showed when it went wrong.
+			tart exec "$VM" /usr/sbin/screencapture -x "$GUEST_SHARED/results/$check/at-failure.png" || true
+		fi
+	done
+
+	kill "$watch_pid" 2>/dev/null || true
+	wait "$watch_pid" 2>/dev/null || true
+	watch_pid=""
+
+	{
+		printf '%s' "$summary"
+		echo
+		Scripts/vm-host-watch --summary "$RESULTS/host-watch.tsv"
+	} | tee "$RESULTS/summary.txt"
+	echo "Results: $RESULTS"
+	if [ "$keep" = 1 ]; then
+		cat <<-EOF
+
+		The virtual Mac $VM stays up until this command is stopped (Control+C), then it is removed.
+		Run something in it:   tart exec $VM <command>
+		A picture of its screen, into $RESULTS:
+		  tart exec $VM /usr/sbin/screencapture -x "$GUEST_SHARED/results/now.png"
+		EOF
+		wait "$VM_PID" || true
+	fi
+	return "$failed"
+}
+
+if [ -n "${FLYHIGH_VM_SLOT:-}" ]; then
+	run_in_slot
+	exit $?
+fi
+
+# ---------------------------------------------------------------------------------------------
+# First half: read the options, build, then wait for a slot.
+# ---------------------------------------------------------------------------------------------
+app="" tools="" results="" keep=0 checks=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--help | -h) usage; exit 0 ;;
+		--list) checks_available; exit 0 ;;
+		--app) app="${2:?--app needs a path}"; shift ;;
+		--tools) tools="${2:?--tools needs a directory}"; shift ;;
+		--results) results="${2:?--results needs a directory}"; shift ;;
+		--keep) keep=1 ;;
+		-*) usage >&2; exit 64 ;;
+		*) checks+=("$1") ;;
+	esac
+	shift
+done
+[ ${#checks[@]} -gt 0 ] || while IFS= read -r check; do checks+=("$check"); done < <(checks_available)
+for check in "${checks[@]}"; do
+	[ -x "Scripts/vm-checks/$check" ] || die "there is no check named $check. The checks: $(checks_available | tr '\n' ' ')"
+done
+
+need_tart
+tart list --source local --quiet | grep -qx "$VM_CLEAN" \
+	|| die "the clean virtual Mac ($VM_CLEAN) does not exist yet. Make it once with: make vm-setup"
+
+if [ -z "$app" ]; then
+	make app SIGN_IDENTITY=-
+	app=".build/xcode/Build/Products/Release/FlyHigh.app"
+fi
+if [ -z "$tools" ]; then
+	swift build -c release
+	tools=".build/release"
+fi
+[ -d "$app" ] || die "$app is not an app"
+
+stage="$(mktemp -d -t flyhigh-vm-stage)"
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/tools"
+cp -R "$app" "$stage/FlyHigh.app"
+# Every executable the package builds: what a check may want to run on either side.
+# The slash follows .build/release, which is a link.
+find "$tools/" -maxdepth 1 -type f -perm -100 -name 'flyhigh-*' -exec cp {} "$stage/tools/" \;
+[ -x "$stage/tools/flyhigh-vm-keys" ] || die "$tools holds no flyhigh-vm-keys"
+
+results="${results:-vm-results/$(date +%Y%m%dT%H%M%S)-$$}"
+mkdir -p "$results" "$VM_STATE_DIR"
+export FLYHIGH_VM_STAGE="$stage" FLYHIGH_VM_KEEP="$keep" FLYHIGH_VM_CHECKS="${checks[*]}"
+export FLYHIGH_VM_RESULTS
+FLYHIGH_VM_RESULTS="$(cd "$results" && pwd)"
+
+# Two slots, because macOS runs at most two macOS guests at a time. Each run has a virtual Mac
+# of its own, so two threads can run checks at the same moment; a third waits for a slot.
+announced=0
+while :; do
+	for slot in 1 2; do
+		status=0
+		FLYHIGH_VM_SLOT="$slot" lockf -k -s -t 0 "$VM_STATE_DIR/slot-$slot.lock" "$0" || status=$?
+		# 75: lockf could not have the lock, somebody else runs in this slot.
+		[ "$status" -eq 75 ] || exit "$status"
+	done
+	[ "$announced" -eq 1 ] || echo "Both virtual Macs are busy with other runs. Waiting for one."
+	announced=1
+	sleep 2
+done

@@ -57,6 +57,8 @@ Decided by Tilak on 17 December 2026.
 | `make bench ARGS='hands'` | Runs the Hands bench: every command of the grammar, and the live map |
 | `make bench-hearing` | Times speech to text on the recorded phrases; options go in `ARGS` |
 | `make shortcut-check` | Builds the app and tries the shortcut helper on this Mac; options go in `ARGS` |
+| `make vm-test` | Runs the checks that really click and type, inside a virtual Mac; `ARGS` names checks or options |
+| `make vm-setup` | Makes that virtual Mac's clean state, once per Mac |
 | `make check` | Everything a pull request must pass: module boundaries, tests, app build |
 | `make project` | Generates `FlyHigh.xcodeproj`, to open in Xcode |
 
@@ -82,8 +84,8 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
   module. When a module starts using a new framework, add it to that script in the same change.
 - A module marked "interface only" has its public types and tests of them, and no behaviour.
   Never put fake behaviour in one to make something else work.
-- `FixtureWire`, `FlyHighFixture`, `FlyHighBench` and `FlyHighShortcutCheck` are test tooling.
-  Nothing in them is linked into the app.
+- `FixtureWire`, `FlyHighFixture`, `FlyHighBench`, `FlyHighShortcutCheck`, `FixtureCheck` and
+  `VirtualMacKeys` are test tooling. Nothing in them is linked into the app.
 - The app's shell (`App/Sources`) may use AppKit and Carbon's hot keys. It reaches the screen,
   input and permissions only through the modules.
 - `App/Sources/Shortcut` owns the keyboard shortcut and the login items. Only it and the helper
@@ -410,7 +412,8 @@ not be running. It restores the saved shortcut and both switches when it ends.
 `make bench` builds the bench and the fixture app, opens the fixture's window, and runs one turn
 of FlyHigh's loop N times (20 by default). It moves the real pointer, because the pointer move
 reaching the screen is what it measures, and puts it back after each run; and it types real
-keys: nobody may use the Mac while it runs. `make bench ARGS='--help'` lists the options.
+keys, so it never runs in Tilak's session ("Checks that really click and type").
+`make bench ARGS='--help'` lists the options.
 
 One run:
 
@@ -471,7 +474,7 @@ options.
 ### The capture bench
 
 `make bench ARGS='--capture'` measures seeing alone, with the settings of a fresh install. It
-moves the pointer and opens a small window of its own, so the same rule holds: hands off.
+moves the pointer and opens a small window of its own, so the same rule holds.
 
 | Name | What it is |
 |---|---|
@@ -722,12 +725,161 @@ it imports anything but Foundation, Synchronization and `Clocks`.
 - A job cancelled after 15 minutes with "The job was not acquired by Runner" never ran: GitHub
   had no Mac free. It is not a test failure; run it again (FLY-25).
 - The runner has no signing identity and no Screen Recording or Accessibility grant. CI never
-  runs the bench or anything that captures the screen or posts input, and never the live checks
-  or the Keychain test: it has no model keys and nobody to sign in. The offline sign-in tests
-  do run there: they listen on `127.0.0.1` and call that port themselves.
+  runs the bench, `make vm-test` or anything else that captures the screen or posts input, and
+  never the live checks or the Keychain test: it has no model keys and nobody to sign in. The
+  offline sign-in tests do run there: they listen on `127.0.0.1` and call that port themselves.
 - The tests that run the real transcribers skip themselves where the English speech model is
   not installed, as on a runner. The tests of how speech is cut into requests play the
   microphone and the transcriber by hand and run everywhere.
+
+## Checks that really click and type
+
+Decided by Tilak on 17 December 2026, after tests took his cursor and keystrokes while he
+worked:
+
+- Nothing may post a keyboard or mouse event in Tilak's own session on his Mac, or open a window
+  there that takes the keyboard or comes to the front. That covers the bench, any tool built on
+  `Hands`, and anything run "just once to see".
+- A check that needs real input runs only through `make vm-test`, inside a virtual Mac. There is
+  no other way, and no exception for a short one.
+- CI does not run these checks. Running a guest on GitHub's runners was left out of FLY-18.
+
+### Running the checks
+
+```sh
+make vm-setup                         # once per Mac: makes the clean virtual Mac (27 GB download)
+make vm-test                          # every check
+make vm-test ARGS='fixture-typing'    # the named ones
+make vm-test ARGS='--help'            # options: --list, --app, --tools, --results, --keep
+```
+
+`make vm-test` builds FlyHigh and the test tools (or takes `--app` and `--tools`), copies the
+clean virtual Mac, starts the copy with no window, puts the build in, runs the checks, and
+deletes the copy. It exits 0 only when every check passed. A check that runs longer than five
+minutes is stopped and counts as failed. Results go to `vm-results/<time>/` (not committed):
+
+- `summary.txt`: each check, passed or failed, and what the Mac it ran on did meanwhile.
+- `<check>/log.txt`, and whatever the check saved: pictures of the guest's screen, JSON.
+- `<check>/at-failure.png`: the guest's screen when a check failed.
+- `host-watch.tsv`: the app in front and the pointer's place on this Mac, once a second
+  (`Scripts/vm-host-watch`, which only reads). While somebody uses the Mac both change; proof that
+  a run left the Mac alone is a run made while nobody touched it.
+
+Two runs can go at the same moment, each in its own copy: macOS runs at most two macOS guests at
+a time, so a third run waits for one to finish. Copies are cheap (APFS copies only what
+changes), and a copy per run is the only reset that leaves nothing behind.
+
+### Looking at the guest's screen
+
+- Open the pictures in the results folder. A check saves one with `guest_screenshot <name>`.
+- To look around: `make vm-test ARGS='--keep <check>'` keeps the guest up until the command is
+  stopped, and prints how to run a command in it and how to take a picture of its screen.
+- Never start a guest without `--no-graphics`, and never open its `vnc://` address: both put a
+  window in Tilak's session. Use `vm_start` in `Scripts/vm-lib.sh`, which also keeps the guest
+  away from the speakers, the microphone and the clipboard.
+
+### Adding a check
+
+A check is an executable file in `Scripts/vm-checks/`. Its name is the check's name; exit 0 is
+a pass. It runs on this Mac and reaches into the guest with the helpers of `Scripts/vm-lib.sh`:
+
+| Helper | What it does |
+|---|---|
+| `guest <command>` | Runs a command in the guest's logged-in session: it can open windows, post input and record the screen |
+| `guest_sh '<script>'` | The same for a shell script |
+| `guest_keys ctrl+space` | Presses keys on the guest's own keyboard, from outside; the only way to fire a global shortcut |
+| `guest_screenshot <name>` | Saves a picture of the guest's screen into the check's results |
+| `within <seconds> <command>` | Runs a command until it succeeds |
+| `fail "<why>"` | Ends the check as failed |
+
+- `$GUEST_APP` is the FlyHigh.app that was just built, in the guest. `$GUEST_BUILD` holds every
+  `flyhigh-*` tool of the package. `$RESULTS` is the check's results folder here and
+  `$GUEST_RESULTS` the same folder seen from the guest.
+- Start the app with `guest /usr/bin/open "$GUEST_APP"`, so that macOS answers for FlyHigh
+  itself. A tool started with `guest` answers to the Tart guest agent, which may post input,
+  record the screen and read other apps' windows through System Events.
+- Input that FlyHigh would post goes through `Hands`, in a tool that runs in the guest
+  (`Sources/FixtureCheck` is the example). `guest_keys` is for what a person presses.
+- Wait for what you expect (`within`), never for a fixed time. Move the pointer to a place
+  before clicking there, and wait until the system lists a window before clicking in it.
+- Checks of one run share a guest, in alphabetical order. Leave it as you found it: quit what
+  you opened.
+- The checks today: `fixture-typing` (click the fixture's field, type a sentence, click Submit,
+  read back "Submitted: …" from its window), `global-shortcut` (Control+Space opens and closes
+  the command field), `permissions` (the new build holds Screen Recording and Accessibility).
+
+### How the virtual Mac is made
+
+- **The tool is Tart** 2.43.0 (`brew install openai/tools/tart`), which runs guests on Apple's
+  Virtualization framework. Why Tart, from the tools' documentation on 17 December 2026:
+
+  | | No window | Commands in the guest | Clean state | Licence | How alive |
+  |---|---|---|---|---|---|
+  | Tart | `run --no-graphics`; its process may not become the front app | `tart exec`, through an agent in the logged-in session, over a socket of the virtual machine, no network | `tart clone`, an APFS copy; public images pinned by digest | FSL-1.1-ALv2: free except to sell a competing product | Released 10 December 2026 |
+  | Lume 0.20.0 | `run --display none` | `lume ssh`, over the network, needs Remote Login | `lume clone` | MIT | Repository changed on 17 December 2026 |
+  | UTM 5.0.9 | UTM's own app must stay open | `utmctl exec` needs a guest agent; UTM's page on macOS guests names none | snapshots | Apache-2.0 | Released 18 November 2026 |
+  | Our own code on Virtualization | ours to write | ours to write, with an agent of our own | ours to write | | |
+
+  Tart wins on the two things the checks depend on: commands start inside the guest's
+  logged-in session without a network between, and every run starts from an untouched copy
+  made in a fraction of a second. Sources: `tart run --help`, `tart exec --help`,
+  https://tart.run/quick-start/, https://github.com/openai/tart (LICENSE,
+  `Sources/tart/Commands/Run.swift`), https://cua.ai/docs/lume/reference/cli,
+  https://docs.getutm.app/advanced/headless/, https://docs.getutm.app/scripting/scripting/.
+- **The guest** is Cirrus Labs' image `macos-tahoe-base`, pinned by digest in
+  `Scripts/vm-lib.sh`: macOS 26.6.2, 4 processors, 8 GB of memory, one 1024 by 768 point display
+  at 2x. It comes with a user `admin` (password `admin`) who is logged in at boot, no sleep, no
+  screen lock, no screen saver, Homebrew, the Tart guest agent, and System Integrity Protection
+  off (https://github.com/cirruslabs/macos-image-templates).
+- **`make vm-setup`** starts that image once, runs `Scripts/vm-guest-setup` in it, shuts it down
+  and keeps the result as `flyhigh-clean-<version>`. Raise `VM_SETUP_VERSION` in
+  `Scripts/vm-lib.sh` when the setup changes; `make vm-test` then asks for a new clean state.
+- **Updates.** Downloading and installing updates is off. macOS keeps looking for them whatever
+  is written to its settings, which only brings a notice. The clean state is never started
+  again after setup, and a run's copy lives for a minute, so nothing is ever installed.
+- **Disk.** Everything is in `~/.tart`, outside the repository, kept out of Time Machine
+  (`tmutil addexclusion`) and Spotlight (`.metadata_never_index`). Measured on 17 December 2026:
+  17 GB of real space for the downloaded image and the clean state together, which share what
+  they have in common. A run's copy costs what the run writes and is deleted at the end.
+  `tart list` shows what is there; `tart delete <name>` removes one.
+
+### Permissions in the guest
+
+- Nobody can click Allow in a guest with no window, and Apple offers no other way for Screen
+  Recording: a configuration profile can allow Accessibility and posting events, but only deny
+  Screen Recording and the microphone, and such a profile needs a device management service
+  (https://support.apple.com/guide/deployment/dep38df53c2a/web). So `Scripts/vm-guest-setup`
+  writes the grants straight into macOS's permission database, which System Integrity
+  Protection being off in the image allows. FlyHigh gets Accessibility, posting events,
+  listening to events, Screen Recording and the microphone.
+- A locally built app is signed ad hoc: its identity is the hash of that one build, and macOS
+  forgets its permissions with the next build. So the guest has a signing certificate of its
+  own, made during setup, and the grants are written for `identifier "in.turtlebyte.flyhigh"
+  and certificate leaf = <that certificate>`. `make vm-test` signs each build with it inside
+  the guest. The key never leaves the guest and is trusted nowhere.
+- Measured: the build signed in the guest reports both permissions granted; the same build
+  left ad hoc reports both missing. The `permissions` check holds this on every run.
+- The grants are part of the clean state, so every run has them.
+- Nothing here needed a person. The consent windows themselves are therefore not tested.
+
+### What the virtual Mac cannot do
+
+| What | Why | A way round |
+|---|---|---|
+| Speed numbers | The guest has no hardware JPEG encoder: a still takes 13.5 ms there against 1.3 ms here (capture bench in the guest, 17 December 2026; it still captures 60 frames a second) | None. Quote speed only from a real Mac |
+| The speed bench itself | It clicks before the fixture's window is on screen and fails in the guest (FLY-24) | Fix FLY-24; its numbers would still not count |
+| The microphone | The guest is started with `--no-audio` and has an output that goes nowhere and no input. With audio on, Tart joins the guest to this Mac's own microphone and speakers (`Sources/tart/VM.swift`) | Feed `Hearing` recorded audio. A loopback sound driver in the guest: not tried |
+| A global shortcut pressed by posted keys | Posted keys do not fire global shortcuts on any Mac ("What we learnt") | `guest_keys`, which presses the virtual keyboard from outside |
+| More than one display | Tart gives a guest exactly one (`Sources/tart/Platform/Darwin.swift`) | None with Tart |
+| Real pointer feel: acceleration, gestures, Force Touch | A guest with no window has nobody at a trackpad; posted events carry exact positions | None needed for what FlyHigh posts |
+| macOS 27 | The guest is macOS 26.6.2; Tilak's Mac runs 27.2.1 | Cirrus Labs publishes macOS 27 images; the setup script would need their new place for the permission database |
+| The consent windows for permissions | The grants are written directly | A check could take a grant away with `tccutil reset` and click through the window: not tried |
+| macOS's protections | System Integrity Protection is off in the guest | None; do not conclude from the guest that something is allowed on a user's Mac |
+| More than two guests at once | macOS refuses a third ("The number of VMs exceeds the system limit") | The command queues |
+| The monthly "may it keep recording the screen" reminder for FlyHigh itself | Setup moves that reminder to 2099 for the guest agent only; FlyHigh.app does not record the screen yet, so macOS has no record of it to move | When the app records, add its record in `Scripts/vm-guest-setup` |
+
+Not checked yet, and nothing known that would stop them: typing into a password field,
+full-screen spaces, the approval of a login item in System Settings.
 
 ## Private material
 
@@ -896,3 +1048,32 @@ by git and must never be committed or published.
 - `URLComponents` leaves `+` unencoded in a query, and a server reads it as a space. A value
   that can hold one (an email address in `login_hint`) has to be percent-encoded by hand.
 - A `Mutex` cannot be captured by a closure on its own (it cannot be copied); capture its owner.
+- An app can say its window is ready before the window server has it on screen, and a click
+  posted in that gap goes to whatever is underneath. In the virtual Mac, clicking the fixture
+  the moment it reported `ready` failed 2 runs of 4; waiting until
+  `CGWindowListCopyWindowInfo` listed its window passed 12 of 12 (macOS 26.6.2, 17 December
+  2026). The bench still clicks at `ready` (FLY-24).
+- A key pressed on a virtual Mac's keyboard from outside does fire a global shortcut, where a
+  posted key does not: Control+Space sent through Virtualization's VNC server opened FlyHigh's
+  command field (`flyhigh-vm-keys`, the `global-shortcut` check). Tart starts that server with
+  `--vnc-experimental`; it is a private part of Virtualization
+  (`Sources/tart/VNC/FullFledgedVNC.swift` in https://github.com/openai/tart).
+- A command that `tart exec` starts answers to the Tart guest agent for permissions, not to
+  itself. When that agent lacks one, macOS asks in a window nobody sees: `osascript` talking to
+  System Events then waits two minutes and fails with "AppleEvent timed out".
+- macOS asks about once a month whether a tool may keep recording the screen ("is requesting to
+  bypass the system private window picker"), in a window that swallows every click. It appeared
+  in the guest after the first `screencapture`. The date of the next reminder is
+  `kScreenCapturePrivacyHintDate`, per program, in
+  `~/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist`.
+- Deleting `~/Library/Preferences/ByHost/com.apple.loginwindow.*.plist` in Cirrus Labs' image
+  brings back macOS's setup screens at every login ("Update Mac Automatically", over the whole
+  display): that file holds `MiniBuddyLaunch = 0`, which overrides a 1 in the user's own
+  `com.apple.loginwindow`.
+- `AutomaticCheckEnabled` written to `/Library/Preferences/com.apple.SoftwareUpdate` is removed
+  again by macOS 26.6.2, and `launchctl disable system/com.apple.softwareupdated` does not stop
+  the service even with System Integrity Protection off. `AutomaticDownload` and
+  `AutomaticallyInstallMacOSUpdates` stay as written.
+- A file overwritten on this Mac in a folder shared with a guest (`tart run --dir`) was read in
+  the guest with its old length, padded with zero bytes. Write a new name instead. Seen once,
+  17 December 2026.

@@ -18,6 +18,8 @@ let package = Package(
         .executable(name: "flyhigh-fixture", targets: ["FlyHighFixture"]),
         .executable(name: "flyhigh-bench", targets: ["FlyHighBench"]),
         .executable(name: "flyhigh-shortcut-check", targets: ["FlyHighShortcutCheck"]),
+        .executable(name: "flyhigh-fixture-check", targets: ["FixtureCheck"]),
+        .executable(name: "flyhigh-vm-keys", targets: ["VirtualMacKeys"]),
     ],
     targets: [
         .target(name: "Clocks"),
@@ -37,6 +39,9 @@ let package = Package(
             name: "FlyHighBench",
             dependencies: ["Clocks", "Commands", "Capture", "Hands", "Hearing", "Model", "Safety", "FixtureWire"]
         ),
+        // The virtual Mac's checks (`make vm-test`). Test tooling, never linked into the app.
+        .executableTarget(name: "FixtureCheck", dependencies: ["Hands", "FixtureWire"]),
+        .executableTarget(name: "VirtualMacKeys"),
 
         // The app's shortcut code, built a second time here so `swift test` can reach it. The app
         // and its helper compile these same files in their own Xcode targets (project.yml);
@@ -59,6 +64,7 @@ let package = Package(
         .testTarget(name: "OverlayTests", dependencies: ["Overlay"]),
         .testTarget(name: "AppShortcutTests", dependencies: ["AppShortcut"]),
         .testTarget(name: "FlyHighBenchTests", dependencies: ["FlyHighBench", "Model"]),
+        .testTarget(name: "VirtualMacKeysTests", dependencies: ["VirtualMacKeys"]),
     ],
     swiftLanguageModes: [.v6]
 )

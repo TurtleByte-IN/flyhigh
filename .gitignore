@@ -6,5 +6,7 @@ FlyHigh.xcodeproj/
 xcuserdata/
 # Raw bench runs.
 bench-results/
+# Results of `make vm-test`.
+vm-results/
 # The work queue's briefs and private reference material. Never committed.
 .threads/

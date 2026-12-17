@@ -74,6 +74,17 @@ from needs the Accessibility permission, and the first also Screen Recording. Wh
 means is in [AGENTS.md](AGENTS.md#the-speed-bench).
 
 ```sh
+make vm-setup    # once: makes a virtual Mac for checks that click and type (27 GB download)
+make vm-test     # runs those checks in it; nothing clicks or types on your own Mac
+```
+
+Checks that post real input run in a virtual Mac with no window, made with
+[Tart](https://tart.run) (`brew install openai/tools/tart`). Each run starts from a clean copy
+and leaves results and pictures of the guest's screen in `vm-results/`. How it works, how to
+add a check and what a virtual Mac cannot test are in
+[AGENTS.md](AGENTS.md#checks-that-really-click-and-type).
+
+```sh
 make bench ARGS='model'     # time real model providers; needs their keys in the environment
 ```
 

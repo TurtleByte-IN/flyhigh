@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# In the guest: opens the fixture window, clicks its text field, types a sentence, clicks Submit,
+# and reads back that the window shows the sentence as submitted. The input is posted through
+# Hands (Sources/FixtureCheck).
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+sentence="FlyHigh typed this sentence in the virtual Mac."
+guest "$GUEST_BUILD/flyhigh-fixture-check" --text "$sentence" \
+	--screenshot "$GUEST_RESULTS/fixture-submitted.png" | tee "$RESULTS/outcome.json"

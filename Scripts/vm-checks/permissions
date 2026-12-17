@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Asks the FlyHigh.app that was just built what it has been granted in the guest. Passing means
+# a new build keeps the grants made in the clean state, and a reset keeps them too.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+# Launched through `open`, so macOS answers for FlyHigh itself (see `make permissions`).
+report="/tmp/flyhigh-permissions.json"
+guest /bin/rm -f "$report"
+guest /usr/bin/open -n --stdout "$report" "$GUEST_APP" --args --permissions
+within 10 guest /bin/test -s "$report" || fail "FlyHigh did not report its permissions"
+guest /bin/cat "$report" | tee "$RESULTS/permissions.json"
+
+jq -e '.screen_recording.granted and .accessibility.granted' "$RESULTS/permissions.json" >/dev/null \
+	|| fail "the build lacks a permission in the virtual Mac"
