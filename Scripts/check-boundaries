@@ -27,6 +27,15 @@ only_in Sources/Hands "posting input and accessibility" "${import}ApplicationSer
 only_in Sources/Model "talking to a model provider" "URLSession|${import}(Network|FoundationNetworking)"
 only_in Sources/Model "the Keychain" "${import}Security|SecItem(Add|Update|Delete|CopyMatching)"
 
+# Safety is pure Swift: it decides from plain values and uses no system framework.
+hits=$(grep -rnE --include='*.swift' "${import}" Sources/Safety | grep -vE "import[[:space:]]+(Foundation|Synchronization|Clocks)$" || true)
+if [ -n "$hits" ]; then
+	echo "Boundary broken: Safety may import only Foundation, Synchronization and Clocks."
+	echo "$hits"
+	echo
+	status=1
+fi
+
 if grep -nE '\.package\(' Package.swift; then
 	echo "Package.swift gained a dependency. A provider SDK may only be a dependency of the Model target;"
 	echo "extend this check to allow exactly that before adding one."

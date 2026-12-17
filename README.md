@@ -59,6 +59,10 @@ The model bench sends a screenshot and a request to each provider whose key it f
 (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`) and prints how long the first command
 takes to come back. It clicks and types nothing, and every request is billed to your key.
 
+```sh
+make bench ARGS='safety'    # time the safety rules; touches nothing
+```
+
 ## Contributing
 
 [AGENTS.md](AGENTS.md) describes how the code is organised and the rules it keeps.

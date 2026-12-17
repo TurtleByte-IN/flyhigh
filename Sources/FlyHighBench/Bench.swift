@@ -24,6 +24,10 @@ struct Bench {
                 try await ModelBench.run(Array(arguments.dropFirst()))
                 return
             }
+            if arguments.first == "safety" {
+                try SafetyBench.run(Array(arguments.dropFirst()))
+                return
+            }
             if arguments.contains("--help") {
                 print(BenchOptions.usage)
                 return
@@ -35,7 +39,8 @@ struct Bench {
                 try await run(options)
             }
         } catch let error as BenchOptions.UsageError {
-            fail("\(error)\n\n\(model ? ModelBench.Options.usage : BenchOptions.usage)", code: 64)
+            let usage = model ? ModelBench.Options.usage : arguments.first == "safety" ? SafetyBench.usage : BenchOptions.usage
+            fail("\(error)\n\n\(usage)", code: 64)
         } catch {
             fail("flyhigh-bench: \(error)", code: 1)
         }
