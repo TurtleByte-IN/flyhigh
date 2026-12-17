@@ -37,7 +37,7 @@ let package = Package(
         .executableTarget(name: "FlyHighFixture", dependencies: ["Clocks", "FixtureWire"]),
         .executableTarget(
             name: "FlyHighBench",
-            dependencies: ["Clocks", "Commands", "Capture", "Hands", "Hearing", "Model", "Safety", "FixtureWire"]
+            dependencies: ["Clocks", "Commands", "Capture", "Hands", "Hearing", "Model", "Overlay", "Safety", "FixtureWire"]
         ),
         // The virtual Mac's checks (`make vm-test`). Test tooling, never linked into the app.
         .executableTarget(name: "FixtureCheck", dependencies: ["Hands", "FixtureWire"]),

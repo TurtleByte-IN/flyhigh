@@ -16,10 +16,32 @@ import Model
 @main
 @MainActor
 struct Bench {
-    static func main() async {
+    static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
+        Task {
+            await execute(arguments)
+            exit(0)
+        }
+        // AppKit must dispatch mouse events to the hover control. Other benches
+        // use the normal command-line asynchronous main queue.
+        if arguments.first == "overlay", !arguments.contains("--help") {
+            OverlayBench.runEventLoop()
+        } else {
+            dispatchMain()
+        }
+    }
+
+    private static func execute(_ arguments: [String]) async {
         let model = arguments.first == "model"
         do {
+            if arguments.first == "overlay", !arguments.contains("--help") {
+                if arguments.dropFirst().first == "preview" {
+                    try await OverlayBench.preview(dark: arguments.contains("--dark"))
+                } else {
+                    try await OverlayBench.run(options: BenchOptions.parse(Array(arguments.dropFirst())))
+                }
+                return
+            }
             if model {
                 try await ModelBench.run(Array(arguments.dropFirst()))
                 return

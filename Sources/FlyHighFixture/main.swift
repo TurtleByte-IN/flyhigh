@@ -117,8 +117,8 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
             window.makeKeyAndOrderFront(nil)
             NSApp.activate()
         }
-        // AppKit focuses the field as the window opens; a run starts with nothing focused.
-        window.makeFirstResponder(nil)
+        // Only the keyboard-only overlay bench starts focused. It never moves the mouse.
+        window.makeFirstResponder(CommandLine.arguments.contains("--focus-field") ? field : nil)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
