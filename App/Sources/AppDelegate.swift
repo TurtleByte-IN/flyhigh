@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add(String(localized: "Type a command"), #selector(typeCommand))
         menu.items.last?.isEnabled = commandPanel.canCompose
         add(String(localized: "Start listening"), #selector(listen))
-        menu.items.last?.isEnabled = commandPanel.canCompose && commandPanel.driver != nil && shell.voice?.enabled == true
+        menu.items.last?.isEnabled = commandPanel.canCompose && commandPanel.canListen && shell.voice?.enabled == true
         add(String(localized: "Resume paused task"), #selector(resume))
         menu.items.last?.isEnabled = commandPanel.canResume
         switch commandPanel.state {

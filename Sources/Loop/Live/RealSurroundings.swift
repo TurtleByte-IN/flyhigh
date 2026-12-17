@@ -1,5 +1,4 @@
 import AppKit
-import Capture
 import CoreGraphics
 import Hands
 import Safety
@@ -67,10 +66,10 @@ public struct RealSurroundings: Surroundings {
         Hotkeys.chord(named: name)
     }
 
+    /// Accessibility only. Asking macOS whether Screen Recording is granted costs about 13 ms a
+    /// call (Mac17,8, macOS 27.2.1), and its loss needs no asking: ScreenCaptureKit stops the
+    /// stream, and `ScreenEyes` reports that as `.notPermitted`.
     public func missingPermissions() -> [Permission] {
-        var missing: [Permission] = []
-        if !ScreenRecordingPermission.isGranted { missing.append(.screenRecording) }
-        if !AccessibilityPermission.isGranted { missing.append(.accessibility) }
-        return missing
+        AccessibilityPermission.isGranted ? [] : [.accessibility]
     }
 }

@@ -51,6 +51,18 @@ if grep -rnE --include='*.swift' "${import}" Sources/Commands; then
 	status=1
 fi
 
+# The loop joins the modules through their public interfaces. It may use no framework that
+# belongs to one of them: besides FlyHigh's own modules only Foundation, Synchronization,
+# CoreGraphics (points and rectangles) and AppKit (running apps, the main thread).
+hits=$(grep -rnE --include='*.swift' "${import}" Sources/Loop \
+	| grep -vE "import[[:space:]]+(Foundation|Synchronization|CoreGraphics|AppKit|Clocks|Commands|Capture|Hands|Model|Safety|Overlay)$" || true)
+if [ -n "$hits" ]; then
+	echo "Boundary broken: Loop may import only FlyHigh's modules, Foundation, Synchronization, CoreGraphics and AppKit."
+	echo "$hits"
+	echo
+	status=1
+fi
+
 if grep -nE '\.package\(' Package.swift; then
 	echo "Package.swift gained a dependency. A provider SDK may only be a dependency of the Model target;"
 	echo "extend this check to allow exactly that before adding one."

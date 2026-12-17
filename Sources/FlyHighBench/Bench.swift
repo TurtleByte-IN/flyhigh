@@ -65,6 +65,10 @@ struct Bench {
                 try await LiveBench.run(Array(arguments.dropFirst()))
                 return
             }
+            if arguments.first == "loop" {
+                try await LoopBench.run(Array(arguments.dropFirst()))
+                return
+            }
             if arguments.contains("--help") {
                 print(BenchOptions.usage)
                 return

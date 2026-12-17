@@ -60,6 +60,8 @@ public struct TurnTiming: Sendable, Equatable {
     public var turn: Int
     /// The turn began: the last reply was over and nothing held the task back.
     public var began: Instant
+    /// The checks before anything is seen were through: permissions, prompts, a takeover.
+    public var gated: Instant
     /// The live map was read.
     public var mapRead: Instant
     /// The frame arrived from the screen, and its picture was encoded.
@@ -234,47 +236,57 @@ public actor TaskLoop {
         )
     }
 
-    /// Holds the task while the user has it, while macOS asks for a permission, and ends it
-    /// when it was stopped or a permission is gone. Returns the state the task ends in, or
-    /// `nil` to go on, and what the model is told about the wait.
+    /// Holds the task while the user has it, and ends it when it was stopped. Returns the state
+    /// the task ends in, or `nil` to go on, and what the model is told about the wait.
     private func gate(_ notes: inout [ConfirmedCommand]) async -> TaskState? {
         while true {
             if stopControl.stopped != nil { return .stopped }
-            if paused {
-                emit(.takenOver)
-                await parts.showing.pointer(.paused)
-                if paused { await withCheckedContinuation { resumeWaiter = $0 } }
-                interrupt = interrupt == .takenOver ? nil : interrupt
-                notes.append(ConfirmedCommand(
-                    line: "note", result: "The user took over for a while and has handed back. Use the new frame."
-                ))
-                emit(.working(status: ""))
-                continue
-            }
-            let missing = parts.surroundings.missingPermissions()
-            if !missing.isEmpty { return .failed(Self.missing(missing)) }
-            let prompts = parts.surroundings.prompts()
-            if prompts != .none {
-                // Never answered by FlyHigh, and never waited out: only the user ends this.
-                emit(.waitingForPrompt(
-                    reason: PermissionPrompts.reason(for: prompts) ?? Self.promptReason,
-                    words: parts.surroundings.promptWords()
-                ))
-                await parts.showing.pointer(.waiting)
-                let surroundings = parts.surroundings
-                let wait = Task { _ = try? await surroundings.whenPromptsClear() }
-                promptWait = wait
-                await wait.value
-                promptWait = nil
-                notes.append(ConfirmedCommand(
-                    line: "note",
-                    result: "macOS asked the user for a permission and the user answered it. Use the new frame."
-                ))
-                emit(.working(status: ""))
-                continue
-            }
-            return nil
+            guard paused else { return nil }
+            emit(.takenOver)
+            await parts.showing.pointer(.paused)
+            if paused { await withCheckedContinuation { resumeWaiter = $0 } }
+            interrupt = interrupt == .takenOver ? nil : interrupt
+            notes.append(ConfirmedCommand(
+                line: "note", result: "The user took over for a while and has handed back. Use the new frame."
+            ))
+            emit(.working(status: ""))
         }
+    }
+
+    /// What is checked before a frame goes to the model: the permissions, and the permission
+    /// prompts on screen. Reading the window list costs about 3 ms, so the checks run while the
+    /// frame is being taken, not before it.
+    private struct Checks: Sendable {
+        var missing: [Permission]
+        var prompts: PromptsShowing
+    }
+
+    private enum Checked { case goOn, again, end(TaskState) }
+
+    /// Ends the task when a permission is gone. While macOS asks for a permission, tells the
+    /// user and waits until they have answered it, however long that is: the turn then starts
+    /// again with a new frame.
+    private func settle(_ checks: Checks, _ notes: inout [ConfirmedCommand]) async -> Checked {
+        if !checks.missing.isEmpty { return .end(.failed(Self.missing(checks.missing))) }
+        guard checks.prompts != .none else { return .goOn }
+        // Never answered by FlyHigh, and never waited out: only the user ends this.
+        emit(.waitingForPrompt(
+            reason: PermissionPrompts.reason(for: checks.prompts) ?? Self.promptReason,
+            words: parts.surroundings.promptWords()
+        ))
+        await parts.showing.pointer(.waiting)
+        let surroundings = parts.surroundings
+        let wait = Task { _ = try? await surroundings.whenPromptsClear() }
+        promptWait = wait
+        await wait.value
+        promptWait = nil
+        if stopControl.stopped != nil { return .end(.stopped) }
+        notes.append(ConfirmedCommand(
+            line: "note",
+            result: "macOS asked the user for a permission and the user answered it. Use the new frame."
+        ))
+        emit(.working(status: ""))
+        return .again
     }
 
     private static let promptReason = "macOS is asking for a permission. Answer it yourself; FlyHigh waits."
@@ -307,6 +319,11 @@ public actor TaskLoop {
         for turn in 1...settings.longestTask {
             let began = Instant.now
             if let end = await gate(&task.confirmed) { return end }
+            let gated = Instant.now
+            let surroundings = parts.surroundings
+            let checking = Task.detached {
+                Checks(missing: surroundings.missingPermissions(), prompts: surroundings.prompts())
+            }
 
             let map = await parts.hands.map()
             let mapRead = Instant.now
@@ -318,6 +335,11 @@ public actor TaskLoop {
                 return .failed(failure)
             } catch {
                 return .failed(TaskFailure(.screen, "FlyHigh could not see the screen."))
+            }
+            switch await settle(checking.value, &task.confirmed) {
+            case .end(let state): return state
+            case .again: continue
+            case .goOn: break
             }
             let frameTaken = Instant.now
 
@@ -342,7 +364,7 @@ public actor TaskLoop {
             task.confirmed = []
 
             var timing = TurnTiming(
-                turn: turn, began: began, mapRead: mapRead, frameCaptured: frame.captured, frameReady: frame.ready,
+                turn: turn, began: began, gated: gated, mapRead: mapRead, frameCaptured: frame.captured, frameReady: frame.ready,
                 frameTaken: frameTaken, asked: .now
             )
             var reply = Reply()

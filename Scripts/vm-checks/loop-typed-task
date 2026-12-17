@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# In the guest: FlyHigh carries out a typed task from start to finish, as a person would ask it.
+# The fixture window is in front; Control+Space opens FlyHigh's command bar; the task is typed
+# on the guest's own keyboard and sent with Return. The model is flyhigh-scripted-model, a
+# stand-in server that FlyHigh's `local` model choice talks to: it needs no key and answers the
+# same way every time (click the field, type the words, click Submit; then done).
+#
+# It passes when the fixture reports Submit pressed with the task's words, and FlyHigh's command
+# bar then says the task is done. The whole task is recorded as task.mov.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+words="flyhigh carried this out"
+task="Type $words into the field"
+port=18080
+fixture_log="/tmp/loop-fixture.jsonl"
+model_log="/tmp/loop-model.log"
+
+# Leave the guest as it was found: later checks share it.
+cleanup() {
+	guest /usr/bin/pkill -x FlyHigh || true
+	guest /usr/bin/pkill -f flyhigh-fixture || true
+	guest /usr/bin/pkill -f flyhigh-scripted-model || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.model.settings || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.wholeScreen || true
+	for log in "$fixture_log" "$model_log"; do guest /bin/cp "$log" "$GUEST_RESULTS/" || true; done
+	guest /bin/cp "$GUEST_HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist" "$GUEST_RESULTS/" || true
+	guest /usr/bin/pkill -x "System Settings" || true
+}
+trap cleanup EXIT
+
+# The keys that type $1 on a US keyboard: lowercase letters, digits and spaces.
+chords() {
+	local text="$1" i char
+	for ((i = 0; i < ${#text}; i++)); do
+		char="${text:i:1}"
+		case "$char" in
+		" ") printf 'space\n' ;;
+		[A-Z]) printf 'shift+%s\n' "$(tr '[:upper:]' '[:lower:]' <<<"$char")" ;;
+		*) printf '%s\n' "$char" ;;
+		esac
+	done
+}
+
+# FlyHigh talks to the stand-in, and shares the whole screen with it.
+settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.model.settings -data "$settings"
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.wholeScreen -bool true
+
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port >'$model_log' 2>&1" &
+within 10 guest /usr/bin/grep -q listening "$model_log" || fail "the stand-in model did not start"
+
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+
+guest_sh "'$GUEST_BUILD/flyhigh-fixture' >'$fixture_log' 2>&1" &
+within 10 guest /usr/bin/grep -q '"ready"' "$fixture_log" || fail "the fixture window did not open"
+# Started from the guest agent, the fixture asks to come forward and macOS may leave Finder in
+# front. FlyHigh works in the app in front, so bring the fixture there, as a person would.
+fixture_front() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to set frontmost of (first process whose name is "flyhigh-fixture") to true' >/dev/null
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to name of first process whose frontmost is true')" = flyhigh-fixture ]
+}
+within 10 fixture_front || fail "the fixture would not come to the front"
+guest_screenshot before
+
+guest_sh "/usr/sbin/screencapture -x -V 25 '$GUEST_RESULTS/task.mov'" &
+recorder=$!
+
+guest_keys ctrl+space
+# The bar opens without taking the keyboard; a person clicks its field to type. The feather
+# menu's "Type a command" does the same, and needs no pointer.
+# shellcheck disable=SC2016
+guest /usr/bin/osascript \
+	-e 'tell application "System Events" to tell process "FlyHigh"' \
+	-e 'click menu bar item 1 of menu bar 2' \
+	-e 'click menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
+	-e 'end tell' >/dev/null || fail "the feather menu's \"Type a command\" could not be chosen"
+sleep 1
+# shellcheck disable=SC2046
+guest_keys $(chords "$task")
+guest_screenshot typed
+guest_keys return
+
+within 20 guest /usr/bin/grep -q "\"button\".*\"value\":\"$words\"" "$fixture_log" ||
+	{ guest /bin/cat "$model_log"; fail "the fixture never saw Submit pressed with \"$words\""; }
+echo "The fixture saw Submit pressed with \"$words\"."
+
+# The task ends with the model's done; the command bar then shows it as finished.
+within 10 guest /usr/bin/grep -q 'answered: done' "$model_log" || fail "the task did not reach its end"
+sleep 1
+guest_screenshot done
+guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh quit during the task"
+wait "$recorder" || true
+echo "FlyHigh carried out the typed task: \"$task\"."

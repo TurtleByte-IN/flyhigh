@@ -24,6 +24,7 @@ let package = Package(
         .executable(name: "flyhigh-prompt-check", targets: ["PromptCheck"]),
         .executable(name: "flyhigh-prompt-raiser", targets: ["PromptRaiser"]),
         .executable(name: "flyhigh-vm-drive", targets: ["VirtualMacDrive"]),
+        .executable(name: "flyhigh-scripted-model", targets: ["ScriptedModel"]),
     ],
     targets: [
         .target(name: "Clocks"),
@@ -45,7 +46,7 @@ let package = Package(
         .executableTarget(name: "FlyHighFixture", dependencies: ["Clocks", "FixtureWire"]),
         .executableTarget(
             name: "FlyHighBench",
-            dependencies: ["Clocks", "Commands", "Capture", "Hands", "Hearing", "Model", "Overlay", "Safety", "FixtureWire"]
+            dependencies: ["Clocks", "Commands", "Capture", "Hands", "Hearing", "Loop", "Model", "Overlay", "Safety", "FixtureWire"]
         ),
         // The virtual Mac's checks (`make vm-test`). Test tooling, never linked into the app.
         .executableTarget(name: "FixtureCheck", dependencies: ["Hands", "FixtureWire"]),
@@ -54,6 +55,8 @@ let package = Package(
         .executableTarget(name: "PromptRaiser"),
         .executableTarget(name: "PromptCheck", dependencies: ["Hands", "Safety"]),
         .executableTarget(name: "VirtualMacDrive", dependencies: ["Clocks", "Commands", "Hands", "Safety"]),
+        // A stand-in model server for the virtual Mac's checks of the whole app.
+        .executableTarget(name: "ScriptedModel"),
 
         // The app's shortcut code, built a second time here so `swift test` can reach it. The app
         // and its helper compile these same files in their own Xcode targets (project.yml);
