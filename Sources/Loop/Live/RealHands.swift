@@ -16,12 +16,21 @@ public final class RealHands: HandsPort {
     /// map the loop saw.
     private let shown = Mutex(MapSnapshot.empty)
 
-    /// - Parameter settings: the user's pointer and quiet-period settings.
-    public init(settings: HandsSettings = HandsSettings(defaults: .standard)) throws(HandsError) {
+    /// - Parameters:
+    ///   - settings: the user's pointer and quiet-period settings.
+    ///   - processIdentifier: the one app to map, in front or not; `nil` maps whichever app is
+    ///     in front and follows the user from app to app, as the app does.
+    public init(
+        settings: HandsSettings = HandsSettings(defaults: .standard), following processIdentifier: pid_t? = nil
+    ) throws(HandsError) {
         liveMap = LiveMap()
         monitor = InputMonitor()
         runner = try CommandRunner(map: liveMap, activity: monitor.activity, settings: settings)
-        liveMap.followFrontApp()
+        if let processIdentifier {
+            liveMap.follow(processIdentifier: processIdentifier)
+        } else {
+            liveMap.followFrontApp()
+        }
     }
 
     public func use(_ settings: HandsSettings) async {

@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let commandPanel = CommandPanel()
     private let shell = Shell(shortcut: ShortcutController())
     private var window: ShellWindow?
+    private lazy var tasks = TaskController(panel: commandPanel, privacy: shell.privacy)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let image = NSImage(named: "MenuBarQuill") {
@@ -20,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         installEditingMenu()
         commandPanel.models = shell.models
+        commandPanel.driver = tasks
         commandPanel.openModels = { [weak self] in
             self?.commandPanel.show(.hidden)
             self?.settings()
@@ -74,10 +76,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         default: break
         }
         if !commandPanel.canCompose { add(String(localized: "Cancel"), #selector(stopTask)) }
-        add(String(localized: "Show pointer"), nil)
-        menu.items.last?.isEnabled = false
-        add(String(localized: "On-screen notes"), nil)
-        menu.items.last?.isEnabled = false
+        add(String(localized: "Show pointer"), #selector(togglePointer))
+        menu.items.last?.state = tasks.showsPointer ? .on : .off
+        add(String(localized: "On-screen notes"), #selector(toggleNotes))
+        menu.items.last?.state = tasks.showsNotes ? .on : .off
         menu.addItem(.separator())
         add(String(localized: "Settings…"), #selector(settings), key: ",")
         add(String(localized: "Run setup…"), #selector(setup))
@@ -94,6 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if case .confirm = commandPanel.state { commandPanel.driver?.confirmNow() }
     }
     @objc private func resume() { commandPanel.driver?.resume() }
+    @objc private func togglePointer() { tasks.showsPointer.toggle() }
+    @objc private func toggleNotes() { tasks.showsNotes.toggle() }
     @objc private func settings() { present(setup: false) }
     @objc private func setup() { present(setup: true) }
 

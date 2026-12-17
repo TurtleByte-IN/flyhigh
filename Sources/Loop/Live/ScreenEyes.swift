@@ -59,9 +59,13 @@ public final class ScreenEyes: Eyes {
     }
 
     private static func error(_ error: CaptureError, sharing: Sharing) -> EyesError {
-        if !ScreenRecordingPermission.isGranted { return .notPermitted }
-        if case .application(let identifier) = sharing.scope { return .sharedAppNotRunning(identifier) }
-        return .failed("\(error)")
+        switch error {
+        case .screenRecordingNotGranted: return .notPermitted
+        case .applicationNotRunning:
+            if case .application(let identifier) = sharing.scope { return .sharedAppNotRunning(identifier) }
+            return .failed("The app to share is not running.")
+        default: return ScreenRecordingPermission.isGranted ? .failed("\(error)") : .notPermitted
+        }
     }
 
     public func frame(after: Instant?, patience: Duration, masking: [CGRect]) async throws(EyesError) -> SeenFrame {

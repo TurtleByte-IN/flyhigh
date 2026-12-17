@@ -32,7 +32,12 @@ extension LoopParts {
             rules: { LocalRules(settings: .load(from: defaults)) },
             model: {
                 let model = ModelSettings.load(from: defaults)
-                return (try Engines.engine(settings: model, keys: keys), LoopSettings(model: model, hands: HandsSettings(defaults: defaults)))
+                let hands = HandsSettings(defaults: defaults)
+                let identity = (try? JSONEncoder().encode(model)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+                return LoopModel(
+                    engine: try Engines.engine(settings: model, keys: keys),
+                    settings: LoopSettings(model: model, hands: hands), identity: "\(identity)|\(hands)"
+                )
             }
         )
     }

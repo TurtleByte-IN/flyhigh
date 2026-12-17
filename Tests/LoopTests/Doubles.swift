@@ -310,7 +310,7 @@ struct Harness {
             rules: { LocalRules(settings: safety) },
             model: {
                 if let engineError { throw engineError }
-                return (engine, settings)
+                return LoopModel(engine: engine, settings: settings)
             }
         ))
         self.loop = loop

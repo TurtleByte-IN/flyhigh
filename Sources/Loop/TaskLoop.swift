@@ -6,6 +6,21 @@ import Hands
 import Model
 import Safety
 
+/// The engine a task runs on and how it is driven.
+public struct LoopModel: Sendable {
+    public var engine: any ModelEngine
+    public var settings: LoopSettings
+    /// The same for two readings of the same model settings: an engine made ahead of a task is
+    /// used for it only while this has not changed.
+    public var identity: String
+
+    public init(engine: any ModelEngine, settings: LoopSettings, identity: String = "") {
+        self.engine = engine
+        self.settings = settings
+        self.identity = identity
+    }
+}
+
 /// Everything a task is carried out with. The loop names no provider, no framework and no
 /// window: it is handed these.
 public struct LoopParts: Sendable {
@@ -16,12 +31,11 @@ public struct LoopParts: Sendable {
     /// The rules, read when a task starts, so a change in Settings counts from the next task.
     public var rules: @Sendable () -> any SafetyRules
     /// The engine and how it is driven, read when a task starts. One engine per task.
-    public var model: @Sendable () throws -> (engine: any ModelEngine, settings: LoopSettings)
+    public var model: @Sendable () throws -> LoopModel
 
     public init(
         eyes: any Eyes, hands: any HandsPort, surroundings: any Surroundings, showing: any Showing,
-        rules: @escaping @Sendable () -> any SafetyRules,
-        model: @escaping @Sendable () throws -> (engine: any ModelEngine, settings: LoopSettings)
+        rules: @escaping @Sendable () -> any SafetyRules, model: @escaping @Sendable () throws -> LoopModel
     ) {
         self.eyes = eyes
         self.hands = hands
@@ -120,6 +134,8 @@ public actor TaskLoop {
     private var pump: Task<Void, Never>?
     /// What the action in flight, or paused before, uses.
     private var inFlight: InputUse?
+    /// The engine made ahead of a task by `prepare()`.
+    private var prepared: LoopModel?
 
     public init(parts: LoopParts) {
         self.parts = parts
@@ -131,17 +147,24 @@ public actor TaskLoop {
 
     public var isRunning: Bool { running != nil }
 
-    /// Opens the overlay and the screen ahead of a task, so the first turn does not wait for
-    /// them: call it when the command field opens. `standDown()` undoes it.
+    /// Opens the overlay and the screen and readies the engine ahead of a task, so the first
+    /// turn does not wait for them: call it when the command field opens. `standDown()`
+    /// undoes it.
     public func prepare() async {
-        guard running == nil else { return }
+        guard running == nil, prepared == nil, let model = try? parts.model() else { return }
+        prepared = model
+        // Through Claude Code this starts the program; a live engine opens its connection.
+        (model.engine as? TurnEngine)?.warmUp()
+        (model.engine as? LiveEngine)?.start()
         await parts.showing.open()
-        try? await parts.eyes.open(longEdge: longEdge(for: (try? parts.model())?.settings.provider))
+        try? await parts.eyes.open(longEdge: longEdge(for: model.settings.provider))
     }
 
-    /// Stops seeing the screen when no task came of `prepare()`.
+    /// Stops seeing the screen and drops the engine when no task came of `prepare()`.
     public func standDown() async {
         guard running == nil else { return }
+        (prepared?.engine as? LiveEngine)?.stop()
+        prepared = nil
         await parts.eyes.close()
     }
 
@@ -299,10 +322,19 @@ public actor TaskLoop {
         let rules = parts.rules()
         let engine: any ModelEngine
         do {
-            let model = try parts.model()
+            var model = try parts.model()
+            if let prepared, prepared.identity == model.identity {
+                model = prepared
+            } else if prepared != nil {
+                // The settings changed since the command field opened: the screen was opened
+                // for another model's picture size.
+                await parts.eyes.close()
+            }
+            prepared = nil
             engine = model.engine
             settings = model.settings
         } catch {
+            prepared = nil
             return .failed(TaskFailure(error))
         }
         detector = TakeoverDetector(quietPeriods: settings.quiet)
