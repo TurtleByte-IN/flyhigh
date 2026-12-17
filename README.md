@@ -65,7 +65,11 @@ Setup shows Screen Recording, Accessibility and optional Microphone access. Open
 of System Settings from there. For Screen Recording and Accessibility, drag the FlyHigh
 icon from the floating card into the list, or copy the app path and use the + button.
 Turn on FlyHigh in the list. Dragging alone does not grant access. Restart FlyHigh after
-allowing Screen Recording.
+allowing Screen Recording. Setup checks again while Settings is open and returns to the
+front when you close it. If the switch is on but access is still denied, check that you
+added the running copy. A switch for an older ad-hoc build does not authorize a new one.
+Use the same signing identity across builds and add the current app from the card.
+
 To check all three permissions from a terminal:
 
 ```sh

@@ -1,5 +1,15 @@
 import CoreGraphics
 
+/// System Settings may still be launching when the first sample arrives.
+struct SettingsVisit {
+    private var appeared = false
+
+    mutating func finished(windowVisible: Bool, elapsed: Double) -> Bool {
+        if windowVisible { appeared = true }
+        return !windowVisible && (appeared || elapsed >= 5)
+    }
+}
+
 enum HelperPlacement {
     static func frame(beside window: CGRect, in desktop: CGRect) -> CGRect {
         let width = min(300, desktop.width)

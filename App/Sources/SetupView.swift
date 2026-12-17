@@ -198,11 +198,18 @@ struct SetupView: View {
             if let restartError { Text(restartError).foregroundStyle(.red) }
         }.task {
             while !Task.isCancelled {
-                report = PermissionReport.current
-                shell.permissionHelper.refresh(report)
-                try? await Task.sleep(for: .seconds(1))
+                refreshAccess()
+                try? await Task.sleep(for: .milliseconds(350))
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshAccess()
+        }
+    }
+
+    private func refreshAccess() {
+        report = PermissionReport.current
+        shell.permissionHelper.refresh(report)
     }
 
     private func permission(_ name: LocalizedStringKey, _ detail: LocalizedStringKey, _ entry: PermissionReport.Entry) -> some View {

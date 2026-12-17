@@ -4,10 +4,17 @@ import SwiftUI
 @MainActor final class PermissionHelper {
     private var panel: NSPanel?
     private var target: URL?
+    weak var setupWindow: NSWindow?
+    private var visit = SettingsVisit()
+    private var openedAt: TimeInterval = 0
 
     func open(_ url: URL, granted: Bool) {
         close()
-        guard NSWorkspace.shared.open(url), !granted else { return }
+        guard NSWorkspace.shared.open(url) else { return }
+        target = url
+        openedAt = ProcessInfo.processInfo.systemUptime
+        visit = SettingsVisit()
+        guard !granted else { return }
         let report = PermissionReport.current
         guard url == report.screenRecording.settingsUrl || url == report.accessibility.settingsUrl else { return }
         let window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -19,38 +26,58 @@ import SwiftUI
         window.backgroundColor = .clear
         window.isMovableByWindowBackground = true
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let view = PermissionCard(screen: url == report.screenRecording.settingsUrl) { [weak self] in self?.close() }
+        let view = PermissionCard(screen: url == report.screenRecording.settingsUrl) { [weak self] in self?.dismissCard() }
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         window.contentView = host
         panel = window
-        target = url
         refresh(report)
     }
 
     func close() {
-        panel?.orderOut(nil)
-        panel = nil
         target = nil
         lastWindow = nil
+        dismissCard()
+    }
+
+    private func dismissCard() {
+        panel?.orderOut(nil)
+        panel = nil
     }
 
     private var lastWindow: CGRect?
 
     func refresh(_ report: PermissionReport) {
-        guard let panel, let target else { return }
-        guard report.entries.contains(where: { $0.settingsUrl == target && !$0.granted }) else { close(); return }
+        guard let target else { return }
+        if report.entries.contains(where: { $0.settingsUrl == target && $0.granted }) { dismissCard() }
         guard let primary = NSScreen.screens.first else { return }
         let settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first
         let rect = settings.flatMap { Self.settingsFrame(pid: $0.processIdentifier, top: primary.frame.maxY) }
+        let elapsed = ProcessInfo.processInfo.systemUptime - openedAt
+        if visit.finished(windowVisible: rect != nil, elapsed: elapsed) {
+            close()
+            guard let setupWindow, setupWindow.isVisible else { return }
+            // activate() alone can be refused after Settings hands focus to Finder.
+            setupWindow.orderFrontRegardless()
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) {
+                [weak setupWindow] _, _ in
+                Task { @MainActor in
+                    guard let setupWindow, setupWindow.isVisible else { return }
+                    setupWindow.makeKeyAndOrderFront(nil)
+                }
+            }
+            return
+        }
+        guard let panel, let rect else { return }
         guard rect != lastWindow || !panel.isVisible else { return }
         lastWindow = rect
         let screen = NSScreen.screens.first { screen in
-            rect.map { screen.frame.contains(CGPoint(x: $0.midX, y: $0.midY)) } ?? screen.frame.contains(NSEvent.mouseLocation)
+            screen.frame.contains(CGPoint(x: rect.midX, y: rect.midY))
         } ?? primary
         let bounds = screen.visibleFrame
-        let fallback = CGRect(x: bounds.midX - 350, y: bounds.midY - 300, width: 700, height: 600)
-        panel.setFrame(HelperPlacement.frame(beside: rect ?? fallback, in: bounds), display: true)
+        panel.setFrame(HelperPlacement.frame(beside: rect, in: bounds), display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
@@ -83,7 +110,7 @@ private struct PermissionCard: View {
                 Button("Close helper", systemImage: "xmark", action: close).labelStyle(.iconOnly).keyboardShortcut(.cancelAction)
             }
             HStack {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
+                Image(nsImage: AppMark.icon).resizable().frame(width: 56, height: 56)
                 Text("FlyHigh").bold()
                 Spacer()
                 Image(systemName: added ? "checkmark" : "circle.grid.2x3.fill")
@@ -119,7 +146,7 @@ private struct DragSource: NSViewRepresentable {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {
             let item = NSDraggingItem(pasteboardWriter: Bundle.main.bundleURL as NSURL)
-            item.setDraggingFrame(NSRect(x: 8, y: 8, width: 56, height: 56), contents: NSApp.applicationIconImage)
+            item.setDraggingFrame(NSRect(x: 8, y: 8, width: 56, height: 56), contents: AppMark.icon)
             beginDraggingSession(with: [item], event: event, source: self)
         }
         func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {

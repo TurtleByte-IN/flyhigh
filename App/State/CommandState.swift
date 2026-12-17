@@ -1,5 +1,20 @@
 import CoreGraphics
 
+enum BarMotion {
+    /// Invert the time component of the design's (.2,.8,.2,1) or exit (.42,0,1,1) curve.
+    static func progress(_ time: Double, hiding: Bool) -> Double {
+        if time <= 0 || time >= 1 { return time }
+        var low = 0.0, high = 1.0
+        for _ in 0..<16 {
+            let t = (low + high) / 2
+            let x = hiding ? t * (1.26 + t * (0.48 - 0.74 * t)) : t * (0.6 + t * (-0.6 + t))
+            if x < time { low = t } else { high = t }
+        }
+        let t = (low + high) / 2
+        return hiding ? t * t * (3 - 2 * t) : t * (2.4 + t * (-1.8 + 0.4 * t))
+    }
+}
+
 struct ComposerLayout: Equatable {
     static let narrow: CGFloat = 240
     static let wide: CGFloat = 429

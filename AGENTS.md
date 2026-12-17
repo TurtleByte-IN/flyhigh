@@ -281,6 +281,8 @@ tells them apart before either parser runs.
   and [fullScreenAuxiliary](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct/fullscreenauxiliary).
   Capture's exclusion of this process, not the window's sharing setting, hides it from the model.
 - The bar keeps its hosting view across transitions. Only the completed hide removes it.
+  A display link drives the window opacity, fold and editor width. A transition applied
+  before the hosting view's first draw can otherwise skip the opening frames.
   The idle field is 240 by 36 points. The editor widens to 429 before wrapping and scrolls
   after eight lines. [AnyLayout](https://developer.apple.com/documentation/swiftui/anylayout)
   keeps the same field focused as its controls move below the text.
@@ -289,6 +291,15 @@ tells them apart before either parser runs.
   [drag session](https://developer.apple.com/documentation/appkit/nsview/begindraggingsession(with:event:source:))
   offers the app bundle URL, never a picture. A drop is not a grant. Read access from the
   permission modules. The keyboard route copies the path for the system file picker.
+  [AXIsProcessTrusted](https://developer.apple.com/documentation/applicationservices/1460720-axisprocesstrusted)
+  reports the running process, not a switch bearing the same name. Refresh on activation
+  and while Settings is open. Closing the card or granting access ends the drag, not the
+  visit: restore the same setup window when the Settings window disappears.
+  A rebuilt bundle at the old path returned the generic system icon on macOS 27 while
+  an identical copy at a fresh path returned Quill. Load the compiled icon directly
+  inside FlyHigh. Use a fresh build location for review; changing only the version
+  did not refresh the system icon. [Workspace activation](https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration/activates)
+  returns focus to setup; `activate()` alone left Finder active in the virtual Mac.
 - Setup enlarges only between Welcome and the remaining steps. A
   [display link](https://developer.apple.com/documentation/appkit/nsview/displaylink(target:selector:))
   advances the centered window frame, not the text scale. Reversing starts from the current

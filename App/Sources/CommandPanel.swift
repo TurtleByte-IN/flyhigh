@@ -1,4 +1,5 @@
 import SwiftUI
+import QuartzCore
 
 /// The loop owns authorization, expiry, and execution. The panel only presents its deadline.
 @MainActor protocol CommandDriver: AnyObject {
@@ -13,6 +14,36 @@ import SwiftUI
 private final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    private var link: CADisplayLink?
+    private var update: ((Double) -> Void)?
+
+    func animate(duration: Double, update: @escaping (Double) -> Void) {
+        link?.invalidate()
+        link = nil
+        self.update = nil
+        guard let contentView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            update(1)
+            return
+        }
+        let start = CACurrentMediaTime()
+        self.update = { [weak self] time in
+            let fraction = min(1, max(0, (time - start) / duration))
+            if fraction == 1 {
+                self?.link?.invalidate()
+                self?.link = nil
+                self?.update = nil
+            }
+            update(fraction)
+        }
+        let timer = contentView.displayLink(target: self, selector: #selector(tick(_:)))
+        link = timer
+        timer.add(to: .main, forMode: .common)
+    }
+
+    @objc private func tick(_ timer: CADisplayLink) {
+        update?(timer.targetTimestamp)
+    }
 }
 
 @MainActor @Observable final class CommandPanel {
@@ -25,7 +56,9 @@ private final class FloatingPanel: NSPanel {
     var draft = ""
     private(set) var state: CommandState = .hidden
     private(set) var displayed: CommandState = .idle
-    private(set) var revealed = false
+    private(set) var reveal: CGFloat = 0
+    private(set) var editorWidth = ComposerLayout.narrow
+    private var targetWidth = ComposerLayout.narrow
     private var anchor = CGPoint.zero
 
     fileprivate func fit(_ size: CGSize) {
@@ -33,6 +66,33 @@ private final class FloatingPanel: NSPanel {
         let frame = CGRect(x: anchor.x - size.width / 2, y: anchor.y - size.height,
                            width: size.width, height: size.height)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
+    }
+
+    fileprivate func widen(to width: CGFloat) {
+        guard width != targetWidth, state == .typing else { return }
+        targetWidth = width
+        move(duration: 0.32)
+    }
+
+    // Drive the live host on display ticks. A SwiftUI transition alone can be
+    // coalesced into its first layout or clipped by the old panel bounds.
+    private func move(duration: Double) {
+        let from = reveal, width = editorWidth
+        let hiding = state == .hidden
+        panel.animate(duration: duration) { [weak self] t in
+            guard let self else { return }
+            let p = BarMotion.progress(t, hiding: hiding)
+            reveal = from + ((hiding ? 0 : 1) - from) * p
+            editorWidth = width + (targetWidth - width) * p
+            panel.alphaValue = reveal
+            if hiding && t == 1 {
+                panel.orderOut(nil)
+                panel.contentView = nil
+                draft = ""
+                editorWidth = ComposerLayout.narrow
+                targetWidth = ComposerLayout.narrow
+            }
+        }
     }
 
     var canCompose: Bool {
@@ -75,16 +135,10 @@ private final class FloatingPanel: NSPanel {
             guard state != .hidden else { return }
             state = .hidden
             panel.ignoresMouseEvents = true
-            withAnimation(reduced ? nil : .easeIn(duration: 0.24)) {
-                revealed = false
-            } completion: { [weak self] in
-                guard let self, state == .hidden else { return }
-                panel.orderOut(nil)
-                panel.contentView = nil
-                draft = ""
-            }
+            move(duration: 0.24)
             return
         }
+        let appearing = state == .hidden
         if state == .hidden {
             let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
             guard let frame = screen?.visibleFrame else { return }
@@ -95,6 +149,7 @@ private final class FloatingPanel: NSPanel {
         panel.ignoresMouseEvents = false
         if panel.contentView == nil || !panel.isVisible {
             displayed = next
+            panel.alphaValue = reveal
             let host = NSHostingView(rootView: Pill(bar: self).fixedSize())
             let size = host.fittingSize
             host.sizingOptions = []
@@ -110,7 +165,7 @@ private final class FloatingPanel: NSPanel {
             if panel.isKeyWindow { panel.orderOut(nil) }
             panel.orderFrontRegardless()
         }
-        withAnimation(reduced ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.4)) { revealed = true }
+        if appearing { move(duration: 0.4) }
     }
 
     func shrink() {
@@ -235,7 +290,7 @@ private struct Pill: View {
             case .idle:
                 HStack(spacing: 10) {
                     Button { bar.show(.typing) } label: {
-                        Text("Ask FlyHigh").foregroundStyle(.secondary).padding(.leading, 2)
+                        Text("Ask FlyHigh").foregroundStyle(placeholderColor).padding(.leading, 2)
                             .frame(width: 188, height: 20, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     mic
@@ -267,10 +322,13 @@ private struct Pill: View {
         .contentTransition(.opacity)
         .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 18)
         .onGeometryChange(for: CGSize.self, of: { $0.size }) { bar.fit($0) }
-        .scaleEffect(x: bar.revealed ? 1 : 0.68, y: bar.revealed ? 1 : 0.52, anchor: .top)
-        .offset(y: bar.revealed ? 0 : -48)
-        .opacity(bar.revealed ? 1 : 0)
+        .scaleEffect(x: 0.68 + 0.32 * bar.reveal, y: 0.52 + 0.48 * bar.reveal, anchor: .top)
+        .offset(y: -48 * (1 - bar.reveal))
         .onExitCommand { bar.toggle() }
+    }
+
+    private var placeholderColor: Color {
+        scheme == .dark ? Color(red: 0.94, green: 0.945, blue: 1) : Color(red: 0.188, green: 0.2, blue: 0.341)
     }
 
     private var compact: Bool {
@@ -291,19 +349,20 @@ private struct Pill: View {
         return stack {
             CommandEditor(bar: bar, font: font)
                 .overlay(alignment: .leading) {
-                    if bar.draft.isEmpty { Text("Ask FlyHigh").foregroundStyle(.secondary).allowsHitTesting(false) }
+                    if bar.draft.isEmpty { Text("Ask FlyHigh").foregroundStyle(placeholderColor).allowsHitTesting(false) }
                 }
                 .padding(.horizontal, 2)
-                .frame(width: layout.multiline ? layout.width - 28 : layout.width - 82,
+                .frame(width: bar.editorWidth - (layout.multiline ? 28 : 82),
                        height: layout.editorHeight(lines: lines), alignment: .leading)
                 .padding(.trailing, layout.multiline ? 10 : 0)
             HStack(spacing: 6) { mic; runButton }
         }
         .padding(.leading, 12).padding(.trailing, 6)
         .padding(.top, layout.multiline ? 8 : 6).padding(.bottom, 6)
-        .frame(width: layout.width)
+        .frame(width: bar.editorWidth)
+        .onChange(of: layout.width, initial: true) { _, width in bar.widen(to: width) }
         .modifier(PillSurface(radius: layout.multiline ? 22 : 18, focused: true))
-        .animation(resize, value: layout)
+        .animation(resize, value: layout.multiline)
         .animation(resize, value: lines)
     }
 
@@ -431,22 +490,37 @@ private struct PillSurface: ViewModifier {
         let dark = scheme == .dark
         let pane = dark ? Color(red: 0.125, green: 0.149, blue: 0.345) : Color(red: 0.91, green: 0.93, blue: 1)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let high = contrast == .increased
+        let rim = dark ? Color(red: 0.776, green: 0.863, blue: 1).opacity(0.78) : .white.opacity(0.93)
+        let tint = LinearGradient(colors: [
+            dark ? Color(red: 0.39, green: 0.56, blue: 1).opacity(0.27) : Color(red: 0.77, green: 0.93, blue: 1).opacity(0.29),
+            .clear, Color(red: 0.62, green: 0.57, blue: 1).opacity(0.25)
+        ], startPoint: UnitPoint(x: 0, y: 0.3), endPoint: UnitPoint(x: 1, y: 0.7))
         content.background {
             shape.fill(.ultraThinMaterial)
-                .overlay(shape.fill(pane.opacity(contrast == .increased ? 1 : 0.78)))
-                .overlay(shape.stroke(contrast == .increased ? Color.primary : .white.opacity(0.84), lineWidth: 1))
-                .shadow(color: .indigo.opacity(0.23), radius: 7, y: 4)
+                .overlay(shape.fill(pane.opacity(high ? 1 : dark ? 0.82 : 0.78)))
+                .overlay(shape.fill(tint).opacity(high ? 0 : 1))
+                .overlay(shape.strokeBorder(high ? Color.primary : rim, lineWidth: high ? 1.5 : 1))
+                .shadow(color: .black.opacity(0.18), radius: 2, y: 2)
+                .shadow(color: Color(red: 0.067, green: 0.075, blue: 0.25).opacity(0.32), radius: 10, y: 7)
         }.overlay {
-            if focused { shape.inset(by: -1).stroke(Color.current, lineWidth: 2) }
+            if focused {
+                shape.inset(by: -1).stroke(dark ? Color(red: 0.855, green: 0.86, blue: 1)
+                    : Color(red: 0.2, green: 0.173, blue: 0.596), lineWidth: 2)
+            }
         }
     }
 }
 
 private struct FlightAction: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.frame(width: 24, height: 24).foregroundStyle(.white)
-            .background(LinearGradient(colors: [.indigo, .current, Color(red: 0.19, green: 0.15, blue: 0.55)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+        let dark = scheme == .dark
+        configuration.label.frame(width: 24, height: 24)
+            .foregroundStyle(dark ? Color(red: 0.14, green: 0.13, blue: 0.36) : .white)
+            .background(LinearGradient(colors: dark ? [Color(red: 0.88, green: 0.906, blue: 1)]
+                : [Color(red: 0.41, green: 0.39, blue: 0.93), .current, Color(red: 0.19, green: 0.15, blue: 0.55)],
+                startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
             .overlay(Circle().stroke(.white.opacity(0.65)))
             .shadow(color: .indigo.opacity(0.33), radius: 3, y: 2)
             .opacity(configuration.isPressed ? 0.72 : 1)

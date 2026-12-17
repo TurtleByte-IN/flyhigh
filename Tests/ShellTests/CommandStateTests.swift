@@ -2,6 +2,15 @@ import CoreGraphics
 import Testing
 @testable import ShellState
 
+@Test func barMovesQuicklyIntoViewAndAcceleratesOut() {
+    for hiding in [false, true] {
+        #expect(BarMotion.progress(0, hiding: hiding) == 0)
+        #expect(BarMotion.progress(1, hiding: hiding) == 1)
+    }
+    #expect(abs(BarMotion.progress(0.5, hiding: false) - 0.946) < 0.002)
+    #expect(abs(BarMotion.progress(0.5, hiding: true) - 0.315) < 0.002)
+}
+
 @Test func composerGrowsBeforeItWrapsAndScrollsAfterEightLines() {
     #expect(ComposerLayout(textWidth: 143, lineBreak: false).width == 240)
     #expect(ComposerLayout(textWidth: 144, lineBreak: false).width == 429)
@@ -13,6 +22,16 @@ import Testing
     let explicit = ComposerLayout(textWidth: 20, lineBreak: true)
     #expect(explicit.width == 429 && explicit.multiline)
     #expect(explicit.editorHeight(lines: 1) == 40)
+}
+
+@Test func settingsVisitOutlivesTheDragCardButNotTheSettingsWindow() {
+    var visit = SettingsVisit()
+    let samples = [(false, 0.5), (true, 1.0), (true, 20.0), (false, 21.0)]
+    let results = samples.map { visit.finished(windowVisible: $0.0, elapsed: $0.1) }
+    #expect(results == [false, false, false, true])
+    var failedLaunch = SettingsVisit()
+    let expired = failedLaunch.finished(windowVisible: false, elapsed: 5)
+    #expect(expired)
 }
 
 @Test func helperFollowsSettingsWithoutCoveringItsList() {

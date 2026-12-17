@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func setup() { present(setup: true) }
 
     private func present(setup: Bool, step: Int = 0) {
+        shell.permissionHelper.close()
         shell.setup = setup
         shell.step = step
         shell.tab = 0
@@ -92,11 +93,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let panel = ShellWindow(shell: shell)
             panel.delegate = self
             window = panel
+            shell.permissionHelper.setupWindow = panel
         }
         window?.fit(shell.windowSize, animate: false)
         window?.title = setup ? String(localized: "FlyHigh Setup") : String(localized: "FlyHigh Settings")
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        shell.permissionHelper.close()
     }
 
     func windowWillClose(_ notification: Notification) {

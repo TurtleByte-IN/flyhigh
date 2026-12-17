@@ -157,8 +157,12 @@ struct ShellView: View {
 }
 
 struct AppMark: View {
+    // Read the compiled rendition, not a cached generic icon from an earlier build at this URL.
+    static let icon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+        .flatMap { NSImage(contentsOf: $0) } ?? NSApp.applicationIconImage!
+
     var body: some View {
-        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 100, height: 100)
+        Image(nsImage: Self.icon).resizable().frame(width: 100, height: 100)
             .frame(maxWidth: .infinity).accessibilityHidden(true)
     }
 }
