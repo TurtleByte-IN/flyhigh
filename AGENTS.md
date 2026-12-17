@@ -295,6 +295,15 @@ network connection.
   because starting it takes about a quarter of a second and would cut off the first word).
 - **Raw audio.** `Listener.audio()` gives the same microphone stream as 16 kHz chunks, for an
   engine that takes audio instead of text.
+- **When speech starts and ends.** `Listener.speech()` gives the endpointer's own decisions as
+  `SpeechMoment.started` and `.ended`, each with the time the sound itself reached the
+  microphone (`Clocks.Instant`). It does not wait for the transcriber and needs no reader of
+  `phrases()`; reading it starts the microphone, like `audio()`. Every start is followed by one
+  end. A start is handed out once 60 ms of sound were heard. An end is handed out after the
+  pause in open listening; in push to talk on a pause or 100 ms after the key comes up, and
+  moments come only while the key is held. A hold in which no speech is found gives none. It
+  is for an engine that sends audio on only around a request: keep the last half second of
+  `audio()` and send from the start's instant.
 - **Errors** are `HearingError`. Two are notices that leave listening on and arrive through
   `Listener.notices()`: `microphoneChanged` and `microphoneSilent`.
 
@@ -309,6 +318,8 @@ spoken by the system voice (`say`); `phrases.json` beside them says what each on
 |---|---|
 | `speech_to_first_partial_ms` | The first sound of the phrase → its first words were handed out |
 | `speech_end_to_final_ms` | The last sound of the phrase → its final text was handed out. In open listening this includes the 600 ms pause; in push to talk the key comes up as the last word ends, and it includes the 100 ms the microphone is kept on after that |
+| `speech_to_started_ms` | The first sound of the phrase → `SpeechMoment.started` was handed out |
+| `speech_end_to_ended_ms` | The last sound of the phrase → `SpeechMoment.ended` was handed out. The same pause and the same 100 ms are in it |
 
 - Where the speech starts and ends is read from the recording (the first and last sample above
   1% of full scale), not from the module, so the numbers include the module's own detection.
@@ -325,6 +336,14 @@ On a Mac17,8, macOS 27.2.1, 17 December 2026, five runs of each of four phrases:
 | `speech` | push to talk | 20/20 | 676 / 700 ms | 143 / 177 ms |
 | `dictation` | open | 15/20 | 649 / 899 ms | 631 / 651 ms |
 | `dictation` | push to talk | 15/20 | 646 / 652 ms | 129 / 145 ms |
+
+The speech moments do not depend on the engine. Same Mac and date, the `speech` engine, five
+runs of each of four phrases:
+
+| Way of talking | First sound to started p50 / p95 | Last sound to ended p50 / p95 |
+|---|---|---|
+| open | 57 / 58 ms | 609 / 610 ms |
+| push to talk | 57 / 60 ms | 105 / 109 ms |
 
 ## The shortcut and its helper
 

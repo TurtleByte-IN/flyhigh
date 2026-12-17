@@ -55,6 +55,10 @@ public final class SpeechListener: Listener {
         await core.audio()
     }
 
+    public func speech() async -> AsyncStream<SpeechMoment> {
+        await core.speech()
+    }
+
     public func muteStates() async -> AsyncStream<Bool> {
         await core.muteStates()
     }
@@ -100,6 +104,9 @@ private actor Core {
     private var noticeOuts: [UUID: AsyncStream<HearingError>.Continuation] = [:]
     private var audioOuts: [UUID: AsyncStream<AudioChunk>.Continuation] = [:]
     private var muteOuts: [UUID: AsyncStream<Bool>.Continuation] = [:]
+    private var speechOuts: [UUID: AsyncStream<SpeechMoment>.Continuation] = [:]
+    /// The start of the speech that `speech()` was told of and that has not ended yet.
+    private var speechOpen: Instant?
 
     private(set) var muted = false
     private var talking = false
@@ -223,6 +230,16 @@ private actor Core {
         return stream
     }
 
+    func speech() -> AsyncStream<SpeechMoment> {
+        let (stream, continuation) = AsyncStream.makeStream(of: SpeechMoment.self)
+        speechOuts[watch(continuation)] = continuation
+        if let speechOpen {
+            continuation.yield(.started(speechOpen))
+        }
+        reconcileCapture()
+        return stream
+    }
+
     func muteStates() -> AsyncStream<Bool> {
         let (stream, continuation) = AsyncStream.makeStream(of: Bool.self)
         muteOuts[watch(continuation)] = continuation
@@ -240,7 +257,9 @@ private actor Core {
     private func remove(_ id: UUID) {
         noticeOuts[id] = nil
         muteOuts[id] = nil
-        if audioOuts.removeValue(forKey: id) != nil {
+        let audio = audioOuts.removeValue(forKey: id) != nil
+        let speech = speechOuts.removeValue(forKey: id) != nil
+        if audio || speech {
             reconcileCapture()
         }
     }
@@ -266,6 +285,9 @@ private actor Core {
         }
         talking = true
         reconcileCapture()
+        if let start = endpointer.speechStart {
+            speechBegan(start)
+        }
         // Already speaking as the key goes down: transcribe from here. Otherwise hold the audio
         // until speech is found, so the request opens the same way as in open listening.
         startSegment(
@@ -300,8 +322,12 @@ private actor Core {
     }
 
     private func reconcileCapture() {
+        // Push to talk with the key up: whatever speech was reported is over for its readers.
+        if !listening {
+            speechOver(endpointer.lastLoud)
+        }
         let wanted =
-            (phrasesOut != nil || !audioOuts.isEmpty) && !muted && !exhausted
+            (phrasesOut != nil || !audioOuts.isEmpty || !speechOuts.isEmpty) && !muted && !exhausted
             && (listening || settings.keepsMicrophoneOpen)
         if wanted, captureTask == nil {
             captureNumber += 1
@@ -321,6 +347,7 @@ private actor Core {
             self.captureTask = nil
             captureNumber += 1
             recent = []
+            speechOver(endpointer.lastLoud)
             endpointer.reset()
             silence = SilenceWatch()
         }
@@ -329,6 +356,7 @@ private actor Core {
     private func captureEnded(_ number: Int, error: (any Error)?) {
         guard number == captureNumber else { return }
         captureTask = nil
+        speechOver(endpointer.lastLoud)
         if let error {
             fail(error)
             return
@@ -362,6 +390,22 @@ private actor Core {
         for out in noticeOuts.values { out.yield(trouble) }
     }
 
+    // MARK: Speech moments
+
+    private func speechBegan(_ start: Instant) {
+        guard speechOpen == nil else { return }
+        speechOpen = start
+        for out in speechOuts.values { out.yield(.started(start)) }
+    }
+
+    /// Ends the speech that was reported as started, if any. `nil`: it was cut off now.
+    private func speechOver(_ end: Instant?) {
+        guard speechOpen != nil else { return }
+        speechOpen = nil
+        let end = end ?? .now
+        for out in speechOuts.values { out.yield(.ended(end)) }
+    }
+
     private func hear(_ chunk: AudioChunk, capture number: Int) {
         guard number == captureNumber, !muted else { return }
         if chunk.afterDeviceChange {
@@ -378,6 +422,12 @@ private actor Core {
         // Push to talk with the key up: the audio goes no further.
         guard listening else { return }
         for out in audioOuts.values { out.yield(chunk) }
+        // The endpointer's own decisions go out here, before any transcriber is involved.
+        switch event {
+        case .began(let start): speechBegan(start)
+        case .ended(let end): speechOver(end)
+        case nil: break
+        }
 
         switch settings.mode {
         case .open:

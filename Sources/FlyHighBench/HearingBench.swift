@@ -160,7 +160,9 @@ enum HearingBench {
         )
         let startedAt = Date()
         var runs: [Run] = []
-        print("sample              engine     mode        run  speech_to_first_partial_ms  speech_end_to_final_ms  heard")
+        print(
+            "sample              engine     mode        run  speech_to_started_ms  speech_end_to_ended_ms  "
+                + "speech_to_first_partial_ms  speech_end_to_final_ms  heard")
         for engine in options.engines {
             guard await SpeechLanguages.state(language: "en-US", engine: engine) == .installed else {
                 print("The en-US model of the \(engine.rawValue) engine is not on this Mac; skipped.")
@@ -245,6 +247,19 @@ enum HearingBench {
         // The source stamps its first chunk with the moment it started to play.
         var audio = await listener.audio().makeAsyncIterator()
         let phrases = listener.phrases()
+        // When each moment was handed out: the first start and the last end.
+        let moments = await listener.speech()
+        let watching = Task {
+            var started: Instant?
+            var ended: Instant?
+            for await moment in moments {
+                switch moment {
+                case .started: started = started ?? .now
+                case .ended: ended = .now
+                }
+            }
+            return (started, ended)
+        }
         if mode == .pushToTalk {
             await listener.beginTalking()
         }
@@ -273,7 +288,15 @@ enum HearingBench {
             partials += 1
             firstPartial = firstPartial ?? phrase.heardAt
         }
+        watching.cancel()
+        let (startedAt, endedAt) = await watching.value
         var ms: [String: Double] = [:]
+        if let startedAt {
+            ms[HearingSpan.speechToStarted.rawValue] = startedAt.milliseconds(since: Instant(nanoseconds: speechStart))
+        }
+        if let endedAt {
+            ms[HearingSpan.speechEndToEnded.rawValue] = endedAt.milliseconds(since: Instant(nanoseconds: speechEnd))
+        }
         if let firstPartial {
             ms[HearingSpan.speechToFirstPartial.rawValue] =
                 firstPartial.milliseconds(since: Instant(nanoseconds: speechStart))
@@ -291,7 +314,8 @@ enum HearingBench {
     private static func row(_ run: Run) -> String {
         let number = { (span: HearingSpan) in run.ms[span.rawValue].map { String(format: "%.0f", $0) } ?? "-" }
         return pad(run.sample, 20) + pad(run.engine.rawValue, 11) + pad(run.mode.rawValue, 12)
-            + pad(String(run.run), 5) + pad(number(.speechToFirstPartial), 28) + pad(number(.speechEndToFinal), 24)
+            + pad(String(run.run), 5) + pad(number(.speechToStarted), 22) + pad(number(.speechEndToEnded), 24)
+            + pad(number(.speechToFirstPartial), 28) + pad(number(.speechEndToFinal), 24)
             + (run.correct ? "" : "WRONG: ") + run.heard
     }
 

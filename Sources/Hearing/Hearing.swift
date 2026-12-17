@@ -76,6 +76,18 @@ public enum HearingError: Error, Sendable, Equatable {
     case audioFileUnusable(String)
 }
 
+/// A moment the endpointer decided on: speech started, or speech ended. Each holds when the
+/// sound itself reached the microphone, on the uptime clock (`Clocks.Instant`), which is
+/// earlier than the moment is handed out: a start by the 60 ms of sound it takes to tell speech
+/// from a click, an end by the pause that ends speech (open listening) or by the release of the
+/// talk key.
+public enum SpeechMoment: Sendable, Equatable {
+    /// Speech began at this instant: the start of its first sound.
+    case started(Instant)
+    /// The speech that started is over. Its last sound ended at this instant.
+    case ended(Instant)
+}
+
 /// A source of the user's speech.
 public protocol Listener: Sendable {
     /// Starts listening and gives what is heard: revisions first, then the final phrase of each
@@ -91,6 +103,23 @@ public protocol Listener: Sendable {
     /// Reading it starts the microphone, like `phrases()`. Silent while muted and, in push to
     /// talk, while the key is up.
     func audio() async -> AsyncStream<AudioChunk>
+
+    /// When speech starts and when it ends, as the endpointer decides it, without waiting for
+    /// the transcriber: for an engine that sends `audio()` on only around a request. Reading it
+    /// starts the microphone, like `audio()`, and it works with or without a reader of
+    /// `phrases()`.
+    ///
+    /// - Every `.started` is followed by exactly one `.ended` before the next `.started`. A
+    ///   reader that begins during speech is given that speech's `.started` first.
+    /// - Open listening: `.started` once 60 ms of sound were heard; `.ended` once the pause
+    ///   (`HearingSettings.pauseSeconds`) has passed. Speech that resumes after that is a new
+    ///   `.started`.
+    /// - Push to talk: only while the key is held. `.started` when speech is found during the
+    ///   hold, or as the key goes down when the user is speaking already (its instant can then
+    ///   lie before the key went down); `.ended` on a pause or when the key comes up. A hold in
+    ///   which no speech is found gives no moment.
+    /// - Muting and the end of capture end speech that had started.
+    func speech() async -> AsyncStream<SpeechMoment>
 
     var isMuted: Bool { get async }
     /// Muting stops the microphone at once and abandons the request being heard.
