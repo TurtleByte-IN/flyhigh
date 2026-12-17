@@ -32,6 +32,10 @@ public struct CommandFailure: Error, Sendable, Equatable {
         case waitTooLong
         /// Stopped, or the user's own input did not leave room.
         case interrupted
+        /// The app the keys were for is not in front and did not come forward. Nothing was posted.
+        case appNotInFront
+        /// The password field that was clicked no longer has the keyboard. Nothing was posted.
+        case keyboardElsewhere
         case eventFailed
     }
 

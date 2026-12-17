@@ -358,6 +358,154 @@ private func runner(
     }
 }
 
+/// Who has the keyboard, for a runner under test: the system's answers, set by hand.
+private final class Desk: Sendable {
+    struct State {
+        var front: pid_t
+        /// Whether an app that is asked forward comes.
+        var comes = true
+        var focusElsewhere = false
+        var askedForward: [pid_t] = []
+        var windowOwner: pid_t?
+        /// The app a posted mouse click brings forward.
+        var clickBringsForward: pid_t?
+        /// The app that was in front as each key event was posted.
+        var keysWentTo: [pid_t] = []
+    }
+
+    let state: Mutex<State>
+    let recorder = Recorder()
+
+    init(front: pid_t) {
+        state = Mutex(State(front: front))
+    }
+
+    var keyboard: KeyboardOwner {
+        KeyboardOwner(
+            holds: { [self] app, _ in
+                state.withLock { $0.front != app ? .notInFront : $0.focusElsewhere ? .focusElsewhere : .has }
+            },
+            bringForward: { [self] app in
+                state.withLock {
+                    $0.askedForward.append(app)
+                    if $0.comes { $0.front = app }
+                }
+            },
+            appWithWindow: { [self] _ in state.withLock { $0.windowOwner } }
+        )
+    }
+
+    /// A runner whose reply was shown the map of the app `shown`.
+    func runner(shown: pid_t?) async -> CommandRunner {
+        let runner = CommandRunner(
+            sendingEventsTo: { [self] event in
+                recorder.record(event)
+                state.withLock {
+                    if event.type == .keyDown { $0.keysWentTo.append($0.front) }
+                    if event.type == .leftMouseUp, let app = $0.clickBringsForward { $0.front = app }
+                }
+            },
+            keyboard: keyboard
+        )
+        let map = shown.map {
+            MapSnapshot(
+                app: MappedApp(processIdentifier: $0, bundleIdentifier: nil, name: nil), elements: [], version: 1,
+                isPartial: false, part: .wholeApp, removals: [], since: Instant(nanoseconds: 0)
+            )
+        }
+        await runner.beginReply(CommandContext(mapping: mapping, shownMap: map))
+        return runner
+    }
+
+    var keyEvents: [Recorder.Event] {
+        recorder.events.filter { $0.type == .keyDown || $0.type == .keyUp || $0.type == .flagsChanged }
+    }
+}
+
+/// Keys go to whichever app has the keyboard when they are posted, so none is posted until
+/// that is the app they are for (FLY-34).
+@Suite struct KeysReachOnlyTheirAppTests {
+    @Test(arguments: ["text hunter2", "press enter", "press cmd+v", "hold shift"])
+    func keysForAnAppBehindAnotherArePostedOnlyOnceItIsInFront(line: String) async {
+        let desk = Desk(front: 3)
+        let runner = await desk.runner(shown: 7)
+        let outcome = await runner.run(line: line)
+        #expect(outcome.succeeded)
+        #expect(desk.state.withLock { $0.askedForward } == [7])
+        #expect(!desk.keyEvents.isEmpty)
+        #expect(desk.state.withLock { $0.keysWentTo }.allSatisfy { $0 == 7 })
+    }
+
+    @Test(arguments: ["text hunter2", "press enter", "press cmd+v", "hold shift"])
+    func whenTheAppDoesNotComeForwardTheLineFailsAndNothingIsPosted(line: String) async {
+        let desk = Desk(front: 3)
+        desk.state.withLock { $0.comes = false }
+        let runner = await desk.runner(shown: 7)
+        let outcome = await runner.run(line: line)
+        #expect(outcome.failure?.kind == .appNotInFront)
+        #expect(outcome.failure?.message.contains("hunter2") == false)
+        #expect(desk.recorder.events.isEmpty)
+        #expect(await runner.finishReply().failed)
+    }
+
+    @Test func aPasswordIsNotTypedWhenItsFieldLostTheKeyboard() async {
+        let desk = Desk(front: 7)
+        desk.state.withLock { $0.focusElsewhere = true }
+        let runner = await desk.runner(shown: 7)
+        let outcome = await runner.run(line: "text hunter2")
+        #expect(outcome.failure?.kind == .keyboardElsewhere)
+        #expect(desk.recorder.events.isEmpty)
+    }
+
+    @Test func anAppInFrontIsNotAskedForward() async {
+        let desk = Desk(front: 7)
+        let runner = await desk.runner(shown: 7)
+        #expect(await runner.run(line: "text a").succeeded)
+        #expect(desk.state.withLock { $0.askedForward }.isEmpty)
+    }
+
+    @Test func keysAfterARealClickWaitForTheAppItLandsIn() async {
+        let desk = Desk(front: 3)
+        desk.state.withLock {
+            $0.windowOwner = 9
+            $0.clickBringsForward = 9
+        }
+        let runner = await desk.runner(shown: 3)
+        #expect(await runner.run(line: "click 400,300").succeeded)
+        #expect(await runner.run(line: "text a").succeeded)
+        #expect(desk.state.withLock { $0.keysWentTo } == [9])
+        #expect(desk.state.withLock { $0.askedForward }.isEmpty)
+    }
+
+    @Test func keysAfterARealClickAreNotPostedWhenItsAppDidNotComeForward() async {
+        let desk = Desk(front: 3)
+        desk.state.withLock { $0.windowOwner = 9 }
+        let runner = await desk.runner(shown: 3)
+        #expect(await runner.run(line: "click 400,300").succeeded)
+        let outcome = await runner.run(line: "text a")
+        #expect(outcome.failure?.kind == .appNotInFront)
+        #expect(desk.keyEvents.isEmpty)
+        // A click that was only expected to bring the app forward does not force it.
+        #expect(desk.state.withLock { $0.askedForward }.isEmpty)
+    }
+
+    @Test func afterAShortcutThatCanMoveTheKeyboardNoAppIsForcedForward() async {
+        let desk = Desk(front: 7)
+        let runner = await desk.runner(shown: 7)
+        #expect(await runner.run(line: "press cmd+tab").succeeded)
+        desk.state.withLock { $0.front = 3 }
+        #expect(await runner.run(line: "text a").succeeded)
+        #expect(desk.state.withLock { $0.askedForward }.isEmpty)
+    }
+
+    @Test func withNoAppKnownKeysGoOutAsTheyAre() async {
+        let desk = Desk(front: 3)
+        let runner = await desk.runner(shown: nil)
+        #expect(await runner.run(line: "text a").succeeded)
+        #expect(desk.state.withLock { $0.askedForward }.isEmpty)
+    }
+}
+
 @Suite struct QuietPeriodTests {
     private let settings: HandsSettings = {
         var settings = HandsSettings()
