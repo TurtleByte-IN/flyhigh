@@ -8,8 +8,12 @@ speed bench. The tracker is Linear, team FlyHigh (key `FLY`).
 
 Decided by Tilak on 17 December 2026.
 
-- Open source under MIT. Users bring their own model key. Nothing is paid. There is no server of
-  ours.
+- Open source under MIT. Users bring their own model key, or use a subscription they already
+  pay for where its vendor allows that in another app: a ChatGPT plan through OpenAI's Sign in
+  with ChatGPT (FLY-13), and a Claude plan through the user's own installed Claude Code, as a
+  slower route (FLY-14). Neither is built yet. Google allows no such route, so Gemini takes a
+  key. Never reuse a vendor's own sign-in in a way its terms forbid. Nothing is paid. There is
+  no server of ours.
 - macOS 26 or later, Apple silicon only.
 - One native Swift app in one process. No Python, no helper daemon talking over a local socket.
 - The model sits behind one module. Which model runs (OpenAI, Claude, Gemini, a local model) is a
@@ -52,7 +56,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 |---|---|---|---|
 | `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A real stream of the main display, frame timing only; no pixels handed out, no encoding yet |
 | `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis | Interface only |
-| `Model` | Talking to model providers | Any provider SDK or type, `URLSession`, Network | Interface only |
+| `Model` | Talking to model providers, and the user's model keys | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; the always-listening engine is not built |
 | `Hands` | Posting input, accessibility actions | ApplicationServices, `CGEvent`, `AXUIElement`, the Accessibility permission | Pointer moves, clicks and typing through `CGEvent`; no accessibility actions yet |
 | `Safety` | Rules, stop, takeover | | Interface only |
 | `Overlay` | FlyHigh's pointer and drawings | | Interface only |
@@ -140,6 +144,75 @@ uptime clock (`Clocks.Instant`), which is the same in every process:
   with the machine and the date. A change that claims to be faster shows runs from before and
   after on the same Mac.
 
+## The model connection
+
+`Model` turns one turn (a request, a frame, the live map, what ran, the clock) into a stream of
+command lines from the model the settings choose. The rest of FlyHigh sees `TurnEngine`,
+`TurnInput`, `ModelEvent`, `ModelSettings`, `ModelKeyStore` and `KeyCheck`, and no provider's
+words.
+
+- **Providers.** One file each under `Sources/Model/Providers/`, each a plain HTTPS client that
+  reads server-sent events: OpenAI's Responses API, Anthropic's Messages API, Gemini's
+  `streamGenerateContent`, and Chat Completions for any OpenAI-compatible server (a local model).
+  A new provider is one more type that conforms to `Provider`. Each file names the vendor pages
+  its request and its events were taken from.
+- **Plain text, not computer tools.** Every provider is asked for text lines. The vendors'
+  built-in computer tools answer with a whole call and want a screenshot back per call, which is
+  the loop FlyHigh exists to avoid (docs/research/skydive-study.md, 5.3).
+- **The grammar is taught in one place:** `Sources/Model/SystemPrompt.swift`. It must stay
+  byte-for-byte stable, because providers cache a prompt by its prefix. Nothing that varies goes
+  into it; what varies is written per turn by `TurnText`. When the grammar changes, the prompt
+  and the parsers (`Commands` in Hands, the drawing parser in Overlay) change together, and a
+  test holds the prompt to the agreed lines.
+- **`Model` parses nothing.** It hands out each line as `ModelEvent.commandLine` the moment its
+  line break arrives. A line is never handed out twice: a repeated stream event is dropped, and
+  a request is sent again (once) only while no line of its reply has been handed out.
+- **One engine is one task.** Each `respond(to:)` adds a turn. OpenAI is sent only the new turn
+  (`previous_response_id`), which makes OpenAI keep the task's requests on its servers; the
+  setting `continuesFromStoredResponse` turns that off. The others are sent the conversation
+  again and cache it by prefix. Frames are dropped in batches (`framesKept`), so the start of a
+  conversation stays the same between drops and the caches keep matching.
+- **Cancelling.** `TurnEngine.cancel()`, a newer `respond(to:)`, or dropping the stream stops a
+  reply at once.
+- **Settings** are `ModelSettings`, one JSON value in `UserDefaults` under
+  `flyhigh.model.settings`: the choice of model, OpenAI's service tier (default: send none, so
+  the user's own OpenAI project setting decides), how much the model thinks (default off),
+  the output limit, frames kept, the local server's address.
+- **Keys** live in the macOS Keychain (`KeychainKeyStore`, one generic password per provider,
+  service `in.turtlebyte.flyhigh.model-key`), never in a file, a default or a log. Text a
+  provider sends back is scrubbed of the key before it leaves the module. `KeyCheck` tests a key
+  by listing the provider's models. Keychain calls block: never call them on the main thread.
+- **Cost.** Each reply ends with `ModelEvent.usage`: token counts and an estimated price from
+  the table in `Pricing.swift`, which names the vendor pages and the date its prices were read.
+  A model that is not in the table has no estimate.
+
+### Tests, the live check and the model bench
+
+- `make test` runs offline against streams in `Tests/ModelTests/Streams/`. They were written
+  from the vendors' documented event shapes, not captured: replace one when a captured stream
+  differs.
+- The live check makes one real request per provider whose key is in the environment, with a
+  drawn picture, and expects a click inside the drawn button:
+  `FLYHIGH_LIVE=1 swift test --filter Live`. It reads `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and
+  `GEMINI_API_KEY` from the environment. Our own test keys belong in Doppler: put `doppler run --`
+  in front, never a key on the command line or in a file.
+- The Keychain test writes to the login keychain of whoever runs it, so it is also opt-in:
+  `FLYHIGH_KEYCHAIN_TEST=1 swift test --filter Keychain`.
+- The model bench times real providers with a screenshot taken when it starts. It clicks and
+  types nothing; every request is billed to the key:
+  `make bench ARGS='model'`, with the keys in the environment as above. By default it asks
+  every provider whose key is present, and OpenAI once in Fast mode and once in Standard.
+  `make bench ARGS='model --help'` lists the options.
+
+| Name | From → to |
+|---|---|
+| `model_first_token_ms` | The request was sent → the first text of the reply arrived |
+| `model_first_command_ms` | The request was sent → the first whole command line arrived: when the hands could start |
+| `model_reply_ms` | The request was sent → the reply ended |
+
+  The row marked `warm` is the first request: it pays for the connection and fills the
+  provider's cache, and is left out of the percentiles.
+
 ## CI
 
 - FlyHigh's jobs run on GitHub's own macOS machines. Tilak decided this on 17 December 2026 as an
@@ -150,7 +223,8 @@ uptime clock (`Clocks.Instant`), which is the same in every process:
   17 December 2026, https://github.com/actions/runner-images). So CI builds with an older Swift
   than this Mac's 6.4: code must compile from Swift 6.2 up.
 - The runner has no signing identity and no Screen Recording or Accessibility grant. CI never
-  runs the bench or anything that captures the screen or posts input.
+  runs the bench or anything that captures the screen or posts input, and never the live check
+  or the Keychain test: it has no model keys.
 
 ## Private material
 
@@ -176,3 +250,18 @@ by git and must never be committed or published.
   the keyboard when they are dispatched, which is still the old app if the click is what brings
   the target forward. Wait until the target has the keyboard before typing into it.
 - AppKit gives a window's first text field the keyboard focus as the window opens.
+- OpenAI's Responses API caches top-level `instructions` poorly: on models from GPT-6.2 they are
+  appended after the input and billed uncached on every request, and they do not carry over
+  with `previous_response_id`. Reusable instructions go in a `developer` message at the start
+  of `input` (https://developers.openai.com/api/docs/guides/prompt-caching, read 17 December
+  2026). `Model` does this.
+- Prompt caches have a minimum size: 1,024 tokens at OpenAI, 4,096 for Gemini 4 (the two caching
+  guides, same date). FlyHigh's system prompt alone is below both, so the first turn of a task
+  is not cached; later turns are, once the conversation has grown past the minimum.
+- `detail: "original"` on an OpenAI image keeps the picture's own size, which coordinates need;
+  an image above 30,000 patches is rejected, not shrunk
+  (https://developers.openai.com/api/docs/guides/images-vision). Whoever encodes frames must
+  keep them under the providers' limits; `Model` sends what it is given.
+- Anthropic's Claude 5 models think unless told not to, and Claude Sonnet 5.5 rejects
+  `thinking: disabled`; its lowest setting is `between_tools`
+  (https://platform.claude.com/docs/en/build-with-claude/thinking).

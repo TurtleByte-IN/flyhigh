@@ -17,15 +17,20 @@ import Model
 @MainActor
 struct Bench {
     static func main() async {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        let model = arguments.first == "model"
         do {
-            let arguments = Array(CommandLine.arguments.dropFirst())
+            if model {
+                try await ModelBench.run(Array(arguments.dropFirst()))
+                return
+            }
             if arguments.contains("--help") {
                 print(BenchOptions.usage)
                 return
             }
             try await run(BenchOptions.parse(arguments))
         } catch let error as BenchOptions.UsageError {
-            fail("\(error)\n\n\(BenchOptions.usage)", code: 64)
+            fail("\(error)\n\n\(model ? ModelBench.Options.usage : BenchOptions.usage)", code: 64)
         } catch {
             fail("flyhigh-bench: \(error)", code: 1)
         }
