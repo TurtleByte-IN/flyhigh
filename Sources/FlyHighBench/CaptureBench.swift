@@ -256,7 +256,7 @@ enum CaptureBench {
 }
 
 /// A decoded still, to look single pixels up in by screen point.
-private struct Picture {
+struct Picture {
     let image: CGImage
     let geometry: FrameGeometry
 

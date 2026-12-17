@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Only invoked by vm-test: all input, windows and screenshots stay in its disposable guest.
+set -euo pipefail
+source Scripts/vm-lib.sh
+: "${VM:?}" "${GUEST_RESULTS:?}"
+bench="$GUEST_BUILD/flyhigh-bench"
+
+preview() {
+    local name="$1" flag="$2"
+    local fifo="/tmp/overlay-$name" log="/tmp/overlay-$name.log"
+    guest /usr/bin/mkfifo "$fifo"
+    guest /usr/bin/touch "$log"
+    guest_sh "exec 3<>'$fifo'; '$bench' overlay preview $flag <&3 >'$log' 2>&1" &
+    local pid=$!
+    if ! within 15 guest /usr/bin/grep -q 'Overlay preview ready' "$log"; then
+        guest /bin/cat "$log"
+        fail "$name preview did not appear"
+    fi
+    guest_screenshot "$name"
+    guest_sh "echo done >'$fifo'"
+    wait "$pid"
+    guest /bin/rm "$fifo" "$log"
+}
+preview light ''
+preview dark --dark
+guest "$bench" overlay --runs 100 --output "$GUEST_RESULTS/timing.json"

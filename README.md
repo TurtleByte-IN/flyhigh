@@ -11,6 +11,12 @@ is the part that hears you: it turns speech into text on your Mac, with nothing 
 The app does not use them yet: it does not listen, understand or act. Do not install it
 expecting an assistant.
 
+`make vm-test ARGS=overlay` tries FlyHigh's separate feather pointer and on-screen notes
+inside a virtual Mac. It types only in the guest, compares input times with and without
+Quill, and saves light and dark previews. Guest timings are not real Mac speed measurements.
+The command bar is not connected to the overlay yet. Hover over a mark to reveal its ×.
+Right-click the × for Clear all.
+
 ## What you need
 
 - A Mac with Apple silicon, on macOS 26 or later.

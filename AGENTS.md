@@ -78,7 +78,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 | `Hands` | The live map of the front app, carrying out commands, watching the user's own input, telling which permission prompts are on screen | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
 | `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (macOS's permission prompts, off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
-| `Overlay` | FlyHigh's pointer and drawings | | Interface only |
+| `Overlay` | FlyHigh's pointer and drawings | | Quill, drawing parser, marks and text answers over each display |
 | `Clocks` | Timing | | The uptime clock, the names of what is measured, percentiles |
 
 - `Scripts/check-boundaries` fails when a framework in the third column is used outside its
@@ -96,6 +96,25 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 - Coordinates that cross a module boundary are global display coordinates: origin at the top
   left of the main display, in points. AppKit's bottom-left coordinates stay inside the code that
   talks to AppKit.
+
+## Showing the agent
+
+Open `DesktopOverlay` before `ScreenStream.start`. The loop must require `ownWindowsHidden`
+before sending a frame to a model. Supply `SecureRegions` in global points and call `refresh()`
+on every change (nil suppresses all content). Pass the sent `FrameGeometry` as `DrawingFrame`
+and its live-map centres in frame pixels to `DrawingParser`. Apply `.draw` with `show`, `.clear`
+with `removeAll`, and send `say` text to `say(_:on:)`. Reject a `DrawingError` like a failed action.
+Call `close()` at session end.
+
+Forward `CommandRunner.pointer` through `PointerSink.posted`: map `.moved` to `.sampledMove`
+and the other phases by name with their `location`. Hands already interpolates the samples
+at `HandsSettings.cursorSpeed`; do not start another glide for each one. Set `systemCursor`
+from `takesOverPointer`. Standalone destination previews use `OverlaySettings.speed`
+(`flyhigh.overlay.settings`). Run `make vm-test ARGS=overlay` for the guest-only bench and
+light/dark screenshots. Guest times cannot be compared to a real Mac.
+Send `.paused` at takeover and `.waiting` while waiting. No producer awaits a frame.
+Window policy follows Apple's [nonactivating panels](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/nonactivatingpanel)
+and [collection behavior](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct).
 
 ## Seeing the screen
 

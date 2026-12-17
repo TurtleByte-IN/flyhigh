@@ -11,10 +11,10 @@ final class FixtureProcess {
     private let process = Process()
     private let standardInput = Pipe()
 
-    init(executable: URL) throws {
+    init(executable: URL, focusField: Bool = false) throws {
         let output = Pipe()
         process.executableURL = executable
-        process.arguments = ["--exit-with-parent"]
+        process.arguments = ["--exit-with-parent"] + (focusField ? ["--focus-field"] : [])
         process.standardOutput = output
         process.standardInput = standardInput
         (events, continuation) = Events.makeStream()
