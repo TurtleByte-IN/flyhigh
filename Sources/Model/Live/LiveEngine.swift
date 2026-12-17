@@ -344,18 +344,25 @@ actor LiveCore {
         (liveMap, heldKeys, turnClock) = (turn.liveMap, turn.heldKeys, turn.clock ?? turnClock)
         stateIsNew = false
         await startStreaming()
+        var carried: EncodedFrame?
         if let newFrame = turn.frame {
             frame = newFrame
-            frameIsNew = true
-            await sendFrame(force: true)
+            if provider.turnsCarryFrames {
+                carried = newFrame
+                frameIsNew = false
+                frameSentAt = clock.now
+            } else {
+                frameIsNew = true
+                await sendFrame(force: true)
+            }
         }
-        await ask(TurnText.render(turn))
+        await ask(TurnText.render(turn), frame: carried)
     }
 
-    private func ask(_ text: String) async {
+    private func ask(_ text: String, frame: EncodedFrame? = nil) async {
         lastActivity = clock.now
         asked = clock.now
-        await send(.turn(text))
+        await send(.turn(text, frame))
     }
 
     private func remember(_ samples: [Int16]) {
@@ -597,7 +604,7 @@ actor LiveCore {
                 and have run or are running:
                 \(lines)
                 Carry on from there. Do not write those lines again.
-                """))
+                """, nil))
         } else if !utterance.isEmpty {
             let audio = utterance
             await send(.speechStarted)

@@ -705,13 +705,16 @@ services it can drive, which it cannot and why, their prices and the cost of an 
   the last speech, reply or result, and keeps the half second before `speechStarted`, so a
   request keeps its first word. The connection stays open meanwhile, which neither vendor
   charges for, so the default costs no speed. `always` sends everything.
-- **Settings** are `LiveSettings`, the `live` field of `ModelSettings`. The models offered
-  first are `ModelChoice.suggestedLive`: GPT-Realtime-2.1 and Gemini Live 1. GPT-Realtime-2.1
-  mini is not offered: it did not keep to the grammar.
-- **Checked against the real services, 17 December 2026.** GPT-Realtime-2.1 passed the live
-  check three times running: a typed request with a frame, and a recorded spoken request with
-  each kind of speech detection. Gemini Live 1 has not run: Google refused the key's project
-  until billing is set up.
+- **Settings** are `LiveSettings`, the `live` field of `ModelSettings`. The one model offered
+  first is GPT-Realtime-2.1 (`ModelChoice.suggestedLive`). The other two run when set by hand
+  and are not offered: GPT-Realtime-2.1 mini did not keep to the grammar, and Gemini Live 1
+  writes coordinates on a scale of 0 to 1000 instead of frame pixels (FLY-29).
+- **Checked against the real services, 17 December 2026.** The live check passes on
+  GPT-Realtime-2.1 and on Gemini Live 1: a typed request with a frame, and a recorded spoken
+  request with each kind of speech detection. For Gemini the typed check accepts the click on
+  its 0 to 1000 scale; it only shows that the model saw the frame.
+- **Gemini is sent a typed turn's frame inside the turn.** A frame streamed just ahead of the
+  text was not seen by the model.
 - **Tests.** `LiveEngineTests` replays recorded sessions (`Streams/live-*.session`, format in
   `Streams/README.md`) through a scripted socket. The live check opens a real session per
   service whose key is present, with a typed request and with a recorded spoken one:
@@ -742,8 +745,9 @@ its options.
   out: it pays for the connection and the speech model.
 - The live connection is opened before the phrase plays, as the app keeps it open.
 
-On a Mac17,8, macOS 27.2.1, 17 December 2026, OpenAI only, three runs of each of four phrases
-(12 per way), a 1280 by 720 screenshot, Terra in Fast mode. Milliseconds from the last sound:
+On a Mac17,8, macOS 27.2.1, 17 December 2026, three runs of each of four phrases (12 per way),
+a 1280 by 720 screenshot. Terra ran in Fast mode with thinking off; Gemini 4 Hydrogen with
+thinking `low`, because it refuses `off` (FLY-28). Milliseconds from the last sound:
 
 | Way | Model | Valid replies | First command p50 / p95 | Reply end p50 / p95 |
 |---|---|---|---|---|
@@ -752,17 +756,27 @@ On a Mac17,8, macOS 27.2.1, 17 December 2026, OpenAI only, three runs of each of
 | `live/service` | GPT-Realtime-2.1 | 12/12 | 1638 / 2118 | 1723 / 2250 |
 | `live/push` | GPT-Realtime-2.1 | 12/12 | 1090 / 1799 | 1136 / 1799 |
 | `live/hearing` | GPT-Realtime-2.1 | 12/12 | 1676 / 2423 | 1802 / 2423 |
+| `turn/open` | Gemini 4 Hydrogen | 12/12 | 3573 / 4469 | 3573 / 4469 |
+| `turn/push` | Gemini 4 Hydrogen | 12/12 | 2679 / 3270 | 2679 / 3270 |
+| `live/service` | Gemini Live 1 | 12/12 | 1302 / 2391 | 1303 / 3219 |
+| `live/push` | Gemini Live 1 | 12/12 | 955 / 1064 | 955 / 1064 |
+| `live/hearing` | Gemini Live 1 | 12/12 | 1259 / 1795 | 1259 / 2982 |
 
 - **The two engines tie on OpenAI.** Push to talk: 1090 ms live against 1108 ms turn-based.
-  Open listening: 1638 against 1677. What decides the wait is how the end of speech is found
-  (about 550 ms more for any pause detection than for a key coming up), not the engine. So the
-  default stays the turn-based engine with Terra.
-- **The live engine cost about 2.7 times as much per request:** $0.312 for its 36 measured
-  requests ($0.0087 each) against $0.076 for the turn-based engine's 24 ($0.0032 each), by the
-  engines' own estimates.
-- With 12 runs a way, a p95 is the slowest run. A "valid" reply holds only lines that start
-  with a verb of the grammar; one Realtime reply clicked at 1400,860 in a 1280 by 720 frame,
-  which this count does not catch.
+  Open listening: 1638 against 1677. What decides the wait there is how the end of speech is
+  found (about 550 ms more for a pause than for a key coming up), not the engine.
+- **On Gemini the live engine is far ahead:** 955 against 2679 ms with push to talk, 1302
+  against 3573 with open listening. Gemini Live 1 with push to talk was the fastest of all.
+- **Speed is not the whole answer for Gemini Live 1.** "Valid" only says every line starts
+  with a verb of the grammar. Among its lines were `click 670, 962` and `click 41 121` (not
+  the grammar's `X,Y`), `open -a Finder`, `hotkey desktop`, and coordinates on its 0 to 1000
+  scale. With push to talk it heard "Stop" as "star" three times out of three and clicked.
+- **So the default stays the turn-based engine with Terra.** On OpenAI the live engine gains
+  no time and cost about 2.7 times as much per request: $0.312 for its 36 measured requests
+  ($0.0087 each) against $0.076 for the turn-based engine's 24 ($0.0032 each), by the engines'
+  own estimates. On Gemini it gains time, but its commands cannot be trusted yet.
+- With 12 runs a way, a p95 is the slowest run. One Realtime reply clicked at 1400,860 in the
+  1280 by 720 frame.
 
 ## Safety
 

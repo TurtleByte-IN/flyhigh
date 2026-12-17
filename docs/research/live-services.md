@@ -13,7 +13,7 @@ map, the clock, what ran), and gives its answer in a form that holds command lin
 |---|---|---|---|
 | OpenAI GPT-Realtime-2.1 | Yes, fully | It can answer in text instead of speech, streamed, so lines run as they arrive | Yes, and checked against the service |
 | OpenAI GPT-Realtime-2.1 mini | The API allows it; the model does not manage | The same API, but it did not keep to the grammar | Works as a setting, not offered |
-| Google Gemini Live 1 | Yes, with a limit | It can only speak, so the lines come as the argument of one function call, whole | Yes, not yet run against the service |
+| Google Gemini Live 1 | Yes, with limits | It can only speak, so the lines come as the argument of one function call, whole. It writes coordinates on a scale of 0 to 1000 | Yes, checked against the service; not offered |
 | OpenAI GPT-Live-1.1 | No | It takes no picture and hands every task to a second model | No |
 | Google Gemini Live Duplex 1 | No | It takes no text during a session, and Google says not to leave it on | No |
 
@@ -128,8 +128,19 @@ the service's own detection, so the service's is the default. The numbers are in
   the drawn button (600,230 and 382,218 for a button spanning 340 to 460 by 220 to 280) or
   wrote no click, and twice it wrote lines that are not commands: `open NAME Safari` and
   `doneopen NAME "Safari"`. It is left out of the models offered.
-- **Gemini Live 1** has not run. Google answered: "The Gemini API free tier is not available
-  for this project", and asks for billing to be set up for the key's project.
+- **Gemini Live 1** passes the live check, typed and spoken, with both kinds of speech
+  detection, and was the fastest in the bench (955 ms from the end of speech to the first
+  command with push to talk). Three things stand against offering it yet:
+  - It writes coordinates on a scale of 0 to 1000 across and down, not in frame pixels, also
+    when told to use pixels: `click 500,500` for a button at 400,250 in an 800 by 500 frame,
+    and `click 170,819` for one at 160,410. Who converts is open (FLY-29).
+  - Some of its lines are not the grammar's: `click 670, 962`, `click 41 121`,
+    `open -a Finder`, `hotkey desktop`.
+  - A frame streamed just before a typed turn was not seen; the engine now puts the frame
+    inside the turn. With push to talk it heard "Stop" as "star" three times out of three.
+- **Google refused the test key at first** with "The Gemini API free tier is not available for
+  this project". The key's project had to be on the paid tier, and that took some minutes to
+  take effect after billing was set up.
 
 ## Sign in with ChatGPT cannot use these models
 
@@ -142,9 +153,8 @@ on OpenAI therefore needs an API key; a ChatGPT plan can only drive the turn-bas
 
 ## Not checked
 
-- Gemini's event shapes were taken from the pages above, and its recorded sessions
-  (`Tests/ModelTests/Streams/live-gemini-*.session`) were written from them, not captured.
-  OpenAI's were written the same way and then held against the real service by the live check.
-- Gemini's `input` event is documented by its field (`content`) and not by an example; the
-  engine sends the Interactions API's text content, `[{"type": "text", "text": …}]`.
+- The recorded sessions the tests replay (`Tests/ModelTests/Streams/live-*.session`) were
+  written from the pages above, not captured. The live check then held the same code against
+  both real services.
+- Whether Gemini 4 Hydrogen, in the turn-based engine, also answers on a 0 to 1000 scale.
 - How Gemini Live 1 counts silent audio that is streamed to it.

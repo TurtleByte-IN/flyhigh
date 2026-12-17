@@ -83,11 +83,17 @@ struct LiveSessionLiveTests {
         let reply = try await collect(engine.respond(to: turn))
 
         #expect(reply.end == .completed)
-        // The rectangle spans 340...460 across and 220...280 down.
+        // The rectangle spans 340...460 across and 220...280 down, in the middle of 800 by 500.
         let click = try #require(reply.lines.first { $0.hasPrefix("click ") }, "no click in \(reply.lines)")
         let numbers = click.dropFirst(6).prefix { $0 != " " }.split(separator: ",").compactMap { Int($0) }
         try #require(numbers.count == 2, "not a pixel click: \(click)")
-        #expect((340...460).contains(numbers[0]) && (220...280).contains(numbers[1]), "clicked outside: \(click)")
+        if target.choice.providerID == .google {
+            // Gemini Live answers on a scale of 0 to 1000 across and down, not in pixels: the
+            // same rectangle is 425...575 by 440...560 there. This only checks that it saw it.
+            #expect((425...575).contains(numbers[0]) && (440...560).contains(numbers[1]), "clicked outside: \(click)")
+        } else {
+            #expect((340...460).contains(numbers[0]) && (220...280).contains(numbers[1]), "clicked outside: \(click)")
+        }
         #expect(reply.usage?.firstTokenMilliseconds != nil)
     }
 

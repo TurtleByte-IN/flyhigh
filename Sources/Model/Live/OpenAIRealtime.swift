@@ -23,6 +23,7 @@ struct OpenAIRealtime: LiveProvider {
     /// The pages state no rate for images. Each one is a conversation item the model reads
     /// again with every reply, so more than one a second buys nothing.
     let maxFramesPerSecond = 1.0
+    let turnsCarryFrames = false
     /// Five minutes short of the 60-minute limit.
     let connectionLimitSeconds = 55.0 * 60
 
@@ -111,7 +112,7 @@ struct OpenAIRealtime: LiveProvider {
                 let id = nextID("state")
                 defer { state = id }
                 return (state.map { [delete($0)] } ?? []) + [item(id: id, part: ["type": "input_text", "text": text])]
-            case .turn(let text):
+            case .turn(let text, _):
                 return [self.text(text), LiveWire.json(["type": "response.create"])]
             case .speechStarted:
                 return detectsOnDevice ? [LiveWire.json(["type": "input_audio_buffer.clear"])] : []

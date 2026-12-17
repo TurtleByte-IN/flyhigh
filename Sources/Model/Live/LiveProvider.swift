@@ -7,8 +7,9 @@ enum LiveAction: Sendable, Equatable {
     case frame(EncodedFrame)
     /// The clock, held keys and live map, replacing the state sent before. Asks for no reply.
     case state(String)
-    /// Text the model must answer: a typed request, or what ran since its last reply.
-    case turn(String)
+    /// Text the model must answer: a typed request, or what ran since its last reply. The
+    /// frame is set only for a provider whose `turnsCarryFrames` is true.
+    case turn(String, EncodedFrame?)
     /// On-device detection: the user started, or stopped, speaking.
     case speechStarted
     case speechEnded
@@ -56,6 +57,8 @@ protocol LiveProvider: Sendable {
     var id: ProviderID { get }
     /// Frames sent faster than this are wasted or refused.
     var maxFramesPerSecond: Double { get }
+    /// Whether a typed turn holds its frame itself, instead of the frame being sent ahead.
+    var turnsCarryFrames: Bool { get }
     /// A connection is replaced before it gets this old, between two requests.
     var connectionLimitSeconds: Double { get }
     func connection(model: String, key: String) throws(ModelError) -> URLRequest

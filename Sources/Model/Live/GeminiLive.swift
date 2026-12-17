@@ -23,6 +23,9 @@ import Foundation
 struct GeminiLive: LiveProvider {
     let id = ProviderID.google
     let maxFramesPerSecond = 1.0
+    /// A frame streamed just ahead of a typed turn was not seen by the model (a click at
+    /// 100,200 for a button at 400,250, 17 December 2026); inside the turn it is.
+    let turnsCarryFrames = true
     /// Google asks for a reconnect itself before a connection's 60 minutes are over
     /// (`interaction.requires_reconnection`); this is only the backstop.
     let connectionLimitSeconds = 55.0 * 60
@@ -125,13 +128,20 @@ struct GeminiLive: LiveProvider {
                     "event_type": "interaction.update",
                     "system_instruction": instruction + "\n\nCURRENT STATE\n" + text,
                 ])]
-            case .turn(let text):
+            case .turn(let text, let frame):
                 muted = false
+                let picture = frame.flatMap { $0.mediaType == "image/jpeg" ? $0 : nil }
                 guard !pending.isEmpty else {
-                    return [LiveWire.json(["event_type": "input", "content": [["type": "text", "text": text]]])]
+                    var content: [[String: Any]] = []
+                    if let picture {
+                        content.append(["type": "image", "mime_type": "image/jpeg", "data": picture.data.base64EncodedString()])
+                    }
+                    content.append(["type": "text", "text": text])
+                    return [LiveWire.json(["event_type": "input", "content": content])]
                 }
                 defer { pending = [] }
-                return pending.map { result($0, isError: false, text: text) }
+                // A function's result holds no picture, so the frame goes ahead of it.
+                return (picture.map { encode(.frame($0)) } ?? []) + pending.map { result($0, isError: false, text: text) }
             case .speechStarted:
                 muted = false
                 return detectsOnDevice ? [LiveWire.json(["event_type": "input.audio.activity_start"])] : []

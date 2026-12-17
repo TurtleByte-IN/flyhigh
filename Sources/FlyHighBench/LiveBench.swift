@@ -40,6 +40,7 @@ enum LiveBench {
         /// Models to use instead of the suggested ones, for one provider.
         var liveModel: String?
         var turnModel: String?
+        var turnReasoning = ModelSettings.Reasoning.off
         var runs = 5
         var samples = "Tests/HearingTests/Samples"
         var frame: String?
@@ -57,6 +58,8 @@ enum LiveBench {
                                   repeat for several (default: all five)
               --live-model ID     the live model, with exactly one --provider
               --turn-model ID     the turn-based model, with exactly one --provider
+              --turn-reasoning L  how much the turn-based model thinks: off, low, medium, high
+                                  (default off)
               --runs N            measured runs of each phrase (default 5), after one unmeasured
               --samples PATH      the recordings and their phrases.json
                                   (default Tests/HearingTests/Samples)
@@ -99,6 +102,12 @@ enum LiveBench {
                     ways.append(way)
                 case "--live-model": options.liveModel = try value()
                 case "--turn-model": options.turnModel = try value()
+                case "--turn-reasoning":
+                    let name = try value()
+                    guard let level = ModelSettings.Reasoning(rawValue: name) else {
+                        throw .init(description: "unknown reasoning level \(name)")
+                    }
+                    options.turnReasoning = level
                 case "--runs": options.runs = try count(atLeast: 1)
                 case "--samples": options.samples = try value()
                 case "--frame": options.frame = try value()
@@ -259,6 +268,7 @@ enum LiveBench {
         } else {
             settings.choice = openAI ? .terra : .hydrogen
             if let model = options.turnModel { settings.choice.model = model }
+            settings.reasoning = options.turnReasoning
             // Our own OpenAI usage runs in Fast mode.
             settings.openAIServiceTier = .fast
             // Every run is a new conversation, so nothing is stored to continue from.
