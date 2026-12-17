@@ -43,6 +43,7 @@ Decided by Tilak on 17 December 2026.
 | `make test` | Runs the tests (`swift test`) |
 | `make bench` | Runs the speed bench; options go in `ARGS`, for example `make bench ARGS='--runs 50'` |
 | `make bench ARGS='hands'` | Runs the Hands bench: every command of the grammar, and the live map |
+| `make bench-hearing` | Times speech to text on the recorded phrases; options go in `ARGS` |
 | `make check` | Everything a pull request must pass: module boundaries, tests, app build |
 | `make project` | Generates `FlyHigh.xcodeproj`, to open in Xcode |
 
@@ -56,7 +57,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 | Module | Owns | Only it may use | State |
 |---|---|---|---|
 | `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A stream of one display, scaled on the graphics chip to the picture a model is sent; what changed per frame; stills as JPEG or HEIC with masked rectangles; one-app mode; thumbnails of other displays |
-| `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis | Interface only |
+| `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis, the Microphone permission | Microphone capture with echo cancellation, speech to text on the Mac, open listening and push to talk, mute, the raw 16 kHz stream. The app does not use it yet |
 | `Model` | Talking to model providers, and the user's model keys | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; the always-listening engine is not built |
 | `Hands` | The live map of the front app, carrying out commands, watching the user's own input | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
@@ -208,12 +209,91 @@ tells them apart before either parser runs.
 ## Permissions
 
 - FlyHigh needs Screen Recording (`Capture.ScreenRecordingPermission`) and Accessibility
-  (`Hands.AccessibilityPermission`). Each reports its state without prompting and carries the
-  link that opens its pane of System Settings. The app's menu shows both.
+  (`Hands.AccessibilityPermission`), and for voice the Microphone
+  (`Hearing.MicrophonePermission`). Each reports its state without prompting and carries the
+  link that opens its pane of System Settings. The app's menu shows all three.
+- The microphone also needs the `com.apple.security.device.audio-input` entitlement
+  (`App/FlyHigh.entitlements`), because the app runs with the hardened runtime, and the
+  `NSMicrophoneUsageDescription` text in `App/Info.plist`.
+- Speech to text needs no permission of its own. `SpeechAnalyzer` ran in a hardened-runtime
+  app bundle with no speech-recognition usage text and the Speech Recognition permission never
+  asked for (macOS 27.2.1, 17 December 2026).
 - `make permissions` prints the app's own state as JSON. It launches the app through `open`
   because macOS answers for whichever app is responsible for a process: the app's binary run
   straight from a terminal would report the terminal's permissions.
 - For the same reason the bench and anything else run from a terminal use the terminal's grants.
+
+## Hearing
+
+`SpeechListener` is the listener the app will use. It captures the microphone, finds where a
+request starts and ends, and turns it into text on the Mac. Nothing in the module opens a
+network connection.
+
+- **Microphone.** `AVAudioEngine` with voice processing on the input node, which removes the
+  Mac's own sound from what the microphone hears. `Microphone` gives 16 kHz mono 16-bit chunks
+  of about 10 ms, each stamped with when it was captured (`Clocks.Instant`).
+- **Speech to text.** Apple's `SpeechAnalyzer` (new in macOS 26) with one of two transcribers,
+  chosen by the setting `engine`:
+  - `speech`, the default: `SpeechTranscriber` with `fastResults`. The newer model. It answers
+    about once per second of audio, got every sample right and stays silent on noise.
+  - `dictation`: `DictationTranscriber`, the model behind system dictation. Words come one by
+    one, but its first word came only about 25 ms sooner, it left a revised word in its text
+    ("flight flights") in 10 of 40 runs, and it made the word "No" out of one second of
+    digital silence.
+  The older `SFSpeechRecognizer` was not used: `DictationTranscriber` runs the same on-device
+  models (https://developer.apple.com/documentation/speech/dictationtranscriber), and
+  `SFSpeechRecognizer` can send audio to Apple unless told not to.
+- **What is downloaded.** The speech model of each language, by the system, from Apple. On this
+  Mac the English ones were already installed. `SpeechLanguages` says whether a language is
+  installed and downloads it; listening to a language that is not installed throws
+  `HearingError.speechModelMissing` and downloads nothing by itself.
+- **A request.** In open listening it starts when speech starts and ends after a pause
+  (`pauseSeconds`, 0.6 by default). Speech that resumes within `carryOnSeconds` (2 by default)
+  carries the request on: the phrases keep the request's number and hold the earlier text too,
+  which tells the caller to drop what it started and send the request again. In push to talk it
+  runs from `beginTalking()` to `endTalking()`; no key is read in this module.
+- **Only requests are transcribed.** A loudness gate and an endpointer (`VoiceActivity.swift`)
+  decide when a request is open; the transcriber gets audio only then, one session per request.
+  A request the transcriber finds no words in is dropped.
+- **Mute** stops the microphone itself, so the system's microphone indicator goes out.
+- **Language.** The first of the user's system languages that the transcriber reads, or the
+  one pinned in the setting `language`.
+- **Settings.** `HearingSettings`, stored under `flyhigh.hearing.`: `mode` (`pushToTalk` by
+  default, or `open`), `pauseSeconds`, `carryOnSeconds`, `language`, `engine`,
+  `keepsMicrophoneOpen` (push to talk: keep the microphone running between holds, on by default,
+  because starting it takes about a quarter of a second and would cut off the first word).
+- **Raw audio.** `Listener.audio()` gives the same microphone stream as 16 kHz chunks, for an
+  engine that takes audio instead of text.
+- **Errors** are `HearingError`. Two are notices that leave listening on and arrive through
+  `Listener.notices()`: `microphoneChanged` and `microphoneSilent`.
+
+### The hearing bench
+
+`make bench-hearing` plays the recordings under `Tests/HearingTests/Samples/` to the module at
+the speed they were spoken, as if they came from the microphone, with each engine and each way
+of talking. It uses no microphone, no screen and no input. The recordings are short phrases
+spoken by the system voice (`say`); `phrases.json` beside them says what each one says.
+
+| Name | From → to |
+|---|---|
+| `speech_to_first_partial_ms` | The first sound of the phrase → its first words were handed out |
+| `speech_end_to_final_ms` | The last sound of the phrase → its final text was handed out. In open listening this includes the 600 ms pause; in push to talk the key comes up as the last word ends, and it includes the 100 ms the microphone is kept on after that |
+
+- Where the speech starts and ends is read from the recording (the first and last sample above
+  1% of full scale), not from the module, so the numbers include the module's own detection.
+- The names are defined in `Clocks.HearingSpan`.
+- A one-word phrase ("Stop") is over before any partial comes; it has no first number.
+- `make bench-hearing ARGS='--microphone 10'` is a manual check instead: it listens to the real
+  microphone for ten seconds and prints what it hears.
+
+On a Mac17,8, macOS 27.2.1, 17 December 2026, five runs of each of four phrases:
+
+| Engine | Way of talking | Right | First partial p50 / p95 | End to final p50 / p95 |
+|---|---|---|---|---|
+| `speech` | open | 20/20 | 674 / 1078 ms | 643 / 669 ms |
+| `speech` | push to talk | 20/20 | 676 / 700 ms | 143 / 177 ms |
+| `dictation` | open | 15/20 | 649 / 899 ms | 631 / 651 ms |
+| `dictation` | push to talk | 15/20 | 646 / 652 ms | 129 / 145 ms |
 
 ## The speed bench
 
@@ -432,6 +512,9 @@ it imports anything but Foundation, Synchronization and `Clocks`.
 - The runner has no signing identity and no Screen Recording or Accessibility grant. CI never
   runs the bench or anything that captures the screen or posts input, and never the live check
   or the Keychain test: it has no model keys.
+- The tests that run the real transcribers skip themselves where the English speech model is
+  not installed, as on a runner. The tests of how speech is cut into requests play the
+  microphone and the transcriber by hand and run everywhere.
 
 ## Private material
 
@@ -520,3 +603,27 @@ by git and must never be committed or published.
 - Anthropic's Claude 5 models think unless told not to, and Claude Sonnet 5.5 rejects
   `thinking: disabled`; its lowest setting is `between_tools`
   (https://platform.claude.com/docs/en/build-with-claude/thinking).
+- A tap on `AVAudioEngine`'s input node delivers 4,800 frames (100 ms at 48 kHz) at a time
+  whatever buffer size is asked for; an `AVAudioSinkNode` connected to the input node is called
+  once per hardware buffer, 512 frames (about 10 ms). Measured on macOS 27.2.1 with a USB
+  microphone, 17 December 2026. `Hearing.Microphone` uses the sink node.
+- Switching voice processing on (`AVAudioIONode.setVoiceProcessingEnabled`) took 831 ms the
+  first time; starting the engine after that takes 200 to 260 ms. With it on, the input node
+  has 4 channels for a stereo microphone, all carrying the same processed signal. The Mac's own
+  speech reached the microphone at -19.6 dB of full scale without it and at -37.2 dB with it,
+  in a room at -42 dB. Same Mac and date.
+- `SpeechTranscriber` answers in steps: about once per second of audio it was given with
+  `fastResults`, about every four seconds without. So when the first words come depends on how
+  much audio went in before the speech. 0.4 s is given (`onsetPrerollSeconds` in
+  `SpeechListener.swift`, with the measurements).
+- `SpeechAnalyzer.finalize(through:)` did not return while no further audio was being fed.
+  A request is therefore one analyzer session, ended with
+  `finalizeAndFinishThroughEndOfInput()`; a new session took 2 to 6 ms once the model was loaded.
+- `SpeechDetector` with `reportResults: true` delivered no result in 6 s of audio holding
+  speech, so Hearing has its own loudness gate.
+- `AssetInventory.status(forModules:)` said `supported`, not `installed`, for a
+  `SpeechTranscriber` whose model was on the Mac and worked. Installed is read as
+  `assetInstallationRequest(supporting:)` returning `nil`.
+- Not checked: unplugging a microphone while it is in use. `Microphone` restarts capture when
+  `AVAudioEngine` posts its configuration change, as AVAudioEngine.h describes; no device was
+  unplugged to see it.

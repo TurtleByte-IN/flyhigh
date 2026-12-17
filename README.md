@@ -5,9 +5,10 @@ uses your own model key. No account, no server of ours, nothing to pay us.
 
 **FlyHigh is early.** Today it is a foundation: a menu-bar app with a placeholder command field,
 the modules the real thing is built in, fast screen capture, and speed benches. The code that
-reads what is on screen in an app and carries out commands there is built and measured, but the
-app does not use it yet: it does not listen, understand or act. Do not install it expecting an
-assistant.
+reads what is on screen in an app and carries out commands there is built and measured, and so
+is the part that hears you: it turns speech into text on your Mac, with nothing sent anywhere.
+The app does not use them yet: it does not listen, understand or act. Do not install it
+expecting an assistant.
 
 ## What you need
 
@@ -30,8 +31,9 @@ after each rebuild.
 
 ## Permissions
 
-FlyHigh needs Screen Recording, to see the screen, and Accessibility, to work your apps. Its
-menu shows the state of both and opens the right pane of System Settings. From a terminal:
+FlyHigh needs Screen Recording, to see the screen, and Accessibility, to work your apps. For
+voice it needs the Microphone; your speech is turned into text on your Mac. Its menu shows the
+state of all three and opens the right pane of System Settings. From a terminal:
 
 ```sh
 make permissions
@@ -46,6 +48,7 @@ make bench ARGS='--capture'      # screen capture alone: frame rate, encoding, i
 make bench ARGS='--help'         # its options
 make bench ARGS='hands'          # every command FlyHigh can carry out, timed, 20 runs
 make bench ARGS='hands --help'   # its options
+make bench-hearing               # times speech to text on recorded phrases
 ```
 
 The benches open a small fixture window, then move the pointer and type into it, so keep your
@@ -67,6 +70,10 @@ takes to come back. It clicks and types nothing, and every request is billed to 
 ```sh
 make bench ARGS='safety'    # time the safety rules; touches nothing
 ```
+
+The hearing bench plays short recorded phrases to the speech-to-text code and prints how long
+the first words and the final text take. It uses neither the microphone nor the pointer, so the
+Mac can be used while it runs. What it measures is in [AGENTS.md](AGENTS.md#the-hearing-bench).
 
 ## Contributing
 

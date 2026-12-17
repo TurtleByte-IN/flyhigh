@@ -1,6 +1,7 @@
 import Capture
 import Foundation
 import Hands
+import Hearing
 
 /// The permissions FlyHigh needs, as granted to this app right now.
 struct PermissionReport: Encodable {
@@ -13,6 +14,7 @@ struct PermissionReport: Encodable {
 
     let screenRecording: Entry
     let accessibility: Entry
+    let microphone: Entry
 
     static var current: PermissionReport {
         PermissionReport(
@@ -25,11 +27,16 @@ struct PermissionReport: Encodable {
                 name: "Accessibility",
                 granted: AccessibilityPermission.isGranted,
                 settingsUrl: AccessibilityPermission.settingsURL
+            ),
+            microphone: Entry(
+                name: "Microphone",
+                granted: MicrophonePermission.isGranted,
+                settingsUrl: MicrophonePermission.settingsURL
             )
         )
     }
 
-    var entries: [Entry] { [screenRecording, accessibility] }
+    var entries: [Entry] { [screenRecording, accessibility, microphone] }
 
     var json: String {
         let encoder = JSONEncoder()

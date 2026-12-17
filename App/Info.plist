@@ -26,5 +26,7 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT License</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>FlyHigh listens through the microphone so you can tell it what to do. Your speech is turned into text on this Mac.</string>
 </dict>
 </plist>
