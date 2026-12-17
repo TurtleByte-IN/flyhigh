@@ -305,7 +305,8 @@ struct LiveEngineTests {
         #expect(audio["vad_mode"] as? String == "manual")
         // State travels as the system instruction, which asks for no reply.
         let update = try #require(service.sent("interaction.update").first?["system_instruction"] as? String)
-        #expect(update.hasPrefix(SystemPrompt.text))
+        // Gemini Live writes on a scale of 0 to 1000 and is told so.
+        #expect(update.hasPrefix(SystemPrompt.text(for: .normalized(extent: 1000))))
         #expect(update.contains("CURRENT STATE") && update.contains("#1 button \"A\" 0,0,1,1"))
         let order = service.types().filter { $0 != "input.audio.append" }
         #expect(order == ["interaction.create", "interaction.update", "input.audio.activity_start", "input.audio.activity_end"])

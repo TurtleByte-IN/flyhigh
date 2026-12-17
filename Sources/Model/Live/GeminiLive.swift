@@ -61,7 +61,9 @@ struct GeminiLive: LiveProvider {
         var continuesSession: Bool { interaction != nil }
 
         private var detectsOnDevice: Bool { settings.live.speechDetection == .onDevice }
-        private var instruction: String { SystemPrompt.text + "\n\n" + LivePrompt.functionText }
+        private var instruction: String {
+            SystemPrompt.text(for: settings.choice.coordinateScale) + "\n\n" + LivePrompt.functionText
+        }
 
         mutating func open(summary: String?) -> [String] {
             ready = false

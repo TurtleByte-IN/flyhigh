@@ -28,19 +28,14 @@ struct GeminiGenerate: Provider {
             }
             return ["role": message.role == .user ? "user" : "model", "parts": parts]
         }
-        let thinking: String = switch request.settings.reasoning {
-        case .off: "MINIMAL"
-        case .low: "LOW"
-        case .medium: "MEDIUM"
-        case .high: "HIGH"
+        var generation: [String: Any] = ["maxOutputTokens": request.settings.maxOutputTokens]
+        if let level = Self.thinkingLevel(request.settings.reasoning, model: request.model) {
+            generation["thinkingConfig"] = ["thinkingLevel": level]
         }
         let body: [String: Any] = [
             "systemInstruction": ["parts": [["text": SystemPrompt.text]]],
             "contents": contents,
-            "generationConfig": [
-                "maxOutputTokens": request.settings.maxOutputTokens,
-                "thinkingConfig": ["thinkingLevel": thinking],
-            ],
+            "generationConfig": generation,
         ]
         let url = Self.base
             .appending(path: "models/\(request.model):streamGenerateContent")
@@ -56,6 +51,40 @@ struct GeminiGenerate: Provider {
 
     private static func headers(_ key: String?) -> [String: String] {
         ["x-goog-api-key": key ?? ""]
+    }
+
+    /// Which thinking levels a family of models takes, where it differs from `low`, `medium`,
+    /// `high`. From the table under "Controlling thinking" at
+    /// https://ai.google.dev/gemini-api/docs/thinking, read 17 December 2026. A level a model
+    /// does not take is refused with HTTP 400, so nothing is sent that the table does not allow.
+    private struct ThinkingLevels {
+        /// What "off" is sent as. `nil` sends no level: the model does not think unless asked.
+        var lowest: String? = "LOW"
+        var takesMedium = true
+    }
+
+    /// The first entry whose prefix the model's name starts with decides. Gemini 4 and every
+    /// name not listed take `low`, `medium` and `high` and refuse `minimal`.
+    private static let thinkingLevels: [(prefix: String, levels: ThinkingLevels)] = [
+        ("gemini-3.6-flash", ThinkingLevels(lowest: "MINIMAL")),
+        ("gemini-3.5-flash-lite", ThinkingLevels(lowest: "MINIMAL")),
+        ("gemini-3.1-flash-lite", ThinkingLevels(lowest: "MINIMAL")),
+        ("gemini-3-flash", ThinkingLevels(lowest: "MINIMAL")),
+        ("gemini-robotics-er-2", ThinkingLevels(lowest: "MINIMAL")),
+        ("gemini-3-pro", ThinkingLevels(takesMedium: false)),
+        ("gemini-2.5-flash-lite", ThinkingLevels(lowest: nil)),
+    ]
+
+    /// The `thinkingLevel` to send, or `nil` to send none. "Off" is the least the model can
+    /// think: Gemini 4 cannot think less than `low`.
+    static func thinkingLevel(_ reasoning: ModelSettings.Reasoning, model: String) -> String? {
+        let levels = thinkingLevels.first { model.hasPrefix($0.prefix) }?.levels ?? ThinkingLevels()
+        return switch reasoning {
+        case .off: levels.lowest
+        case .low: "LOW"
+        case .medium: levels.takesMedium ? "MEDIUM" : "HIGH"
+        case .high: "HIGH"
+        }
     }
 
     struct Decoder: StreamDecoder {

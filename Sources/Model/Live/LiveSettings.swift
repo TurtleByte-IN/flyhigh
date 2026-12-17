@@ -50,8 +50,9 @@ extension ModelChoice {
     /// The smaller and cheaper Realtime model. Not offered: against the real service on
     /// 17 December 2026 it did not keep to the command grammar (`docs/research/live-services.md`).
     public static let realtimeMini = ModelChoice(.openAI, model: "gpt-realtime-2.1-mini", engine: .alwaysListening)
-    /// Google's Gemini Live 1. Not offered: it writes coordinates on a scale of 0 to 1000, not
-    /// in the pixels of the frame, whatever it is told (`docs/research/live-services.md`).
+    /// Google's Gemini Live 1. It writes coordinates on a scale of 0 to 1000, which
+    /// `coordinateScale` states. Not offered: some of its lines are not the grammar's, and it
+    /// misheard a one-word request (`docs/research/live-services.md`).
     public static let geminiLive = ModelChoice(.google, model: "gemini-live-1", engine: .alwaysListening)
 
     /// The always-listening choices offered first.

@@ -39,6 +39,31 @@ import Testing
         }
     }
 
+    @Test func aModelThatWritesOnAnotherScaleIsToldSoAndTheOthersPromptIsUntouched() {
+        #expect(SystemPrompt.text(for: .framePixels) == SystemPrompt.text)
+        // Each sentence that names the scale is in the prompt exactly once, so each is replaced.
+        for sentence in SystemPrompt.pixelSentences {
+            #expect(SystemPrompt.text.ranges(of: sentence).count == 1)
+        }
+        let normalized = SystemPrompt.text(for: .normalized(extent: 1000))
+        #expect(!normalized.contains("frame pixels") && !normalized.contains("whole pixels of the frame"))
+        #expect(normalized.contains("on a scale of 0 to 1000 across the frame"))
+        #expect(normalized.contains("X,Y,W,H is the element's box on the same scale of 0 to 1000."))
+        // The grammar itself is the same.
+        #expect(normalized.contains("\nclick X,Y [left|right|middle] [COUNT]"))
+    }
+
+    @Test func everySuggestedModelStatesTheScaleItWasMeasuredToWriteIn() {
+        #expect(ModelChoice.terra.coordinateScale == .framePixels)
+        #expect(ModelChoice.haiku.coordinateScale == .framePixels)
+        #expect(ModelChoice.hydrogen.coordinateScale == .framePixels)
+        #expect(ModelChoice.realtime.coordinateScale == .framePixels)
+        #expect(ModelChoice.geminiLive.coordinateScale == .normalized(extent: 1000))
+        // What the loop builds its frame mapping with, for a 1568 by 882 frame.
+        #expect(CoordinateScale.framePixels.space(pixelWidth: 1568, pixelHeight: 882) == (1568, 882))
+        #expect(CoordinateScale.normalized(extent: 1000).space(pixelWidth: 1568, pixelHeight: 882) == (1000, 1000))
+    }
+
     // MARK: The turn's text
 
     @Test func aTurnIsWrittenAsTheLinesThePromptExplains() throws {
@@ -155,6 +180,32 @@ import Testing
         let messages = try #require(local["messages"] as? [[String: Any]])
         #expect(messages.first?["role"] as? String == "system")
         #expect(String(describing: messages.last).contains("data:image/png;base64,AAAA"))
+    }
+
+    @Test func geminiIsSentOnlyAThinkingLevelItsModelTakes() throws {
+        func level(_ model: String, _ reasoning: ModelSettings.Reasoning) throws -> String? {
+            let body = try request(ModelChoice(.google, model: model)) { $0.reasoning = reasoning }
+            let generation = try #require(body["generationConfig"] as? [String: Any])
+            return (generation["thinkingConfig"] as? [String: String])?["thinkingLevel"]
+        }
+        // Gemini 4 refuses "minimal": with thinking off, the default, it is asked for its least.
+        #expect(try level("gemini-4-hydrogen", ModelSettings().reasoning) == "LOW")
+        #expect(try level("gemini-4-hydrogen", .low) == "LOW")
+        #expect(try level("gemini-4-hydrogen", .medium) == "MEDIUM")
+        #expect(try level("gemini-4-hydrogen", .high) == "HIGH")
+        #expect(try level("gemini-4-carbon", .off) == "LOW")
+        // A name the table does not hold is treated like the newest models.
+        #expect(try level("gemini-5-later", .off) == "LOW")
+        // Models that take "minimal" are asked for it.
+        #expect(try level("gemini-3.6-flash", .off) == "MINIMAL")
+        #expect(try level("gemini-3-flash-preview", .off) == "MINIMAL")
+        #expect(try level("gemini-3.6-flash", .medium) == "MEDIUM")
+        // Gemini 3 Pro has no "medium".
+        #expect(try level("gemini-3-pro-preview", .off) == "LOW")
+        #expect(try level("gemini-3-pro-preview", .medium) == "HIGH")
+        // Gemini 2.5 Flash-Lite does not think unless asked, so off sends nothing.
+        #expect(try level("gemini-2.5-flash-lite", .off) == nil)
+        #expect(try level("gemini-2.5-flash-lite", .low) == "LOW")
     }
 
     @Test func anAddressOrModelNameThatCannotBeUsedIsRefused() {

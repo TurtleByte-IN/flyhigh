@@ -130,10 +130,12 @@ the service's own detection, so the service's is the default. The numbers are in
   `doneopen NAME "Safari"`. It is left out of the models offered.
 - **Gemini Live 1** passes the live check, typed and spoken, with both kinds of speech
   detection, and was the fastest in the bench (955 ms from the end of speech to the first
-  command with push to talk). Three things stand against offering it yet:
-  - It writes coordinates on a scale of 0 to 1000 across and down, not in frame pixels, also
+  command with push to talk). Two things stand against offering it yet:
+  - Its coordinates are on a scale of 0 to 1000 across and down, not in frame pixels, also
     when told to use pixels: `click 500,500` for a button at 400,250 in an 800 by 500 frame,
-    and `click 170,819` for one at 160,410. Who converts is open (FLY-29).
+    and `click 170,819` for one at 160,410. This no longer stands against it: the model's
+    choice states the scale and the loop maps by it (`AGENTS.md`, "The scale a model writes
+    in").
   - Some of its lines are not the grammar's: `click 670, 962`, `click 41 121`,
     `open -a Finder`, `hotkey desktop`.
   - A frame streamed just before a typed turn was not seen; the engine now puts the frame
@@ -156,5 +158,4 @@ on OpenAI therefore needs an API key; a ChatGPT plan can only drive the turn-bas
 - The recorded sessions the tests replay (`Tests/ModelTests/Streams/live-*.session`) were
   written from the pages above, not captured. The live check then held the same code against
   both real services.
-- Whether Gemini 4 Hydrogen, in the turn-based engine, also answers on a 0 to 1000 scale.
 - How Gemini Live 1 counts silent audio that is streamed to it.
