@@ -69,7 +69,7 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
         window.delegate = self
         window.isMovable = false
         // Stay above other windows so a run is never clicked into whatever covers the fixture.
-        window.level = .floating
+        if !opensBehind { window.level = .floating }
         // Text fields take cmd+A, cmd+C and the like from the Edit menu; without one they do nothing.
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
@@ -82,13 +82,43 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
         mainMenu.addItem(editItem)
         NSApp.mainMenu = mainMenu
         window.center()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        reportRawInput()
+        if let late = showsLate {
+            Task {
+                try? await Task.sleep(for: late)
+                showWindow()
+            }
+        } else {
+            showWindow()
+        }
+
+        // AppKit has ordered the window in, but the window server may not have put it on
+        // screen yet, and a click posted before it has lands on whatever is underneath. So
+        // `ready` waits until the window server lists the window.
+        let number = window.windowNumber
+        Task {
+            do {
+                try await WindowOnScreen.wait(timeout: .seconds(5)) {
+                    WindowOnScreen.windowNumbers(ownedBy: getpid()).contains(number)
+                }
+            } catch {
+                FileHandle.standardError.write(Data("flyhigh-fixture: \(error)\n".utf8))
+                exit(1)
+            }
+            emit(.ready(field: globalRect(of: field), button: globalRect(of: button), label: globalRect(of: label)))
+        }
+    }
+
+    private func showWindow() {
+        if opensBehind {
+            // On screen, behind everything, and never taking the keyboard.
+            window.orderBack(nil)
+        } else {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+        }
         // AppKit focuses the field as the window opens; a run starts with nothing focused.
         window.makeFirstResponder(nil)
-        reportRawInput()
-
-        emit(.ready(field: globalRect(of: field), button: globalRect(of: button), label: globalRect(of: label)))
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -172,6 +202,16 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
     }
 }
 
+/// `--behind` opens the window behind every other and takes no keyboard focus: for a test that
+/// only watches the fixture start, in a session somebody is working in.
+let opensBehind = CommandLine.arguments.contains("--behind")
+
+/// `--show-late MS` orders the window in only after that many milliseconds, standing in for a
+/// window server that is slow to put it on screen: `ready` must still wait for the window.
+let showsLate: Duration? = CommandLine.arguments.firstIndex(of: "--show-late").flatMap { index in
+    CommandLine.arguments.dropFirst(index + 1).first.flatMap(Int.init).map { .milliseconds($0) }
+}
+
 if CommandLine.arguments.contains("--exit-with-parent") {
     // The bench holds the other end of standard input; when it goes away, so does the fixture.
     FileHandle.standardInput.readabilityHandler = { handle in
@@ -182,5 +222,5 @@ if CommandLine.arguments.contains("--exit-with-parent") {
 let delegate = FixtureDelegate()
 let application = NSApplication.shared
 application.delegate = delegate
-application.setActivationPolicy(.regular)
+application.setActivationPolicy(opensBehind ? .accessory : .regular)
 application.run()
