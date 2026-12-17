@@ -8,8 +8,12 @@ speed bench. The tracker is Linear, team FlyHigh (key `FLY`).
 
 Decided by Tilak on 17 December 2026.
 
-- Open source under MIT. Users bring their own model key. Nothing is paid. There is no server of
-  ours.
+- Open source under MIT. Users bring their own model key, or use a subscription they already
+  pay for where its vendor allows that in another app: a ChatGPT plan through OpenAI's Sign in
+  with ChatGPT (FLY-13), and a Claude plan through the user's own installed Claude Code, as a
+  slower route (FLY-14). Neither is built yet. Google allows no such route, so Gemini takes a
+  key. Never reuse a vendor's own sign-in in a way its terms forbid. Nothing is paid. There is
+  no server of ours.
 - macOS 26 or later, Apple silicon only.
 - One native Swift app in one process. No Python, no helper daemon talking over a local socket.
 - The model sits behind one module. Which model runs (OpenAI, Claude, Gemini, a local model) is a
