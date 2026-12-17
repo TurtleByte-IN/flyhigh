@@ -27,6 +27,8 @@ targets:
         product: Capture
       - package: FlyHighModules
         product: Hands
+      - package: FlyHighModules
+        product: Hearing
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: in.turtlebyte.flyhigh
@@ -34,5 +36,7 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         GENERATE_INFOPLIST_FILE: false
         ENABLE_HARDENED_RUNTIME: true
+        # The microphone, for Hearing.
+        CODE_SIGN_ENTITLEMENTS: App/FlyHigh.entitlements
         # Signing is chosen by the Makefile: Developer ID when the keychain has one, else ad hoc.
         CODE_SIGN_STYLE: Manual

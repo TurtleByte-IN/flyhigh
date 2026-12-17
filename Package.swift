@@ -23,7 +23,7 @@ let package = Package(
         // The command grammar. Pure Swift: no system framework, so every module may depend on it.
         .target(name: "Commands"),
         .target(name: "Capture", dependencies: ["Clocks"]),
-        .target(name: "Hearing"),
+        .target(name: "Hearing", dependencies: ["Clocks"]),
         .target(name: "Model"),
         .target(name: "Hands", dependencies: ["Clocks", "Commands"]),
         .target(name: "Safety", dependencies: ["Clocks"]),
@@ -34,14 +34,18 @@ let package = Package(
         .executableTarget(name: "FlyHighFixture", dependencies: ["Clocks", "FixtureWire"]),
         .executableTarget(
             name: "FlyHighBench",
-            dependencies: ["Clocks", "Commands", "Capture", "Hands", "Model", "Safety", "FixtureWire"]
+            dependencies: ["Clocks", "Commands", "Capture", "Hands", "Hearing", "Model", "Safety", "FixtureWire"]
         ),
 
         .testTarget(name: "ClocksTests", dependencies: ["Clocks"]),
         .testTarget(name: "CommandsTests", dependencies: ["Commands"]),
         .testTarget(name: "CaptureTests", dependencies: ["Capture", "Clocks"]),
         .testTarget(name: "HandsTests", dependencies: ["Hands", "Commands", "Clocks"]),
-        .testTarget(name: "HearingTests", dependencies: ["Hearing"]),
+        .testTarget(
+            name: "HearingTests", dependencies: ["Hearing", "Clocks"],
+            // Short phrases spoken by the system voice, for the tests and the hearing bench.
+            resources: [.copy("Samples")]
+        ),
         .testTarget(name: "ModelTests", dependencies: ["Model"], resources: [.copy("Streams")]),
         .testTarget(name: "SafetyTests", dependencies: ["Safety", "Clocks"]),
         .testTarget(name: "OverlayTests", dependencies: ["Overlay"]),

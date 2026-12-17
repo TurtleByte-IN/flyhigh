@@ -32,6 +32,10 @@ struct Bench {
                 if arguments.contains("--help") { return print(HandsBench.usage) }
                 return try await HandsBench.run(Array(arguments.dropFirst()))
             }
+            if arguments.first == "hearing" {
+                try await HearingBench.run(Array(arguments.dropFirst()))
+                return
+            }
             if arguments.contains("--help") {
                 print(BenchOptions.usage)
                 return

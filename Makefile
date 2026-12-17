@@ -13,7 +13,7 @@ ifeq ($(strip $(SIGN_IDENTITY)),)
 SIGN_IDENTITY := -
 endif
 
-.PHONY: help app run permissions test bench check project clean
+.PHONY: help app run permissions test bench bench-hearing check project clean
 
 help:
 	@echo "make app          build FlyHigh.app ($(APP))"
@@ -21,6 +21,7 @@ help:
 	@echo "make permissions  build the app and print what it has been granted, as JSON"
 	@echo "make test         run the tests"
 	@echo "make bench        run the speed bench; pass options as ARGS='--runs 50'"
+	@echo "make bench-hearing  time speech to text on recorded phrases; options as ARGS='--runs 10'"
 	@echo "make check        what CI runs: module boundaries, tests, app build"
 	@echo "make project      generate FlyHigh.xcodeproj to open in Xcode"
 
@@ -52,6 +53,12 @@ bench:
 	swift build -c release --product flyhigh-fixture
 	swift build -c release --product flyhigh-bench
 	.build/release/flyhigh-bench $(ARGS)
+
+# Plays the recordings under Tests/HearingTests/Samples to the Hearing module. No microphone,
+# no screen, no input: the Mac can be used while it runs.
+bench-hearing:
+	swift build -c release --product flyhigh-bench
+	.build/release/flyhigh-bench hearing $(ARGS)
 
 check:
 	Scripts/check-boundaries
