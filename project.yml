@@ -30,13 +30,18 @@ targets:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchAgents
+      - App/State
     dependencies:
       - package: FlyHighModules
         product: Capture
       - package: FlyHighModules
         product: Hands
       - package: FlyHighModules
+        product: Model
+      - package: FlyHighModules
         product: Hearing
+      - package: FlyHighModules
+        product: Safety
       - target: FlyHighHelper
         embed: true
         codeSign: true
@@ -46,6 +51,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: in.turtlebyte.flyhigh
+        SWIFT_EMIT_LOC_STRINGS: YES
         PRODUCT_NAME: FlyHigh
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: App/Info.plist

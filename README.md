@@ -4,12 +4,9 @@ Talk to your Mac, or type, and FlyHigh works your apps for you. An open-source m
 uses your own model key, or your ChatGPT plan through Sign in with ChatGPT. No account with us,
 no server of ours, nothing to pay us.
 
-**FlyHigh is early.** Today it is a foundation: a menu-bar app with a placeholder command field,
-the modules the real thing is built in, fast screen capture, and speed benches. The code that
-reads what is on screen in an app and carries out commands there is built and measured, and so
-is the part that hears you: it turns speech into text on your Mac, with nothing sent anywhere.
-The app does not use them yet: it does not listen, understand or act. Do not install it
-expecting an assistant.
+**FlyHigh is early.** Setup includes practice tasks that change only the sample app. You can
+choose a model and verify a provider key. The command bar is not connected to task execution
+or speech yet. It will not act on your commands.
 
 `make vm-test ARGS=overlay` tries FlyHigh's separate feather pointer and on-screen notes
 inside a virtual Mac. It types only in the guest, compares input times with and without
@@ -35,14 +32,23 @@ make app     # builds .build/xcode/Build/Products/Release/FlyHigh.app
 make run     # builds and opens it
 ```
 
-FlyHigh appears in the menu bar. Control+Space shows and hides the command field.
+Open FlyHigh from the menu bar. Choose **Run setup** to repeat setup, or **Settings** to
+change your model, shortcut or screen sharing. One-app sharing requires you to pick an app.
+Under **Models**, verify your key in **Account**. Verification sends it directly to its provider.
+FlyHigh saves it in your login Keychain. **Data sharing** says who receives your requests and pictures.
+**Speed** saves the pointer speed. **Safety** saves the pause length and individual app
+exceptions. Allowing System Settings covers the whole app, not just Privacy & Security.
+Payment, permanent deletion and password entry always pause.
 
-FlyHigh includes a small helper that keeps that shortcut working after you quit FlyHigh:
+Press Control+Space by default to show the command bar. Click the field to type. It widens
+as you type, wraps longer requests and scrolls after eight lines. Shift+Return inserts a line
+break. Return submits the request. FlyHigh includes a small helper that keeps the shortcut
+working after you quit FlyHigh:
 pressing it opens FlyHigh again. The helper is off until you switch it on, does nothing but
 listen for the shortcut while FlyHigh is not running, and needs no permission. macOS lists it
 under System Settings > General > Login Items & Extensions, as FlyHigh under App Background
-Activity, where you can also switch it off. Until FlyHigh has its settings screen, switch it from
-a terminal:
+Activity, where you can also switch it off. Use **Settings → Shortcut** to turn on the helper
+or start FlyHigh at login. From a terminal:
 
 ```sh
 open -n .build/xcode/Build/Products/Release/FlyHigh.app --args --shortcut-helper on   # or off
@@ -55,9 +61,18 @@ after each rebuild.
 
 ## Permissions
 
-FlyHigh needs Screen Recording, to see the screen, and Accessibility, to work your apps. For
-voice it needs the Microphone; your speech is turned into text on your Mac. Its menu shows the
-state of all three and opens the right pane of System Settings. From a terminal:
+Setup shows Screen Recording, Accessibility and optional Microphone access. Open each pane
+of System Settings from there. For Screen Recording and Accessibility, drag the FlyHigh
+icon from the floating card into the list, or copy the app path and use the + button.
+Turn on FlyHigh in the list. Dragging alone does not grant access. Restart FlyHigh after
+allowing Screen Recording. Setup checks again while Settings is open. On a new grant it
+closes Settings if it launched it with just one window. An existing session stays open.
+Setup comes forward and continues once both required permissions are usable.
+If the switch is on but access is still denied, check that you
+added the running copy. A switch for an older ad-hoc build does not authorize a new one.
+Use the same signing identity across builds and add the current app from the card.
+
+To check all three permissions from a terminal:
 
 ```sh
 make permissions

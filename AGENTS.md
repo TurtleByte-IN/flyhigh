@@ -16,19 +16,19 @@ Decided by Tilak on 17 December 2026.
   key. Never reuse a vendor's own sign-in in a way its terms forbid. Nothing is paid. There is
   no server of ours.
 - macOS 26 or later, Apple silicon only.
-- One native Swift app. No Python, and nothing that talks over a local socket. Everything
-  FlyHigh does runs in the app's one process. The one other program is a small login helper that
-  only keeps the keyboard shortcut alive after FlyHigh is quit, as Skydive's does ("The shortcut
-  and its helper").
-  One decided exception: the Claude plan route starts the Claude Code program the user
-  installed, because Anthropic allows a Claude plan in another app in no other way. It is a
-  second program between seeing and acting, which is why that route is labelled the slower
-  one. Nothing else in the app may start a program; `Scripts/check-boundaries` holds that.
+- A small login helper keeps the shortcut working after FlyHigh quits. Its only job is to open
+  FlyHigh at the command bar when the shortcut is pressed.
+- The Claude plan route starts the user's installed Claude Code because Anthropic allows a
+  Claude plan in another app in no other way. This extra program makes that route slower.
 - The model sits behind one module. Which model runs (OpenAI, Claude, Gemini, a local model) is a
   setting. There are two engines, a turn-based one and an always-listening one; which one runs is
   part of that setting, and the engine bench decides the default.
 - Speed and the best interface are the point. A change that makes a turn slower needs a reason,
   and the bench numbers before and after.
+
+Engineering direction, not a product decision: use native Swift, no Python or local socket.
+Keep capture, model calls and actions in the main app. Only the Claude plan route may start
+another program between seeing and acting. `Scripts/check-boundaries` enforces this.
 
 ## Stack
 
@@ -274,8 +274,43 @@ tells them apart before either parser runs.
 - Visual work is designed in Open Design first, by its GPT Astra 6.3 agent, and approved by
   Tilak before any code for it is written. That covers every screen, menu, panel, the pointer,
   drawings over the screen, icons and motion.
-- The command field in the app today is a placeholder made of unstyled system controls. Do not
-  style it. It is replaced when the designed interface is approved.
+- The approved shell uses Quill, Current indigo and Fold lettering. The app hosts SwiftUI in
+  AppKit. Only typing requests keyboard focus. The command bar shows a deadline from the loop;
+  it never authorizes a click when its display reaches zero. Keep task execution out of the UI.
+- The panel uses [nonactivatingPanel](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/nonactivatingpanel)
+  and [fullScreenAuxiliary](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct/fullscreenauxiliary).
+  Capture's exclusion of this process, not the window's sharing setting, hides it from the model.
+- The bar keeps its hosting view across transitions. Only the completed hide removes it.
+  A display link drives the window opacity, fold and editor width. A transition applied
+  before the hosting view's first draw can otherwise skip the opening frames.
+  The idle field is 240 by 36 points. The editor widens to 429 before wrapping and scrolls
+  after eight lines. [AnyLayout](https://developer.apple.com/documentation/swiftui/anylayout)
+  keeps the same field focused as its controls move below the text.
+- Setup uses [window bounds](https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:))
+  to place the permission card beside System Settings. The
+  [drag session](https://developer.apple.com/documentation/appkit/nsview/begindraggingsession(with:event:source:))
+  offers the app bundle URL, never a picture. A drop is not a grant. Read access from the
+  permission modules. The keyboard route copies the path for the system file picker.
+  [AXIsProcessTrusted](https://developer.apple.com/documentation/applicationservices/1460720-axisprocesstrusted)
+  reports the running process, not a switch bearing the same name. Refresh on activation
+  and while Settings is open. Dismissing the drag card preserves the visit. A new grant
+  returns to setup and advances only when required access is usable. Request a
+  [normal quit](https://developer.apple.com/documentation/appkit/nsrunningapplication/terminate())
+  only for the Settings process returned by our open request, if it was not running
+  before and has just one visible window. Never force it or quit a preexisting session.
+  A rebuilt bundle at the old path returned the generic system icon on macOS 27 while
+  an identical copy at a fresh path returned Quill. Load the compiled icon directly
+  inside FlyHigh. Use a fresh build location for review; changing only the version
+  did not refresh the system icon. [Workspace activation](https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration/activates)
+  returns focus after Settings or menu tracking. An
+  [accessory app](https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum/accessory)
+  can activate without a Dock item, but [activate()](https://developer.apple.com/documentation/appkit/nsapplication/activate())
+  is only a request. In the guest, TextEdit stayed above setup and settings after menu
+  actions. Reassert key-window status after the status menu closes, not for the editor.
+- Setup enlarges only between Welcome and the remaining steps. A
+  [display link](https://developer.apple.com/documentation/appkit/nsview/displaylink(target:selector:))
+  advances the centered window frame, not the text scale. Reversing starts from the current
+  frame. Reduce Motion skips resizing animation and fades. Settings stays the same size.
 
 ## Signing
 
@@ -293,7 +328,8 @@ tells them apart before either parser runs.
 - FlyHigh needs Screen Recording (`Capture.ScreenRecordingPermission`) and Accessibility
   (`Hands.AccessibilityPermission`), and for voice the Microphone
   (`Hearing.MicrophonePermission`). Each reports its state without prompting and carries the
-  link that opens its pane of System Settings. The app's menu shows all three.
+  link that opens its pane of System Settings. Setup shows all three and offers a restart
+  when Screen Recording changes.
 - The microphone also needs the `com.apple.security.device.audio-input` entitlement
   (`App/FlyHigh.entitlements`), because the app runs with the hardened runtime, and the
   `NSMicrophoneUsageDescription` text in `App/Info.plist`.

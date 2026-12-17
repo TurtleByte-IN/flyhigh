@@ -880,11 +880,13 @@ it; source is not. If a piece is ever copied, its notice goes with it.
 ## 5. What this means for FlyHigh
 
 Tilak's decisions of 17 December 2026 stand as given in the brief: MIT, the user's own key, no
-server of ours, macOS 26 on Apple silicon, one native Swift app whose loop runs in one process,
-the model behind one module, and both a turn-based engine and an always-listening engine with
-the bench choosing the default. Nothing below changes them. On the same day he decided that a
-small login helper keeps the keyboard shortcut alive after FlyHigh is quit, as Skydive's does
-(1.1); it is the only other program FlyHigh has.
+server of ours, macOS 26 on Apple silicon, the model behind one module, and both a turn-based
+engine and an always-listening engine with the bench choosing the default. He also decided to
+keep the shortcut working after quit with a small login helper (1.1). It opens FlyHigh at the
+command bar and does nothing else.
+
+Engineering direction, not a decision by Tilak: native Swift, no Python, and no second
+program between seeing the screen and acting on it.
 
 One exception to "one process" was decided the same day, after this study: a user with a Claude
 plan may run Claude through the Claude Code program they installed, because Anthropic allows a
@@ -1014,22 +1016,19 @@ user's Claude Code").
 
 These are not decided anywhere. Each is his.
 
-1. **The shortcut after quitting.** Skydive keeps its shortcut alive with a small login helper
-   (1.1). Decided by Tilak on 17 December 2026: FlyHigh has such a helper too (FLY-16; AGENTS.md,
-   "The shortcut and its helper").
-2. **Typing in the always-listening engine.** Settled by how it was built (FLY-20): it runs on
+1. **Typing in the always-listening engine.** Settled by how it was built (FLY-20): it runs on
    OpenAI's Realtime models and on Gemini Live 1, and both take typed text in a session.
-3. **Whether the always-listening engine stays in scope as specified.** Settled: Tilak decided on
+2. **Whether the always-listening engine stays in scope as specified.** Settled: Tilak decided on
    17 December 2026 that both engines get built. It is not built on Gemini Live Duplex, for the
    limits named in 3.4; the reasons and the services used are in `live-services.md`.
-4. **Memory.** Skydive keeps tasks, notes and a permanent memory on the Mac (1.10). Does FlyHigh
+3. **Memory.** Skydive keeps tasks, notes and a permanent memory on the Mac (1.10). Does FlyHigh
    get any of the three in its first version?
-5. **Local recordings.** Skydive can save a movie and a log of each task (1.7). Does FlyHigh
+4. **Local recordings.** Skydive can save a movie and a log of each task (1.7). Does FlyHigh
    offer this, off by default?
-6. **Which apps are off limits by default,** and whether the user can lift the limit (1.6, 5.5).
-7. **The length of the default pause before a risky action,** and which actions count as risky
+5. **Which apps are off limits by default,** and whether the user can lift the limit (1.6, 5.5).
+6. **The length of the default pause before a risky action,** and which actions count as risky
    (1.4, 2.3).
-8. **The default cursor speed and the three quiet periods.** Skydive's numbers are not in its
+7. **The default cursor speed and the three quiet periods.** Skydive's numbers are not in its
    binary (1.7); FlyHigh needs its own.
 
 ---
