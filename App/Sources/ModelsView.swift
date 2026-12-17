@@ -161,15 +161,15 @@ struct ModelsView: View {
                     SecureField("Paste API key", text: $key)
                         .textFieldStyle(.plain)
                         .padding(.horizontal, 12).frame(height: 28)
-                        .foregroundStyle(setup ? SetupInk(scheme).text : Color.primary)
-                        .background(setup ? SetupInk(scheme).paper : Color(nsColor: .windowBackgroundColor).mix(with: .primary, by: 0.05),
-                                    in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.15)))
-                    Button("Verify and save") {
+                        .foregroundStyle(SetupInk(scheme).text)
+                        .background(SetupInk(scheme).surface, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(SetupInk(scheme).line))
+                        .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
+                    Button("Use key") {
                         let secret = key.trimmingCharacters(in: .whitespacesAndNewlines)
                         key = ""
                         Task { await models.perform(.save(secret)) }
-                    }.buttonStyle(FormActionStyle(setup: setup))
+                    }.buttonStyle(FormActionStyle(.key))
                         .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 Text("Verification sends only the key to the provider. Keys are saved in your login Keychain.")

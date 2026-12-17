@@ -482,13 +482,13 @@
     "Use Control, Option or Command with a letter, number or Space." : {
 
     },
+    "Use key" : {
+
+    },
     "Use model" : {
 
     },
     "Verification sends only the key to the provider. Keys are saved in your login Keychain." : {
-
-    },
-    "Verify and save" : {
 
     },
     "Voice" : {
