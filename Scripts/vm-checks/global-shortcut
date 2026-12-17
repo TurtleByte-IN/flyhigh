@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Presses Control+Space on the guest's own keyboard and expects FlyHigh's command field to open,
+# then to close on a second press. Keys posted from inside a Mac do not fire global shortcuts
+# (AGENTS.md, "What we learnt"), so the press comes from outside, through the virtual keyboard.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+# How many windows FlyHigh shows, as another app sees them.
+windows() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to count windows of application process "FlyHigh"'
+}
+shows() {
+	[ "$(windows)" = "$1" ]
+}
+
+# Leave the guest as it was found: later checks share it.
+trap 'guest /usr/bin/pkill -x FlyHigh || true' EXIT
+
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+within 10 shows 0 || fail "FlyHigh shows a window before any key was pressed"
+guest_screenshot before-shortcut
+
+guest_keys ctrl+space
+within 5 shows 1 || fail "Control+Space did not open FlyHigh's command field"
+guest_screenshot after-shortcut
+
+guest_keys ctrl+space
+within 5 shows 0 || fail "a second Control+Space did not close the command field"
+echo "Control+Space opened FlyHigh's command field, and closed it again."

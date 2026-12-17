@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Records, once a second, which app is in front on this Mac and where its pointer is, as
+# time<TAB>app<TAB>x,y. It only reads: no permission is needed and nothing is posted.
+# `--summary <file>` says whether either changed in a recording.
+#
+# `make vm-test` keeps this running, so every run shows whether the Mac it ran on was left alone.
+# While somebody uses the Mac both change, and that is theirs, not the virtual Mac's: the proof
+# is a run made while nobody touches it.
+set -euo pipefail
+
+if [ "${1:-}" = "--summary" ]; then
+	awk -F '\t' '
+		NR == 1 { app = $2; pointer = $3 }
+		$2 != app { apps++; app = $2 }
+		$3 != pointer { moves++; pointer = $3 }
+		END {
+			if (NR == 0) { print "This Mac was not watched."; exit }
+			printf "This Mac, sampled %d times: the app in front %s; the pointer %s.\n", NR,
+				apps ? "changed " apps " times" : "stayed \"" app "\"",
+				moves ? "moved " moves " times" : "stayed at " pointer
+		}' "$2"
+	exit 0
+fi
+
+while :; do
+	front="$(lsappinfo info -only name "$(lsappinfo front)" | sed -n '1s/^"\(.*\)" ASN.*$/\1/p')"
+	pointer="$(osascript -l JavaScript -e \
+		'ObjC.import("CoreGraphics"); var p = $.CGEventGetLocation($.CGEventCreate(null)); Math.round(p.x) + "," + Math.round(p.y)')"
+	printf '%s\t%s\t%s\n' "$(date +%H:%M:%S)" "$front" "$pointer"
+	sleep 1
+done

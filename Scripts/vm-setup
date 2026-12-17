@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Makes the clean virtual Mac that `make vm-test` copies for every run. Run once per Mac, and
+# again when VM_SETUP_VERSION in Scripts/vm-lib.sh is raised. It opens no window and posts no
+# input on this Mac. AGENTS.md, "Checks that really click and type".
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source Scripts/vm-lib.sh
+
+if [ "${1:-}" = "--help" ]; then
+	cat <<-EOF
+	usage: make vm-setup [ARGS=--force]
+
+	Downloads the macOS 26 image (27 GB, once), starts it with no window, sets it up for
+	FlyHigh's checks and keeps the result as the clean virtual Mac "$VM_CLEAN" in ~/.tart.
+	--force makes it again when it already exists.
+	EOF
+	exit 0
+fi
+
+need_tart
+mkdir -p "$VM_STATE_DIR"
+
+# One of the two slots `make vm-test` uses: setting up counts as a running virtual Mac.
+if [ -z "${FLYHIGH_VM_SLOT:-}" ]; then
+	FLYHIGH_VM_SLOT=1 exec lockf -k "$VM_STATE_DIR/slot-1.lock" "$0" "$@"
+fi
+
+if tart list --source local --quiet | grep -qx "$VM_CLEAN"; then
+	[ "${1:-}" = "--force" ] || { echo "$VM_CLEAN exists already. Make it again with: make vm-setup ARGS=--force"; exit 0; }
+fi
+
+# Tart keeps its virtual Macs in ~/.tart. Neither a backup nor the search index needs them.
+mkdir -p "$HOME/.tart"
+touch "$HOME/.tart/.metadata_never_index"
+tmutil addexclusion "$HOME/.tart"
+
+VM="flyhigh-setup-$$"
+cleanup() {
+	vm_stop "$VM" 2
+	tart delete "$VM" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+echo "Copying the macOS 26 image (downloads 27 GB the first time)..."
+tart clone "$VM_IMAGE" "$VM"
+vm_start "$VM"
+vm_wait "$VM"
+
+echo "Setting up the guest..."
+tart exec -i "$VM" /bin/bash -s -- "$GUEST_SIGNER" "$GUEST_KEYCHAIN" "$GUEST_KEYCHAIN_PASSWORD" <Scripts/vm-guest-setup
+
+# Shut down from inside, so everything written above is on the disk.
+tart exec "$VM" /usr/bin/sudo /sbin/shutdown -h now || true
+wait "$VM_PID" 2>/dev/null || true
+
+for old in $(tart list --source local --quiet | grep '^flyhigh-clean-' || true); do
+	tart delete "$old"
+done
+tart rename "$VM" "$VM_CLEAN"
+echo "The clean virtual Mac is ready: $VM_CLEAN. Run the checks with: make vm-test"

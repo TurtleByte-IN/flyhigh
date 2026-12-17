@@ -13,7 +13,8 @@ ifeq ($(strip $(SIGN_IDENTITY)),)
 SIGN_IDENTITY := -
 endif
 
-.PHONY: help app run permissions test bench bench-hearing shortcut-check check project clean
+.PHONY: help app run permissions test bench bench-hearing shortcut-check check project clean \
+	vm-setup vm-test
 
 help:
 	@echo "make app          build FlyHigh.app ($(APP))"
@@ -23,6 +24,9 @@ help:
 	@echo "make bench        run the speed bench; pass options as ARGS='--runs 50'"
 	@echo "make bench-hearing  time speech to text on recorded phrases; options as ARGS='--runs 10'"
 	@echo "make shortcut-check  build the app and try the shortcut helper on this Mac; ARGS='--help' lists options"
+	@echo "make vm-test      run the checks that really click and type, inside a virtual Mac;"
+	@echo "                  pass checks and options as ARGS='fixture-typing', ARGS='--help'"
+	@echo "make vm-setup     make that virtual Mac's clean state (once per Mac)"
 	@echo "make check        what CI runs: module boundaries, tests, app build"
 	@echo "make project      generate FlyHigh.xcodeproj to open in Xcode"
 
@@ -66,6 +70,14 @@ bench-hearing:
 shortcut-check: app
 	swift build -c release --product flyhigh-shortcut-check
 	.build/release/flyhigh-shortcut-check --app $(APP) $(ARGS)
+
+# The only way to run a check that posts real input: nothing reaches the Mac this runs on.
+# AGENTS.md, "Checks that really click and type".
+vm-setup:
+	Scripts/vm-setup $(ARGS)
+
+vm-test:
+	Scripts/vm-test $(ARGS)
 
 check:
 	Scripts/check-boundaries
