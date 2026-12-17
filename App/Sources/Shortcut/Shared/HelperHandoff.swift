@@ -66,8 +66,11 @@ final class HelperHandoff {
         if state == .refused { settle(retriesLeft: 0) }
     }
 
-    private func settle(retriesLeft: Int) {
-        if let pid = environment.runningApp() {
+    /// `justExited`: a FlyHigh whose exit set this off. The system can list it as running for
+    /// a moment longer; yielding to it again would be undone by its exit at once, over and
+    /// over until the system caught up.
+    private func settle(retriesLeft: Int, justExited: pid_t? = nil) {
+        if let pid = environment.runningApp(), pid != justExited {
             yield(to: pid)
             return
         }
@@ -117,7 +120,7 @@ final class HelperHandoff {
         watched.remove(pid)
         switch state {
         case .yielded(to: pid):
-            settle(retriesLeft: Self.retries)
+            settle(retriesLeft: Self.retries, justExited: pid)
         case .launching:
             state = .listening
         default:
