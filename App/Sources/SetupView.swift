@@ -266,18 +266,36 @@ struct SetupView: View {
     private var practiceTasks: some View {
         VStack(alignment: .leading, spacing: 14) {
             Heading(title: "Try a task")
-            Picker("Sample app", selection: $practice) {
-                Text("Reminders").tag(0)
-                Text("Mail").tag(1)
-            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 280)
+            let ink = SetupInk(scheme)
+            HStack(spacing: 0) {
+                ForEach(0..<2) { index in
+                    let selected = practice == index
+                    Button {
+                        practice = index
+                    } label: {
+                        Text(index == 0 ? "Reminders" : "Mail")
+                            .fontWeight(.medium).foregroundStyle(ink.text.opacity(selected ? 1 : 0.8))
+                            .frame(maxWidth: .infinity, minHeight: 30)
+                            .background(selected ? ink.surface : .clear, in: RoundedRectangle(cornerRadius: 10))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(3).frame(width: 280)
+            .background(ink.soft, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ink.line))
+            .accessibilityElement(children: .contain).accessibilityLabel("Sample app")
             let done = completed.contains(practice)
             VStack(alignment: .leading, spacing: 14) {
                 reserved(["Today · Studio", "Drafts · To Mira"], index: practice).bold()
                 reserved(["○ Order prints\n○ Call the studio", "✓ Order prints\n○ Call the studio",
                           "Empty draft", "Thanks for reviewing the layouts, Mira!"], index: practice * 2 + (done ? 1 : 0))
+                    .foregroundStyle(ink.text).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(ink.paper.mix(with: ink.soft, by: 0.2), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(ink.line))
                 Button { completed.insert(practice) } label: {
                     reserved(["Mark “Order prints” complete", "Draft a thank-you"], index: practice)
-                }.buttonStyle(.borderedProminent).disabled(done)
+                }.buttonStyle(FormActionStyle(setup: true, practice: true)).disabled(done)
                     .overlay(alignment: .trailing) {
                         if done && !reduceMotion {
                             Image("MenuBarQuill").resizable().frame(width: 24, height: 24)
@@ -286,8 +304,42 @@ struct SetupView: View {
                         }
                     }
                 reserved(["Only the sample app changes.", "Done in the sample app."], index: done ? 1 : 0).font(.callout)
-            }.padding(20).frame(maxWidth: .infinity, alignment: .leading).background(.background, in: RoundedRectangle(cornerRadius: 14))
+            }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                .background(ink.surface, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ink.line))
         }
+    }
+}
+
+struct SetupInk {
+    let dark: Bool
+    init(_ scheme: ColorScheme) { dark = scheme == .dark }
+    var text: Color { dark ? Color(white: 0.99) : Color(red: 0.08, green: 0.10, blue: 0.25) }
+    var paper: Color { dark ? Color(red: 0.14, green: 0.16, blue: 0.33) : Color(red: 0.96, green: 0.97, blue: 1) }
+    var surface: Color { dark ? Color(red: 0.35, green: 0.39, blue: 0.61).opacity(0.6) : .white.opacity(0.72) }
+    var soft: Color { dark ? Color(red: 0.62, green: 0.69, blue: 1).opacity(0.15) : Color.indigo.opacity(0.13) }
+    var line: Color { text.opacity(0.2) }
+    var link: Color { dark ? Color(red: 0.75, green: 0.84, blue: 1) : Color(red: 0.20, green: 0.17, blue: 0.65) }
+}
+
+struct FormActionStyle: ButtonStyle {
+    let setup: Bool
+    var practice = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let ink = SetupInk(scheme)
+        let paper = setup ? ink.paper : Color(nsColor: .windowBackgroundColor)
+        let link = setup ? ink.link : Color(nsColor: .linkColor)
+        let shape = RoundedRectangle(cornerRadius: practice ? 12 : 6)
+        configuration.label.fontWeight(.medium)
+            .foregroundStyle(practice ? ink.link : setup ? ink.text : Color.primary)
+            .padding(.horizontal, practice ? 20 : 12).frame(minHeight: practice ? 36 : 28)
+            .background(paper.mix(with: link, by: configuration.isPressed ? 0.26 : practice ? 0.12 : 0.14), in: shape)
+            .overlay(shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.65 : 0.16)))
+            .opacity(enabled || contrast == .increased ? 1 : 0.72)
     }
 }
 
