@@ -74,7 +74,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 | `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; the always-listening engine is not built |
 | `Hands` | The live map of the front app, carrying out commands, watching the user's own input | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
-| `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (off-limits apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
+| `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
 | `Overlay` | FlyHigh's pointer and drawings | | Interface only |
 | `Clocks` | Timing | | The uptime clock, the names of what is measured, percentiles |
 
@@ -151,6 +151,14 @@ tells them apart before either parser runs.
   alone, a call to a stopped app took 1.5 s). A walk stops at the first call an app does not
   answer, and also at 4000 elements read, 800 listed or 400 ms; the snapshot then says
   `isPartial`.
+- The map also says which part of the app is showing, for an app whose parts are told apart:
+  today System Settings, whose part is its page. `MapSnapshot.part` is `wholeApp` (not such an
+  app), `unknown` or `known(identifier)`, as of the last walk; `LiveMap.showingPartNow()` and
+  `AppParts.showing(processIdentifier:bundleIdentifier:)` read it from the app again, in about
+  seven messages. `MapElement.opensPart` is the part an element opens: a row of the sidebar,
+  and the button in it. Hands keeps no list of sensitive parts; it reports the app's own
+  identifiers and Safety judges them. Another app is added as a `PartLayout`
+  (`Sources/Hands/AppParts.swift`). Whatever cannot be read is `unknown`, never a guess.
 - `CommandRunner` carries out one line at a time and returns a `CommandOutcome`: success, or a
   `CommandFailure` with a name (`stale`, `elementGone`, `keysHeld`, …) and the text for the
   model. After a failed line the rest of the reply is skipped and everything held is let go;
@@ -202,7 +210,11 @@ tells them apart before either parser runs.
   and the map snapshot it sent, route each line (`run(line:)`, or `refuse` when Safety says no),
   send `finishReply().feedback` back to the model, hand `InputMonitor.inputs` to Safety, hand
   `CommandRunner.pointer` and `confirmations` to Overlay, and call `stop()` when Safety stops
-  FlyHigh.
+  FlyHigh. For Safety's off-limits parts it fills three fields of every `ProposedAction`:
+  `targetPart` and `frontPart` from `showingPartNow().identifier`, read just before the action
+  is judged and not taken from the snapshot the model was sent (the last action may have
+  opened another page since), and `opensPart` from the target element. For a target app that
+  is not the mapped one it asks `AppParts.showing(processIdentifier:bundleIdentifier:)`.
 
 ## The interface is designed before it is coded
 
@@ -625,16 +637,40 @@ it imports anything but Foundation, Synchronization and `Clocks`.
 
 - **The rules** are `LocalRules(settings:).verdict(for:)`, which takes a `ProposedAction` and
   answers `allow`, `confirm` (a reason and a length) or `refuse` (a reason). They run in this
-  order: off-limits app, dangerous typed text, the five pauses. The loop, when it is built, is
-  the only place that turns a parsed command into a `ProposedAction`.
+  order: off-limits app or part of an app, dangerous typed text, the five pauses. The loop,
+  when it is built, is the only place that turns a parsed command into a `ProposedAction`.
 - **A missing field never makes an action safer.** An action with no known target lands in the
   front app. Keys always land in the front app too, whatever the action is aimed at. Unsaved
-  changes that are not known count as unsaved. A field not known to be a password field does
-  not pause: only Hands can know that.
+  changes that are not known count as unsaved. An app with an off-limits part whose showing
+  part is not known counts as showing that part. A field not known to be a password field does
+  not pause, and a control not known to open a part is not refused for it: only Hands can know
+  those.
 - **Off-limits apps** are data in `Sources/Safety/OffLimitsApps.swift`, with where each bundle
-  identifier was read. Privacy and Security is a pane, and an action carries only the app, so
-  all of System Settings is off limits until the user allows it. Add an app there, never in the
-  rules.
+  identifier was read. Add an app there, never in the rules.
+- **Off-limits parts of apps** are data in `Sources/Safety/OffLimitsParts.swift`. There is
+  one: Privacy & Security in System Settings, with every page under it. The rest of System
+  Settings is open from the start (Tilak, 17 December 2026). An action is refused:
+  - while the part is showing (`targetPart`, `frontPart`), whatever the action is;
+  - while the part showing is not known: the map is not ready, the app did not answer, or a
+    later macOS lays System Settings out differently. All of System Settings is then closed;
+  - when it would open the part and that can be known beforehand: a click on the sidebar row
+    (`opensPart`), or `open` given a link or a path to it, or such a link typed anywhere
+    (`x-apple.systempreferences:` with "security" or "privacy" in it, `Security.prefPane`,
+    the pane's `.appex`);
+  - when it is aimed at the process that draws the pane
+    (`com.apple.settings.PrivacySecurity.extension`).
+
+  What cannot be known beforehand is refused at the first action after arriving: a search
+  result inside System Settings, a link on another page or in another app, Spotlight. The user
+  allows the part by itself (`SafetySettings.allow(part:)`); allowing System Settings as an
+  app does not open it, and blocking System Settings closes all of it.
+- **What slips through the part rule.** The page is not the only place those permissions
+  change: a permission prompt macOS shows by itself is another process's window, and
+  `tccutil` in a terminal the user allowed is ordinary text (FLY-22). How the sidebar reads
+  while search results are listed was not measured, because it cannot be reached without
+  typing: if no page is selected then, every action is refused until one is (FLY-21). A link
+  to another page that happens to hold "security" or "privacy" is refused too. Touch ID &
+  Password, Users & Groups and Login Items are not off limits: nobody decided that they are.
 - **The pauses** are recognised from the signals in `Sources/Safety/PauseSignals.swift`: the
   control's name in twelve languages, key chords, the password-field flag, the unsaved flag,
   and Return in a messaging app. The translations are Apple's own, read from macOS's
@@ -648,8 +684,11 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   screen may reach `SafetySettings`.
 - **Settings** are `SafetySettings`, one JSON value in `UserDefaults` under
   `flyhigh.safety.settings`: the pause length (3 seconds; kept between 1 second and 1 minute),
-  the apps the user allowed and blocked, and which pauses are off. Only the pauses before
-  sending and before closing can be turned off; a stored value that says otherwise is ignored.
+  the apps the user allowed and blocked, the off-limits parts the user allowed, and which
+  pauses are off. Only the pauses before sending and before closing can be turned off; a
+  stored value that says otherwise is ignored. A value saved before parts existed has no
+  `allowedParts`: an allowance of System Settings in it is dropped, because it used to open
+  Privacy & Security too.
 - **Stop** is `StopControl`: the Stop button and the stop shortcut call `stop(_:)`, and every
   Escape the user presses goes to `escapePressed(at:)`, which stops on the second within a
   second. The first reason is kept until `reset()`. Whoever posts input asks `stopped` first;
@@ -660,8 +699,9 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   does; it holds back only what uses the real pointer.
 - **The safety bench** times one verdict per kind of action and touches nothing:
   `make bench ARGS='safety'`. It prints `verdict_ms`. On a Mac17,8 (M5 Pro, macOS 27.2.1,
-  17 December 2026) the p95 over all kinds was 0.009 ms and the slowest kind, a click on a
-  button with a Japanese name, 0.010 ms.
+  17 December 2026) the p95 over all kinds was 0.008 ms and the slowest kind, a click on a
+  button with a Japanese name, 0.009 ms; a click in System Settings on an everyday page,
+  0.001 ms.
 
 ## CI
 
@@ -778,6 +818,25 @@ by git and must never be committed or published.
   the keyboard when they are dispatched, which is still the old app if the click is what brings
   the target forward. Wait until the target has the keyboard before typing into it.
 - AppKit gives a window's first text field the keyboard focus as the window opens.
+- System Settings names its pages with accessibility identifiers, which are not translated.
+  The sidebar is an `AXOutline` with the identifier `com.apple.settings.sidebar.collectionView`;
+  its selected row (`AXSelectedRows`) holds a button whose identifier is the page:
+  `com.apple.settings.appearance`, `com.apple.settings.privacyAndSecurity`. A sub-page
+  (Accessibility, Screen Recording, Full Disk Access, Input Monitoring, Microphone, FileVault)
+  leaves its page's row selected and only changes the window's title, which is translated.
+  Login Items & Extensions sits under General. Each page is drawn by its own process
+  (`com.apple.settings.PrivacySecurity.extension`, `com.apple.Appearance-Settings.extension`),
+  whose elements appear inside System Settings' tree. The pane's `Info.plist`
+  (`SettingsExtensionAttributes`) names its old identifier `com.apple.preference.security` and
+  `Security.prefPane`. Read on a Mac17,8, macOS 27.2.1, 17 December 2026, with System Settings
+  hidden and pages opened by URL; macOS 26 was not read. Reading the page took 1.6 ms (p50 of
+  20, 6.1 ms at most). `FLYHIGH_SETTINGS_CHECK=1 swift test --filter SystemSettingsPart`
+  reads it again from a running System Settings and clicks nothing.
+- Putting text into System Settings' search field through accessibility (`AXValue`, then
+  `AXConfirm`) changes the field and starts no search. Its results cannot be read without
+  typing for real.
+- `open -g -j <url>` opens a System Settings page with the app hidden and in the background:
+  nothing comes forward, and its accessibility tree can be read all the same.
 - OpenAI's Responses API caches top-level `instructions` poorly: on models from GPT-6.2 they are
   appended after the input and billed uncached on every request, and they do not carry over
   with `previous_response_id`. Reusable instructions go in a `developer` message at the start

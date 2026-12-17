@@ -7,6 +7,22 @@ enum Wording {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
 
+    /// Whether UTF-8 text holds a word of lowercase ASCII, whatever the case of the text. For
+    /// links and paths, which are ASCII; it copies nothing, so long typed text costs little.
+    static func holds(_ text: UnsafeBufferPointer<UInt8>, lowercaseASCII word: String) -> Bool {
+        let word = word.utf8
+        guard let first = word.first, text.count >= word.count else { return false }
+        let lowered = { (byte: UInt8) in byte >= 0x41 && byte <= 0x5A ? byte | 0x20 : byte }
+        for start in 0...(text.count - word.count) where lowered(text[start]) == first {
+            var index = start
+            if word.allSatisfy({ byte in
+                defer { index += 1 }
+                return lowered(text[index]) == byte
+            }) { return true }
+        }
+        return false
+    }
+
     /// The words of a folded text: runs of letters and digits.
     static func words(_ folded: String) -> [String] {
         folded.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map(String.init)

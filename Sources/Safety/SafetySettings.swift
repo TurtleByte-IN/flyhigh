@@ -34,12 +34,16 @@ public struct SafetySettings: Sendable, Equatable, Codable {
     public private(set) var allowedApps: Set<String>
     /// Bundle identifiers the user blocked, lowercased. A block wins over an allow.
     public private(set) var blockedApps: Set<String>
+    /// Identifiers of off-limits parts of apps the user allowed (`OffLimitsPart.identifier`),
+    /// lowercased. Allowing the app a part belongs to does not allow the part.
+    public private(set) var allowedParts: Set<String>
     public private(set) var pausesTurnedOff: Set<Pause>
 
     public init() {
         pauseMilliseconds = Self.defaultPauseMilliseconds
         allowedApps = []
         blockedApps = []
+        allowedParts = []
         pausesTurnedOff = []
     }
 
@@ -81,6 +85,17 @@ public struct SafetySettings: Sendable, Equatable, Codable {
         blockedApps.remove(identifier)
     }
 
+    /// Lets FlyHigh work in an off-limits part of an app, such as Privacy & Security in System
+    /// Settings. A block of the whole app still wins.
+    public mutating func allow(part identifier: String) {
+        allowedParts.insert(identifier.lowercased())
+    }
+
+    /// Forgets that the user allowed a part: it is off limits again.
+    public mutating func forget(part identifier: String) {
+        allowedParts.remove(identifier.lowercased())
+    }
+
     private static func clamped(_ milliseconds: Int) -> Int {
         min(max(milliseconds, shortestPauseMilliseconds), longestPauseMilliseconds)
     }
@@ -88,7 +103,7 @@ public struct SafetySettings: Sendable, Equatable, Codable {
     // MARK: Storage
 
     private enum CodingKeys: String, CodingKey {
-        case pauseMilliseconds, allowedApps, blockedApps, pausesTurnedOff
+        case pauseMilliseconds, allowedApps, blockedApps, allowedParts, pausesTurnedOff
     }
 
     public init(from decoder: any Decoder) throws {
@@ -98,8 +113,15 @@ public struct SafetySettings: Sendable, Equatable, Codable {
             try values.decodeIfPresent(Int.self, forKey: .pauseMilliseconds) ?? Self.defaultPauseMilliseconds
         )
         blockedApps = lowercased(try values.decodeIfPresent(Set<String>.self, forKey: .blockedApps))
-        allowedApps = lowercased(try values.decodeIfPresent(Set<String>.self, forKey: .allowedApps))
+        var allowed = lowercased(try values.decodeIfPresent(Set<String>.self, forKey: .allowedApps))
             .subtracting(blockedApps)
+        // A value saved before parts existed has no `allowedParts`. Then all of System Settings
+        // was one off-limits app, and allowing it also opened Privacy & Security. That
+        // allowance is dropped: the rest of the app needs none now, and the part is allowed
+        // only by itself.
+        if !values.contains(.allowedParts) { allowed.subtract(OffLimitsParts.formerWholeAppIdentifiers) }
+        allowedApps = allowed
+        allowedParts = lowercased(try values.decodeIfPresent(Set<String>.self, forKey: .allowedParts))
         // A stored value cannot turn off a pause the settings cannot.
         pausesTurnedOff = (try values.decodeIfPresent(Set<Pause>.self, forKey: .pausesTurnedOff) ?? [])
             .filter(\.canBeTurnedOff)

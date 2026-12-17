@@ -37,6 +37,15 @@ public struct ProposedAction: Sendable, Equatable {
     public var keys: [String]?
     /// The bundle identifier of the app that has the keyboard.
     public var frontBundleIdentifier: String?
+    /// Which part of the target app is showing, as Hands reports it (`ShowingPart.identifier`):
+    /// for System Settings, the identifier of the selected page. `nil` when it could not be
+    /// told; the app is then treated as showing its off-limits part.
+    public var targetPart: String?
+    /// The same for the app that has the keyboard.
+    public var frontPart: String?
+    /// The part the control acted on opens, as the live map gives it (`MapElement.opensPart`).
+    /// `nil` when the control is not known to open one.
+    public var opensPart: String?
 
     public init(
         kind: Kind,
@@ -48,7 +57,10 @@ public struct ProposedAction: Sendable, Equatable {
         windowHasUnsavedChanges: Bool? = nil,
         text: String? = nil,
         keys: [String]? = nil,
-        frontBundleIdentifier: String? = nil
+        frontBundleIdentifier: String? = nil,
+        targetPart: String? = nil,
+        frontPart: String? = nil,
+        opensPart: String? = nil
     ) {
         self.kind = kind
         self.targetBundleIdentifier = targetBundleIdentifier
@@ -60,5 +72,8 @@ public struct ProposedAction: Sendable, Equatable {
         self.text = text
         self.keys = keys
         self.frontBundleIdentifier = frontBundleIdentifier
+        self.targetPart = targetPart
+        self.frontPart = frontPart
+        self.opensPart = opensPart
     }
 }

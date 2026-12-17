@@ -1,12 +1,13 @@
-/// FlyHigh's rules, decided on the Mac with no model call: off-limits apps, dangerous typed
-/// text, and the five pauses.
+/// FlyHigh's rules, decided on the Mac with no model call: off-limits apps and parts of apps,
+/// dangerous typed text, and the five pauses.
 ///
 /// The rules read an action and the user's settings, and change neither. Nothing in an action
 /// (a control's name, typed text, an app's name) is ever treated as an instruction, so text on
 /// the screen cannot lift a rule, allow an app or change a setting.
 ///
 /// A missing field never makes an action safer: an unknown target falls back to the front app,
-/// and unknown unsaved changes count as unsaved.
+/// unknown unsaved changes count as unsaved, and an app with an off-limits part whose showing
+/// part is not known counts as showing that part.
 public struct LocalRules: SafetyRules {
     public let settings: SafetySettings
 
@@ -23,7 +24,7 @@ public struct LocalRules: SafetyRules {
         return .allow
     }
 
-    // MARK: Off-limits apps
+    // MARK: Off-limits apps and parts
 
     static let blockedByUserReason = "You blocked this app in FlyHigh's settings."
 
@@ -31,45 +32,111 @@ public struct LocalRules: SafetyRules {
         "\(app.name) is off limits until you allow it in FlyHigh's settings."
     }
 
+    static func offLimitsReason(for part: OffLimitsPart) -> String {
+        "\(part.name) in \(part.appName) is off limits until you allow it in FlyHigh's settings."
+    }
+
+    static func unknownPartReason(for part: OffLimitsPart) -> String {
+        "FlyHigh cannot tell which part of \(part.appName) is showing, so it treats it as \(part.name), "
+            + "which is off limits until you allow it in FlyHigh's settings."
+    }
+
     private static func isTyped(_ kind: ProposedAction.Kind) -> Bool {
         kind == .typeText || kind == .keyPress || kind == .hotkey
     }
 
-    /// Why the action may not run in the app it lands in, or `nil`.
+    /// What is known of the part an app is showing when an action lands in it.
+    private enum Showing {
+        /// The action only brings the app forward: whatever shows is judged at the next action.
+        case notTouched
+        /// The part Hands reported, or `nil` when it could not tell.
+        case part(String?)
+    }
+
+    /// Why the action may not run where it lands, or `nil`.
     ///
     /// An action lands in the app it is aimed at. Keys also land in the front app, whatever the
     /// action says it is aimed at. An action with no known target lands in the front app, except
     /// a pointer move, which touches nothing, and opening an app.
+    ///
+    /// In an app with an off-limits part, the action is refused while that part is showing or
+    /// cannot be told, and when it would open the part: a control known to lead there, or a
+    /// link or path to it that is opened or typed.
     private func offLimitsReason(_ action: ProposedAction) -> String? {
+        if let part = partOpened(by: action) { return Self.offLimitsReason(for: part) }
+
+        let opening = action.kind == .openApp
+        let sameApp = action.targetBundleIdentifier?.lowercased() == action.frontBundleIdentifier?.lowercased()
+        let targetShowing = Showing.part(action.targetPart ?? (sameApp ? action.frontPart : nil))
         if let target = action.targetBundleIdentifier {
-            if let reason = reason(forIdentifier: target) { return reason }
+            let reason = reason(forIdentifier: target, showing: opening ? .notTouched : targetShowing, opens: action.opensPart)
+            if let reason { return reason }
         } else if let name = action.targetAppName {
-            if let reason = reason(forAppNamed: name) { return reason }
+            let reason = reason(forAppNamed: name, showing: opening ? .notTouched : targetShowing, opens: action.opensPart)
+            if let reason { return reason }
         }
-        guard action.kind != .openApp, let front = action.frontBundleIdentifier else { return nil }
+        guard !opening, let front = action.frontBundleIdentifier else { return nil }
         let frontCounts = Self.isTyped(action.kind)
             || (action.targetBundleIdentifier == nil && action.targetAppName == nil && action.kind != .pointerMove)
-        return frontCounts ? reason(forIdentifier: front) : nil
+        guard frontCounts else { return nil }
+        let frontShowing = Showing.part(action.frontPart ?? (sameApp ? action.targetPart : nil))
+        return reason(forIdentifier: front, showing: frontShowing, opens: action.opensPart)
     }
 
-    private func reason(forIdentifier identifier: String) -> String? {
+    /// The off-limits part that a link or path in the action leads to: what `open` is given, or
+    /// text about to be typed, which an address bar or a launcher would follow.
+    private func partOpened(by action: ProposedAction) -> OffLimitsPart? {
+        let texts: [String?]
+        switch action.kind {
+        case .openApp: texts = [action.targetAppName, action.targetBundleIdentifier]
+        case .typeText: texts = [action.text]
+        default: return nil
+        }
+        for case let text? in texts {
+            for part in OffLimitsParts.starting where !isAllowed(part) && part.isOpened(by: text) { return part }
+        }
+        return nil
+    }
+
+    private func reason(forIdentifier identifier: String, showing: Showing, opens: String?) -> String? {
         let identifier = identifier.lowercased()
         if settings.blockedApps.contains(identifier) { return Self.blockedByUserReason }
-        guard let app = OffLimitsApps.byIdentifier[identifier], !isAllowed(app) else { return nil }
-        return Self.offLimitsReason(for: app)
+        if let app = OffLimitsApps.byIdentifier[identifier], !isAllowed(app) { return Self.offLimitsReason(for: app) }
+        if let part = OffLimitsParts.byProcess[identifier], !isAllowed(part) { return Self.offLimitsReason(for: part) }
+        return reason(forParts: OffLimitsParts.byApp[identifier], showing: showing, opens: opens)
     }
 
-    private func reason(forAppNamed name: String) -> String? {
+    private func reason(forAppNamed name: String, showing: Showing, opens: String?) -> String? {
         let name = Wording.appName(name)
         if settings.blockedApps.contains(name) { return Self.blockedByUserReason }
-        guard let app = OffLimitsApps.byName[name] ?? OffLimitsApps.byIdentifier[name], !isAllowed(app) else {
-            return nil
+        if let app = OffLimitsApps.byName[name] ?? OffLimitsApps.byIdentifier[name], !isAllowed(app) {
+            return Self.offLimitsReason(for: app)
         }
-        return Self.offLimitsReason(for: app)
+        if let part = OffLimitsParts.byProcess[name], !isAllowed(part) { return Self.offLimitsReason(for: part) }
+        return reason(forParts: OffLimitsParts.byAppName[name] ?? OffLimitsParts.byApp[name], showing: showing, opens: opens)
+    }
+
+    /// Why an action in an app with these off-limits parts may not run, or `nil`.
+    private func reason(forParts parts: [OffLimitsPart]?, showing: Showing, opens: String?) -> String? {
+        guard let parts else { return nil }
+        let opens = opens?.lowercased()
+        for part in parts where !isAllowed(part) {
+            let identifier = part.identifier.lowercased()
+            if opens == identifier { return Self.offLimitsReason(for: part) }
+            guard case .part(let shown) = showing else { continue }
+            guard let shown else { return Self.unknownPartReason(for: part) }
+            if shown.lowercased() == identifier { return Self.offLimitsReason(for: part) }
+        }
+        return nil
     }
 
     private func isAllowed(_ app: OffLimitsApp) -> Bool {
         app.bundleIdentifiers.contains { settings.allowedApps.contains($0.lowercased()) }
+    }
+
+    /// Only the part's own allowance counts: allowing the app it belongs to does not open it.
+    private func isAllowed(_ part: OffLimitsPart) -> Bool {
+        settings.allowedParts.contains(part.identifier.lowercased())
     }
 
     // MARK: Dangerous typed text

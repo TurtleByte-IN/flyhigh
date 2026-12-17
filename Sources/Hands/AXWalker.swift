@@ -23,21 +23,27 @@ struct AXWalker {
     }
 
     var limits = Limits()
+    /// The identifier of the app's list of pages (`PartLayout.navigatorIdentifier`), for an app
+    /// whose parts are told apart. An element in that list opens the part its identifier names.
+    var navigatorIdentifier: String?
 
     private var result = Result()
     private var started = Instant.now
     private var focused: AXElement?
+    private var insideNavigator = false
 
     /// The read made for every element: one message to the app.
     private static let attributes = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
         kAXEnabledAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXPlaceholderValueAttribute,
+        kAXIdentifierAttribute,
     ]
 
     /// `openMenus` are the menus the app reported open, outermost first.
     mutating func walk(application: AXElement, openMenus: [AXElement]) -> Result {
         result = Result()
         started = .now
+        insideNavigator = false
 
         let (values, error) = application.values([
             kAXFocusedUIElementAttribute, kAXFocusedWindowAttribute, kAXWindowsAttribute, kAXMenuBarAttribute,
@@ -66,6 +72,7 @@ struct AXWalker {
         for window in windows where window != focusedWindow {
             visit(window, layer: .otherWindow, depth: 0, clip: nil, nameSink: nil)
         }
+        AppParts.spreadToRows(&result.elements)
         return result
     }
 
@@ -134,6 +141,7 @@ struct AXWalker {
         }
 
         let ownName = (values[2] as? String).nonEmpty ?? (values[3] as? String).nonEmpty
+        let identifier = (values[8] as? String).nonEmpty
         var sink = nameSink
         var included = false
         if let word = Self.roleWord(role: role, subrole: subrole), let frame, frame.width >= 1, frame.height >= 1 {
@@ -142,7 +150,7 @@ struct AXWalker {
             result.elements.append(ScannedElement(
                 key: element, role: word, name: name, frame: visible,
                 isSecure: subrole == kAXSecureTextFieldSubrole, isDisabled: values[4] as? Bool == false,
-                isFocused: element == focused, layer: layer
+                isFocused: element == focused, layer: layer, opensPart: insideNavigator ? identifier : nil
             ))
             included = true
             sink = name.isEmpty ? result.elements.count - 1 : nil
@@ -175,6 +183,8 @@ struct AXWalker {
         }
         guard let children else { return }
 
+        let isNavigator = navigatorIdentifier != nil && identifier == navigatorIdentifier
+        if isNavigator { insideNavigator = true }
         // Sheets and dialogs first: they are what the user must deal with.
         let sheets = role == kAXWindowRole ? children.filter { $0.string(kAXRoleAttribute) == kAXSheetRole } : []
         for sheet in sheets {
@@ -183,6 +193,7 @@ struct AXWalker {
         for child in children where !sheets.contains(child) {
             visit(child, layer: layer, depth: depth + 1, clip: childClip, nameSink: sink)
         }
+        if isNavigator { insideNavigator = false }
     }
 
     private static func firstText(in element: AXElement, depth: Int) -> String? {

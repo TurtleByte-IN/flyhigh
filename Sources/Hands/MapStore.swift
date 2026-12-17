@@ -13,6 +13,8 @@ struct ScannedElement<Key: Hashable> {
     var isDisabled = false
     var isFocused = false
     var layer = MapLayer.focusedWindow
+    /// The part of the app this element opens, when it sits in the app's list of pages.
+    var opensPart: String?
 }
 
 /// The elements of the live map and their ids. Keeps an element's id for as long as walks keep
@@ -27,6 +29,8 @@ struct MapStore<Key: Hashable> {
     let since: Instant
     var app: MappedApp?
     var isPartial = false
+    /// Which part of the app is showing. Not known until a walk has told.
+    private(set) var part = ShowingPart.unknown
 
     /// How long a disappearance is remembered. Longer than any frame a command can be tied to
     /// stays in flight.
@@ -68,6 +72,9 @@ struct MapStore<Key: Hashable> {
     @discardableResult
     mutating func update(_ item: ScannedElement<Key>, at now: Instant) -> Bool {
         guard let old = elements[item.key] else { return false }
+        // One element read again does not know where it sits: what it opens is the walk's to say.
+        var item = item
+        item.opensPart = old.opensPart
         let merged = merge(item, into: old, at: now)
         if merged != old {
             elements[item.key] = merged
@@ -79,6 +86,12 @@ struct MapStore<Key: Hashable> {
     mutating func remove(_ key: Key, at now: Instant) {
         guard let old = elements.removeValue(forKey: key) else { return }
         forget(key, old, at: now)
+        version += 1
+    }
+
+    mutating func setPart(_ showing: ShowingPart) {
+        guard showing != part else { return }
+        part = showing
         version += 1
     }
 
@@ -100,7 +113,8 @@ struct MapStore<Key: Hashable> {
             return $0.id.rawValue < $1.id.rawValue
         }
         return MapSnapshot(
-            app: app, elements: ordered, version: version, isPartial: isPartial, removals: removals, since: since
+            app: app, elements: ordered, version: version, isPartial: isPartial, part: part, removals: removals,
+            since: since
         )
     }
 
@@ -114,7 +128,8 @@ struct MapStore<Key: Hashable> {
             keys[id] = item.key
             element = MapElement(
                 id: id, role: item.role, name: item.name, frame: item.frame, isSecure: item.isSecure,
-                isDisabled: item.isDisabled, isFocused: item.isFocused, changedAt: now, layer: item.layer
+                isDisabled: item.isDisabled, isFocused: item.isFocused, changedAt: now, layer: item.layer,
+                opensPart: item.opensPart
             )
             return element
         }
@@ -131,6 +146,7 @@ struct MapStore<Key: Hashable> {
         if !element.looksLike(before) { element.changedAt = now }
         element.isFocused = item.isFocused
         element.layer = item.layer
+        element.opensPart = item.opensPart
         return element
     }
 

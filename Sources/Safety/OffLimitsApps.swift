@@ -3,7 +3,6 @@ public struct OffLimitsApp: Sendable, Equatable {
     public enum Group: String, Sendable, CaseIterable {
         case passwordManager
         case keychain
-        case privacySettings
         case terminal
     }
 
@@ -17,15 +16,13 @@ public struct OffLimitsApp: Sendable, Equatable {
 ///
 /// Decided by Tilak on 17 December 2026: password managers, Keychain Access, the Privacy and
 /// Security settings and Terminal apps. The user allows or blocks any app in `SafetySettings`.
+/// Privacy and Security is a part of System Settings, not an app: it is in `OffLimitsParts`.
 ///
 /// Every identifier was read on 17 December 2026 from one of three places, named per line:
 /// - `Mac`: the app's own `Info.plist` on a Mac running macOS 27.2.
 /// - `Store`: the app's record in Apple's App Store (`https://itunes.apple.com/search`, `bundleId`).
 /// - `cask`: the app's Homebrew cask (`https://formulae.brew.sh/api/cask/<name>.json`), which
 ///   names the identifier in the files the app leaves behind.
-///
-/// Privacy and Security is a pane of System Settings, and an action carries only the app's
-/// identifier, not the pane. So all of System Settings is off limits until the user allows it.
 public enum OffLimitsApps {
     public static let starting: [OffLimitsApp] = [
         // Password managers
@@ -47,13 +44,6 @@ public enum OffLimitsApps {
 
         // Keychain Access
         app("Keychain Access", .keychain, "com.apple.keychainaccess"),  // Mac
-
-        // Privacy and Security settings
-        app(
-            "System Settings", .privacySettings,
-            "com.apple.systempreferences",  // Mac
-            "com.apple.settings.PrivacySecurity.extension"  // Mac: the pane's own process
-        ),
 
         // Terminal apps
         app("Terminal", .terminal, "com.apple.Terminal"),  // Mac

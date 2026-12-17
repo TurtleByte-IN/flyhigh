@@ -20,6 +20,10 @@ public struct MapElement: Sendable, Equatable {
     /// Where the element sits: open menus first, then sheets and dialogs, the focused window,
     /// the menu bar, other windows.
     public var layer: MapLayer
+    /// The part of the app this element opens, by the app's own identifier for it: a row of
+    /// System Settings' sidebar opens its page. `nil` for an element not known to open one.
+    /// What `Safety.ProposedAction.opensPart` takes.
+    public var opensPart: String?
 
     /// Whether the model would be shown the same element: everything but focus and time.
     public func looksLike(_ other: MapElement) -> Bool {
@@ -50,6 +54,9 @@ public struct MapSnapshot: Sendable, Equatable {
     public let version: UInt64
     /// `true` when the app stopped answering or the walk hit a limit; some elements are missing.
     public let isPartial: Bool
+    /// Which part of the app was showing at the last walk. `LiveMap.showingPartNow()` reads it
+    /// from the app again.
+    public let part: ShowingPart
     /// Where elements disappeared lately, so a command pointing there can be told it is stale.
     let removals: [Removal]
     /// When the app began to be mapped: the front app changed then, and so did every point.
@@ -61,7 +68,8 @@ public struct MapSnapshot: Sendable, Equatable {
     }
 
     public static let empty = MapSnapshot(
-        app: nil, elements: [], version: 0, isPartial: false, removals: [], since: Instant(nanoseconds: 0)
+        app: nil, elements: [], version: 0, isPartial: false, part: .unknown, removals: [],
+        since: Instant(nanoseconds: 0)
     )
 
     public func element(_ id: ElementID) -> MapElement? {
