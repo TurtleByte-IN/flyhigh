@@ -2,6 +2,19 @@ import CoreGraphics
 import Testing
 @testable import ShellState
 
+@Test func composerGrowsBeforeItWrapsAndScrollsAfterEightLines() {
+    #expect(ComposerLayout(textWidth: 143, lineBreak: false).width == 240)
+    #expect(ComposerLayout(textWidth: 144, lineBreak: false).width == 429)
+    #expect(!ComposerLayout(textWidth: 343, lineBreak: false).multiline)
+    let wrapped = ComposerLayout(textWidth: 344, lineBreak: false)
+    #expect(wrapped.multiline)
+    #expect(wrapped.editorHeight(lines: 3) == 60)
+    #expect(wrapped.editorHeight(lines: 12) == 160)
+    let explicit = ComposerLayout(textWidth: 20, lineBreak: true)
+    #expect(explicit.width == 429 && explicit.multiline)
+    #expect(explicit.editorHeight(lines: 1) == 40)
+}
+
 @Test func helperFollowsSettingsWithoutCoveringItsList() {
     let desktop = CGRect(x: -1440, y: 24, width: 1440, height: 850)
     let window = CGRect(x: -1200, y: 100, width: 750, height: 620)

@@ -88,7 +88,8 @@ private final class FloatingPanel: NSPanel {
         if state == .hidden {
             let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
             guard let frame = screen?.visibleFrame else { return }
-            anchor = CGPoint(x: frame.midX, y: frame.maxY)
+            let top = min(frame.maxY - 7, (screen?.frame.maxY ?? frame.maxY) - 42)
+            anchor = CGPoint(x: frame.midX, y: top + 10)
         }
         state = next
         panel.ignoresMouseEvents = false
@@ -143,36 +144,125 @@ private final class FloatingPanel: NSPanel {
     }
 }
 
+/// Keep one native editor as the bar widens. A field editor can keep the width
+/// it had when it became key, clipping a line after the bar has already expanded.
+private struct CommandEditor: NSViewRepresentable {
+    let bar: CommandPanel
+    let font: NSFont
+
+    final class Scroll: NSScrollView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { window.makeFirstResponder(documentView) }
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        let bar: CommandPanel
+        init(_ bar: CommandPanel) { self.bar = bar }
+
+        func textDidChange(_ notification: Notification) {
+            guard let editor = notification.object as? NSTextView else { return }
+            bar.draft = editor.string
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            switch selector {
+            case #selector(NSResponder.insertNewline(_:)):
+                if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                    textView.insertText("\n", replacementRange: textView.selectedRange())
+                } else {
+                    bar.run()
+                }
+            case #selector(NSResponder.cancelOperation(_:)): bar.show(.hidden)
+            case #selector(NSResponder.insertTab(_:)): textView.window?.selectNextKeyView(nil)
+            case #selector(NSResponder.insertBacktab(_:)): textView.window?.selectPreviousKeyView(nil)
+            default: return false
+            }
+            return true
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(bar) }
+
+    func makeNSView(context: Context) -> Scroll {
+        let scroll = Scroll()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        let editor = NSTextView()
+        editor.isRichText = false
+        editor.drawsBackground = false
+        editor.isHorizontallyResizable = false
+        editor.isVerticallyResizable = true
+        editor.autoresizingMask = [.width]
+        editor.textContainer?.widthTracksTextView = true
+        editor.textContainer?.lineFragmentPadding = 0
+        editor.textContainerInset = .zero
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = 20
+        paragraph.maximumLineHeight = 20
+        editor.defaultParagraphStyle = paragraph
+        editor.font = font
+        editor.string = bar.draft
+        editor.typingAttributes = [.font: font, .paragraphStyle: paragraph, .foregroundColor: NSColor.labelColor]
+        editor.setAccessibilityLabel(String(localized: "Ask FlyHigh"))
+        editor.delegate = context.coordinator
+        scroll.documentView = editor
+        return scroll
+    }
+
+    func updateNSView(_ scroll: Scroll, context: Context) {
+        guard let editor = scroll.documentView as? NSTextView, editor.string != bar.draft else { return }
+        editor.string = bar.draft
+    }
+}
+
 private struct Pill: View {
     @Bindable var bar: CommandPanel
-    @FocusState private var typing: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
 
-    private var compact: Bool {
-        if case .working(_, true) = bar.displayed { return true }
-        return false
+    private var resize: Animation? {
+        reduced ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.32)
     }
 
     var body: some View {
-        VStack(spacing: 26) {
-            HStack(spacing: 10) {
-                Image("MenuBarQuill").resizable().scaledToFit().frame(width: 34, height: 34)
-                    .foregroundStyle(scheme == .dark ? Color(red: 0.77, green: 0.81, blue: 1) : Color.current)
-                    .accessibilityHidden(true)
-                controls
+        VStack(spacing: 6) {
+            switch bar.displayed {
+            case .hidden: EmptyView()
+            case .idle:
+                HStack(spacing: 10) {
+                    Button { bar.show(.typing) } label: {
+                        Text("Ask FlyHigh").foregroundStyle(.secondary).padding(.leading, 2)
+                            .frame(width: 188, height: 20, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    mic
+                }
+                .padding(6).padding(.leading, 6)
+                .modifier(PillSurface())
+            case .typing: composer
+            case .listening(let phrase): listening(phrase)
+            default:
+                HStack(spacing: 6) {
+                    Image("MenuBarQuill").resizable().scaledToFit().frame(width: 18, height: 18)
+                        .foregroundStyle(scheme == .dark ? Color(red: 0.77, green: 0.81, blue: 1) : Color.current)
+                        .accessibilityHidden(true)
+                    controls
+                }
+                .padding(6).padding(.leading, compact ? 2 : 6)
+                .frame(minWidth: compact ? 0 : ComposerLayout.narrow, maxWidth: ComposerLayout.wide, minHeight: 36)
+                .fixedSize(horizontal: true, vertical: true)
+                .modifier(PillSurface())
+                status.font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 12).frame(maxWidth: ComposerLayout.wide, minHeight: 28)
+                    .fixedSize(horizontal: true, vertical: true)
+                    .modifier(PillSurface(radius: 14))
             }
-            .font(.system(size: 18, weight: .medium))
-            .padding(.leading, 20).padding(.trailing, 10).padding(.vertical, 10)
-            .frame(width: compact ? 288 : 640).frame(minHeight: 68)
-            .buttonStyle(PillButton())
-            .modifier(PillSurface(tab: true))
-            .animation(reduced ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.4), value: compact)
-            status.font(.system(size: 14, weight: .medium))
-                .padding(.horizontal, 15).padding(.vertical, 6).frame(minHeight: 36)
-                .modifier(PillSurface(tab: false))
-                .frame(maxWidth: compact ? 288 : 640)
         }
+        .font(.system(size: 13, weight: .semibold))
+        .buttonStyle(PillButton())
         .foregroundStyle(scheme == .dark ? .white : Color(red: 0.09, green: 0.094, blue: 0.216))
         .contentTransition(.opacity)
         .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 18)
@@ -183,13 +273,72 @@ private struct Pill: View {
         .onExitCommand { bar.toggle() }
     }
 
+    private var compact: Bool {
+        if case .working(_, true) = bar.displayed { return true }
+        return false
+    }
+
+    private var composer: some View {
+        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        let text = bar.draft as NSString
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        let layout = ComposerLayout(textWidth: text.size(withAttributes: attributes).width,
+                                    lineBreak: bar.draft.contains(where: \.isNewline))
+        let stack = layout.multiline
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 10))
+        let lines = layout.multiline ? wrappedLines(font: font) : 1
+        return stack {
+            CommandEditor(bar: bar, font: font)
+                .overlay(alignment: .leading) {
+                    if bar.draft.isEmpty { Text("Ask FlyHigh").foregroundStyle(.secondary).allowsHitTesting(false) }
+                }
+                .padding(.horizontal, 2)
+                .frame(width: layout.multiline ? layout.width - 28 : layout.width - 82,
+                       height: layout.editorHeight(lines: lines), alignment: .leading)
+                .padding(.trailing, layout.multiline ? 10 : 0)
+            HStack(spacing: 6) { mic; runButton }
+        }
+        .padding(.leading, 12).padding(.trailing, 6)
+        .padding(.top, layout.multiline ? 8 : 6).padding(.bottom, 6)
+        .frame(width: layout.width)
+        .modifier(PillSurface(radius: layout.multiline ? 22 : 18, focused: true))
+        .animation(resize, value: layout)
+        .animation(resize, value: lines)
+    }
+
+    private func wrappedLines(font: NSFont) -> Int {
+        // Measure the final empty line too; the editor scrolls beyond the visible eight.
+        let text = (bar.draft.last?.isNewline == true ? bar.draft + "\u{200b}" : bar.draft) as NSString
+        let advance = ("A" as NSString).size(withAttributes: [.font: font]).height
+        let rect = text.boundingRect(with: CGSize(width: ComposerLayout.wide - 32, height: advance * 9),
+                                     options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+        return Int((rect.height / advance).rounded())
+    }
+
+    private func listening(_ phrase: String) -> some View {
+        VStack(spacing: -6) {
+            Button { bar.run() } label: {
+                Image("MenuBarQuill").resizable().scaledToFit().frame(width: 30, height: 30)
+                    .foregroundStyle(.white).frame(width: 54, height: 54)
+                    .background(.indigo.gradient, in: Circle())
+                    .phaseAnimator(reduced ? [false] : [false, true]) { view, up in
+                        view.offset(y: up ? -2 : 0)
+                    } animation: { _ in .easeInOut(duration: 0.72) }
+            }.buttonStyle(.plain).accessibilityLabel("Run").accessibilityValue(phrase)
+            HStack(spacing: 2) {
+                Text("Listening").font(.system(size: 11, weight: .semibold))
+                Button("Cancel", systemImage: "stop.circle.fill") { bar.cancel() }
+                    .labelStyle(.iconOnly).font(.system(size: 16)).keyboardShortcut(.cancelAction)
+            }
+            .frame(width: 88, height: 28).modifier(PillSurface(radius: 14))
+        }.padding(.top, -7)
+    }
+
     @ViewBuilder private var status: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             switch bar.displayed {
-            case .hidden: EmptyView()
-            case .idle: Label("FlyHigh ready", systemImage: "circle.fill")
-            case .typing: Label("Type a command", systemImage: "circle.fill")
-            case .listening: Label("Listening", systemImage: "mic")
+            case .hidden, .idle, .typing, .listening: EmptyView()
             case .working(let text, _):
                 if reduced { Image(systemName: "clock") } else { ProgressView().controlSize(.small) }
                 if text.isEmpty { Text("Working") } else { Text(text) }
@@ -209,30 +358,13 @@ private struct Pill: View {
 
     private var mic: some View {
         Button("Listen", systemImage: "mic") { bar.driver?.listen() }
-            .labelStyle(.iconOnly).disabled(bar.driver == nil).help("Voice requires a connected listener.")
+            .labelStyle(.iconOnly).font(.system(size: 14)).disabled(bar.driver == nil)
+            .help("Voice requires a connected listener.")
     }
 
     @ViewBuilder private var controls: some View {
         switch bar.displayed {
-        case .hidden: EmptyView()
-        case .idle:
-            Button { bar.show(.typing) } label: {
-                Text("Ask FlyHigh…").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            mic
-            runButton
-        case .typing:
-            TextField("Ask FlyHigh…", text: $bar.draft).textFieldStyle(.plain)
-                .focused($typing).onAppear { typing = true }.onSubmit { bar.run() }
-            mic
-            runButton
-        case .listening(let text):
-            Image(systemName: "waveform").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduced)
-                .accessibilityLabel("Listening")
-            message(text)
-            cancel
-            runButton
+        case .hidden, .idle, .typing, .listening: EmptyView()
         case .working(_, true):
             Text("Working…")
             Spacer()
@@ -248,8 +380,8 @@ private struct Pill: View {
         case .paused:
             Text("You took over")
             Spacer()
-            Button("Resume") { bar.driver?.resume() }
             cancel
+            Button("Resume") { bar.driver?.resume() }
         case .confirm(let prompt, _):
             message(prompt)
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
@@ -265,12 +397,12 @@ private struct Pill: View {
             close
         case .error(let problem):
             message(problem)
-            Button("Try again") { bar.run() }
             cancel
+            Button("Try again") { bar.run() }
         case .missingKey:
             Text("Provider key missing.")
             Spacer()
-            Button("Add a key") { bar.openModels?() }
+            Button("Open Settings") { bar.openModels?() }
             close
         }
     }
@@ -290,48 +422,29 @@ private struct Pill: View {
     }
 }
 
-private struct GlassOutline: Shape {
-    let tab: Bool
-    func path(in rect: CGRect) -> Path {
-        var outline = Path(roundedRect: rect, cornerRadius: min(36, rect.height / 2))
-        if tab {
-            let x = rect.midX, y = rect.maxY
-            var lip = Path()
-            lip.move(to: CGPoint(x: x - 46, y: y))
-            lip.addCurve(to: CGPoint(x: x, y: y + 14), control1: CGPoint(x: x - 23, y: y), control2: CGPoint(x: x - 21, y: y + 14))
-            lip.addCurve(to: CGPoint(x: x + 46, y: y), control1: CGPoint(x: x + 21, y: y + 14), control2: CGPoint(x: x + 23, y: y))
-            lip.closeSubpath()
-            outline = outline.union(lip)
-        }
-        return outline
-    }
-}
-
 private struct PillSurface: ViewModifier {
-    let tab: Bool
+    var radius: CGFloat = 18
+    var focused = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
         let dark = scheme == .dark
         let pane = dark ? Color(red: 0.125, green: 0.149, blue: 0.345) : Color(red: 0.91, green: 0.93, blue: 1)
-        let shape = GlassOutline(tab: tab)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.background {
             shape.fill(.ultraThinMaterial)
-                .overlay(shape.fill(pane.opacity(contrast == .increased ? 1 : (tab ? 0.78 : 0.84))))
-                .overlay(shape.stroke(contrast == .increased ? Color.primary : .white.opacity(0.84), lineWidth: 1.2))
-                .shadow(color: .indigo.opacity(0.23), radius: tab ? 14 : 7, y: 5)
-        }.overlay(alignment: .bottom) {
-            if tab {
-                Image(systemName: "chevron.compact.down").font(.system(size: 16, weight: .medium))
-                    .opacity(0.65).offset(y: 11).accessibilityHidden(true)
-            }
+                .overlay(shape.fill(pane.opacity(contrast == .increased ? 1 : 0.78)))
+                .overlay(shape.stroke(contrast == .increased ? Color.primary : .white.opacity(0.84), lineWidth: 1))
+                .shadow(color: .indigo.opacity(0.23), radius: 7, y: 4)
+        }.overlay {
+            if focused { shape.inset(by: -1).stroke(Color.current, lineWidth: 2) }
         }
     }
 }
 
 private struct FlightAction: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.frame(width: 48, height: 48).foregroundStyle(.white)
+        configuration.label.frame(width: 24, height: 24).foregroundStyle(.white)
             .background(LinearGradient(colors: [.indigo, .current, Color(red: 0.19, green: 0.15, blue: 0.55)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
             .overlay(Circle().stroke(.white.opacity(0.65)))
@@ -343,8 +456,9 @@ private struct FlightAction: ButtonStyle {
 private struct PillButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.fixedSize().padding(.horizontal, 9).frame(minWidth: 36, minHeight: 36)
-            .background(Color.primary.opacity(configuration.isPressed ? 0.16 : 0.04), in: Capsule())
+        configuration.label.fixedSize().frame(minWidth: 24, minHeight: 24)
+            .contentShape(Rectangle())
+            .background(Color.primary.opacity(configuration.isPressed ? 0.16 : 0), in: Capsule())
             .opacity(enabled ? 1 : 0.6)
     }
 }

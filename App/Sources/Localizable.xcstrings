@@ -32,7 +32,7 @@
     "Account" : {
 
     },
-    "Add a key" : {
+    "Open Settings" : {
 
     },
     "After allowing Screen Recording, restart FlyHigh to apply the change." : {
@@ -74,7 +74,7 @@
     "API key saved in Keychain" : {
 
     },
-    "Ask FlyHigh…" : {
+    "Ask FlyHigh" : {
 
     },
     "Back" : {
@@ -204,9 +204,6 @@
 
     },
     "FlyHigh paused" : {
-
-    },
-    "FlyHigh ready" : {
 
     },
     "FlyHigh Settings" : {

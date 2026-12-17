@@ -40,8 +40,10 @@ FlyHigh saves it in your login Keychain. **Data sharing** says who receives your
 exceptions. Allowing System Settings covers the whole app, not just Privacy & Security.
 Payment, permanent deletion and password entry always pause.
 
-Press Control+Space by default to show the command bar. FlyHigh includes a small helper
-that keeps that shortcut working after you quit FlyHigh:
+Press Control+Space by default to show the command bar. Click the field to type. It widens
+as you type, wraps longer requests and scrolls after eight lines. Shift+Return inserts a line
+break. Return submits the request. FlyHigh includes a small helper that keeps the shortcut
+working after you quit FlyHigh:
 pressing it opens FlyHigh again. The helper is off until you switch it on, does nothing but
 listen for the shortcut while FlyHigh is not running, and needs no permission. macOS lists it
 under System Settings > General > Login Items & Extensions, as FlyHigh under App Background

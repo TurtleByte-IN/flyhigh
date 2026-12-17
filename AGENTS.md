@@ -281,6 +281,9 @@ tells them apart before either parser runs.
   and [fullScreenAuxiliary](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct/fullscreenauxiliary).
   Capture's exclusion of this process, not the window's sharing setting, hides it from the model.
 - The bar keeps its hosting view across transitions. Only the completed hide removes it.
+  The idle field is 240 by 36 points. The editor widens to 429 before wrapping and scrolls
+  after eight lines. [AnyLayout](https://developer.apple.com/documentation/swiftui/anylayout)
+  keeps the same field focused as its controls move below the text.
 - Setup uses [window bounds](https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:))
   to place the permission card beside System Settings. The
   [drag session](https://developer.apple.com/documentation/appkit/nsview/begindraggingsession(with:event:source:))

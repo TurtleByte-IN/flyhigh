@@ -1,3 +1,23 @@
+import CoreGraphics
+
+struct ComposerLayout: Equatable {
+    static let narrow: CGFloat = 240
+    static let wide: CGFloat = 429
+    let width: CGFloat
+    let multiline: Bool
+
+    init(textWidth: CGFloat, lineBreak: Bool) {
+        // Include the editor's two-point inset on each side.
+        let content = textWidth + 4
+        width = lineBreak || content >= 148 ? Self.wide : Self.narrow
+        multiline = lineBreak || content > Self.wide - 82
+    }
+
+    func editorHeight(lines: Int) -> CGFloat {
+        multiline ? CGFloat(min(8, max(2, lines))) * 20 : 20
+    }
+}
+
 enum CommandState: Equatable {
     case hidden, idle, typing, listening(String)
     case working(String, compact: Bool), paused(String)
