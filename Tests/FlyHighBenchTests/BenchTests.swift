@@ -35,7 +35,7 @@ import Testing
     @Test func readsEveryOption() throws {
         let options = try BenchOptions.parse([
             "--runs", "5", "--warmups", "0", "--first-token-ms", "250", "--command-gap-ms", "12.5",
-            "--output", "out.json", "--fixture", "/tmp/fixture",
+            "--output", "out.json", "--fixture", "/tmp/fixture", "--capture",
         ])
         var expected = BenchOptions()
         expected.runs = 5
@@ -44,6 +44,7 @@ import Testing
         expected.standInCommandGapMs = 12.5
         expected.output = "out.json"
         expected.fixture = "/tmp/fixture"
+        expected.capture = true
         #expect(options == expected)
     }
 
