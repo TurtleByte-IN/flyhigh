@@ -96,7 +96,8 @@ make bench ARGS='model'     # time real model providers; needs their keys in the
 
 The model bench sends a screenshot and a request to each provider whose key it finds
 (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`) and prints how long the first command
-takes to come back. It clicks and types nothing, and every request is billed to your key.
+takes to come back. It clicks and types nothing, and every request is billed to your key. If
+Claude Code is installed and signed in, it is timed too, billed to that sign-in.
 
 ```sh
 make bench ARGS='model --plan'   # the same on a ChatGPT plan; signs in with ChatGPT in your browser

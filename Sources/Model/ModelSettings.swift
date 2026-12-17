@@ -47,6 +47,8 @@ public struct ModelSettings: Sendable, Equatable, Codable {
     public var localBaseURL = "http://localhost:11434/v1"
     /// The always-listening engine's own settings.
     public var live = LiveSettings()
+    /// Where the user's Claude Code is, for the `claude-code` provider. Empty means: find it.
+    public var claudeCodePath = ""
 
     public init() {}
 
@@ -65,6 +67,7 @@ public struct ModelSettings: Sendable, Equatable, Codable {
             ?? defaults.continuesFromStoredResponse
         localBaseURL = try values.decodeIfPresent(String.self, forKey: .localBaseURL) ?? defaults.localBaseURL
         live = try values.decodeIfPresent(LiveSettings.self, forKey: .live) ?? defaults.live
+        claudeCodePath = try values.decodeIfPresent(String.self, forKey: .claudeCodePath) ?? defaults.claudeCodePath
     }
 
     public static let storageKey = "flyhigh.model.settings"

@@ -20,11 +20,16 @@ public final class TurnEngine: ModelEngine, Sendable {
     }
 
     private let settings: ModelSettings
-    private let provider: any Provider
+    /// The provider asked over HTTPS. `nil` when the choice runs through Claude Code.
+    private let provider: (any Provider)?
+    /// The user's Claude Code, when the choice runs through it; otherwise `nil`.
+    private let claudeCode: ClaudeCodeRoute?
     private let keys: any ModelKeyStore
     private let transport: any ModelTransport
     /// Where the access token comes from when OpenAI runs on a ChatGPT plan; otherwise `nil`.
     private let plan: ChatGPTPlan?
+    /// Where each reply's time to its first command is kept, for `RouteSpeed`. `nil` keeps none.
+    private nonisolated(unsafe) let speedLog: UserDefaults?
     private let state = Mutex(State())
 
     /// - Parameters:
@@ -34,24 +39,40 @@ public final class TurnEngine: ModelEngine, Sendable {
     public convenience init(
         settings: ModelSettings = .load(), keys: any ModelKeyStore = KeychainKeyStore(), plan: ChatGPTPlan = .shared
     ) throws(ModelError) {
-        try self.init(settings: settings, keys: keys, transport: URLSessionTransport.shared, plan: plan)
+        try self.init(
+            settings: settings, keys: keys, transport: URLSessionTransport.shared, plan: plan, speedLog: .standard
+        )
     }
 
     init(
-        settings: ModelSettings, keys: any ModelKeyStore, transport: any ModelTransport, plan: ChatGPTPlan? = nil
+        settings: ModelSettings, keys: any ModelKeyStore, transport: any ModelTransport, plan: ChatGPTPlan? = nil,
+        launcher: any ProgramLauncher = SystemLauncher(), speedLog: UserDefaults? = nil
     ) throws(ModelError) {
         guard settings.choice.engine == .turnBased else { throw .unsupportedEngine(settings.choice.engine) }
         var settings = settings
-        let provider = try Providers.provider(named: settings.choice.provider)
-        let onPlan = provider.id == .openAI && settings.openAIAuthentication == .chatGPTPlan
+        let throughClaudeCode = settings.choice.providerID == .claudeCode
+        let provider = throughClaudeCode ? nil : try Providers.provider(named: settings.choice.provider)
+        let onPlan = provider?.id == .openAI && settings.openAIAuthentication == .chatGPTPlan
         // A plan stores no responses, so there is nothing to continue from: every request
         // carries the conversation, as it does for the other providers.
         if onPlan { settings.continuesFromStoredResponse = false }
         self.settings = settings
         self.provider = provider
+        self.claudeCode = throughClaudeCode ? ClaudeCodeRoute(settings: settings, launcher: launcher) : nil
         self.keys = keys
         self.transport = transport
         self.plan = onPlan ? plan ?? ChatGPTPlan(keys: keys, transport: transport) : nil
+        self.speedLog = speedLog
+    }
+
+    deinit { claudeCode?.shutDown() }
+
+    /// Does now what the first turn would otherwise wait for. Through Claude Code that is
+    /// starting the program, which takes a few hundred milliseconds; for a provider reached
+    /// over HTTPS it does nothing. Call it when a task is likely, such as when the command
+    /// field opens.
+    public func warmUp() {
+        claudeCode?.warmUp()
     }
 
     /// Sends a turn. A reply still running is cancelled first: the user spoke again.
@@ -62,9 +83,13 @@ public final class TurnEngine: ModelEngine, Sendable {
                 let index = state.conversation.begin(turn, framesKept: settings.framesKept)
                 let chainID = settings.continuesFromStoredResponse ? state.conversation.chainID : nil
                 let messages = state.conversation.messages(continuingChain: chainID != nil)
+                let newest = state.conversation.newest()
                 let number = state.task
                 let task = Task {
-                    await self.run(messages: messages, chainID: chainID, index: index, task: number, to: continuation)
+                    await self.run(
+                        messages: messages, newest: newest, chainID: chainID, index: index, task: number,
+                        to: continuation
+                    )
                 }
                 state.running = task
                 return task
@@ -86,20 +111,24 @@ public final class TurnEngine: ModelEngine, Sendable {
             state.conversation = Conversation()
             state.task += 1
         }
+        claudeCode?.forget()
     }
 
     private func run(
-        messages: [Message], chainID: String?, index: Int, task: Int,
+        messages: [Message], newest: Message, chainID: String?, index: Int, task: Int,
         to continuation: AsyncThrowingStream<ModelEvent, any Error>.Continuation
     ) async {
         var emitted = 0
         var key: String?
+        var firstCommand: Double?
+        let began = ContinuousClock.now
         /// Hands a line out and writes it into the conversation at once: a turn that replaces
         /// this one before it ends must still tell the model what it had written.
         func emit(_ line: String) {
             state.withLock { state in
                 if state.task == task { state.conversation.add(line: line, at: index) }
             }
+            if emitted == 0 { firstCommand = Self.milliseconds(since: began) }
             emitted += 1
             continuation.yield(.commandLine(line))
         }
@@ -108,7 +137,47 @@ public final class TurnEngine: ModelEngine, Sendable {
                 if state.task == task { state.conversation.end(at: index, chainID: chainID) }
             }
         }
+        /// Keeps the time to the first command of a reply that finished, for `RouteSpeed`.
+        func recordSpeed() {
+            if let firstCommand, let speedLog { RouteSpeed.record(firstCommand, for: settings.choice, in: speedLog) }
+        }
         do {
+            if let claudeCode {
+                // No key and no request to write: the turn goes to the user's own program.
+                let turn = ProviderRequest(
+                    model: settings.choice.model, key: nil, settings: settings, messages: messages, chainID: nil,
+                    newest: newest, task: task, turn: index
+                )
+                var assembler = LineAssembler()
+                var attempt = 0
+                while true {
+                    attempt += 1
+                    var firstToken: Double?
+                    let asked = ContinuousClock.now
+                    do {
+                        let reply = try await claudeCode.exchange(turn) { text in
+                            if firstToken == nil { firstToken = Self.milliseconds(since: asked) }
+                            assembler.add(text).forEach(emit)
+                        }
+                        if reply.end == .completed, let line = assembler.finish() { emit(line) }
+                        var usage = reply.usage
+                        usage.firstTokenMilliseconds = firstToken
+                        // The user's plan pays, not a price per token: there is no estimate.
+                        record(chainID: nil)
+                        recordSpeed()
+                        continuation.yield(.usage(usage))
+                        continuation.yield(.replyEnded(reply.end))
+                        continuation.finish()
+                        return
+                    } catch {
+                        guard !Task.isCancelled, emitted == 0, attempt < 2, Self.isWorthSendingAgain(error) else {
+                            throw error
+                        }
+                        assembler.reset()
+                    }
+                }
+            }
+            guard let provider else { throw ModelError.unknownProvider(settings.choice.provider) }
             /// On a plan: the access token was refused once, so the next request gets a new one.
             var refused = false
             func makeRequest() async throws -> URLRequest {
@@ -181,6 +250,7 @@ public final class TurnEngine: ModelEngine, Sendable {
                     usage.estimatedCostUSD = plan == nil
                         ? Pricing.estimate(usage, provider: provider.id, model: settings.choice.model) : nil
                     record(chainID: settings.continuesFromStoredResponse ? decoder.responseID : nil)
+                    recordSpeed()
                     continuation.yield(.usage(usage))
                     continuation.yield(.replyEnded(end))
                     continuation.finish()

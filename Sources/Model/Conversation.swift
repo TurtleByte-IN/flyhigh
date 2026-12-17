@@ -79,6 +79,12 @@ struct Conversation: Sendable {
         }
     }
 
+    /// The newest turn alone, for a route whose far side already holds the turns before it.
+    func newest() -> Message {
+        guard let exchange = exchanges.last else { return Message(role: .user, parts: []) }
+        return Message(role: .user, parts: [.text(exchange.text)] + (exchange.image.map { [.image($0)] } ?? []))
+    }
+
     /// What to send: the whole conversation, or only the newest turn when a stored chain holds
     /// the rest. Neighbouring messages of one role are merged, because a turn whose reply was
     /// empty (cancelled before any text) leaves two user turns in a row.

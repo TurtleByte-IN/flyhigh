@@ -36,3 +36,14 @@ too, on the same day and for the same reason.
 |---|---|
 | `live-openai-*.session` | https://developers.openai.com/api/reference/resources/realtime/server-events |
 | `live-gemini-*.session` | https://aistudio.google.com/docs/live-api/live-interactions, "Wire events reference" |
+
+## Claude Code
+
+The `.jsonl` files are what the Claude Code program prints with `--output-format stream-json`:
+one JSON object per line.
+
+| File | Where it comes from |
+|---|---|
+| `claude-code-signed-out.jsonl` | Captured on 17 December 2026 from Claude Code 2.1.351 with an expired sign-in. Folder names and the list of installed plugins were removed. |
+| `claude-code-plan-limit.jsonl` | Captured the same day, signed in to a plan that had hit its 5-hour limit. The same was removed. |
+| `claude-code-haiku.jsonl` | The first two lines and the frame of the last are from that capture. The reply between them was written by hand from https://code.claude.com/docs/en/agent-sdk/streaming-output ("Message flow"), because nobody was signed in. Replace it with a captured reply. |

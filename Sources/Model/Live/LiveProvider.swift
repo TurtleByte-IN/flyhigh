@@ -72,7 +72,7 @@ enum LiveProviders {
         switch ProviderID(rawValue: name) {
         case .openAI: OpenAIRealtime()
         case .google: GeminiLive()
-        case .anthropic, .local: throw .unsupportedEngine(.alwaysListening)
+        case .anthropic, .local, .claudeCode: throw .unsupportedEngine(.alwaysListening)
         case nil: throw .unknownProvider(name)
         }
     }

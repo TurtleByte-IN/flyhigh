@@ -24,11 +24,14 @@ public enum ProviderID: String, Sendable, Codable, CaseIterable {
     case google
     /// Any server that speaks OpenAI's Chat Completions API, such as a local model server.
     case local
+    /// Claude through the Claude Code program the user installed and signed in to. No key: the
+    /// user's Claude plan pays. The slower route, see `ClaudeCode`.
+    case claudeCode = "claude-code"
 }
 
 /// Which model runs. A setting, never a code change.
 public struct ModelChoice: Sendable, Hashable, Codable {
-    /// The provider's name, such as `openai`, `anthropic`, `google` or `local`.
+    /// The provider's name, such as `openai`, `anthropic`, `google`, `local` or `claude-code`.
     public var provider: String
     /// The provider's own identifier for the model.
     public var model: String
@@ -47,12 +50,22 @@ public struct ModelChoice: Sendable, Hashable, Codable {
     /// `nil` when the stored name is not a provider this build knows.
     public var providerID: ProviderID? { ProviderID(rawValue: provider) }
 
+    /// Whether this choice runs through a second program and is therefore the slower way to
+    /// the same model. True only for Claude through Claude Code. `RouteSpeed` holds what was
+    /// measured on this Mac.
+    public var isSlowerRoute: Bool { providerID == .claudeCode }
+
     public static let terra = ModelChoice(.openAI, model: "gpt-6.1-terra")
     public static let haiku = ModelChoice(.anthropic, model: "claude-haiku-5-5")
     public static let hydrogen = ModelChoice(.google, model: "gemini-4-hydrogen")
+    /// Claude Haiku 5.5 on the user's Claude plan, through their own Claude Code.
+    public static let haikuThroughClaudeCode = ModelChoice(.claudeCode, model: "claude-haiku-5-5")
 
     /// The turn-based choices offered first. A local model has no fixed name, so none is listed.
     public static let suggested: [ModelChoice] = [.terra, .haiku, .hydrogen]
+
+    /// The choices paid by a subscription the user already has instead of a key.
+    public static let onAPlan: [ModelChoice] = [.haikuThroughClaudeCode]
 }
 
 /// One picture of the screen, already encoded for sending.
@@ -191,6 +204,9 @@ public enum ModelError: Error, Equatable, Sendable {
     case missingKey(provider: String)
     /// A setting cannot be used, such as a server address that is not a URL.
     case badSetting(String)
+    /// The choice runs through Claude Code and Claude Code cannot be used. The status says why
+    /// and is never `.ready`.
+    case claudeCodeNotReady(ClaudeCodeStatus)
     /// The provider answered with an HTTP error.
     case rejected(status: Int, message: String)
     /// The provider reported an error inside the stream.

@@ -52,6 +52,8 @@ enum Pricing {
     /// it handled a Fast mode request at standard speed, and then charges the standard price.
     static func estimate(_ usage: Usage, provider: ProviderID, model: String) -> Double? {
         if provider == .local { return 0 }
+        // Through Claude Code the user's plan pays, not a price per token: there is no estimate.
+        if provider == .claudeCode { return nil }
         guard var price = table[provider]?[model] else { return nil }
         let prompt = usage.inputTokens + usage.cachedInputTokens + usage.cacheWriteTokens
         switch provider {
@@ -68,7 +70,7 @@ enum Pricing {
         case .anthropic:
             // Claude Haiku 5.5 costs five times as much "for prompts over 100,000 tokens".
             if model == "claude-haiku-5-5", prompt > 100_000 { price = price.scaled(by: 5) }
-        case .google, .local:
+        case .google, .local, .claudeCode:
             break
         }
         return price.cost(of: usage)
