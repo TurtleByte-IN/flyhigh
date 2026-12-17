@@ -670,6 +670,16 @@ services it can drive, which it cannot and why, their prices and the cost of an 
   live map with the held keys and the clock when they change, the results of commands that
   ran, and word that speech started or ended. The engine sends on only what the service takes:
   at most one frame a second, state at most once a second.
+- **What the loop wires from Hearing.** Model does not import Hearing, so the loop passes
+  three things on, with nothing to convert but the names:
+  - every chunk of `listener.audio()`, always, as `.audio(chunk.samples)`. Also before any
+    speech: while nothing is streamed the engine only keeps the newest half second of it.
+  - `SpeechMoment.started` of `listener.speech()` as `.speechStarted`. This is what starts
+    streaming under `whileAsking`, and what stops a running reply. The half second kept
+    covers the 57 ms (p50) by which the moment trails the first sound.
+  - `SpeechMoment.ended` as `.speechEnded`. With `onDevice` detection it asks for the reply;
+    with `service` detection it only starts the 15 seconds of lingering. Its instants are not
+    needed: the engine acts when it is told.
 - **Out.** A reply to speech arrives on `events()` as `LiveEvent.reply`, with `replyStarted`
   before it. A typed request, or a turn that only brings results, goes through `respond(to:)`
   and its reply comes on the stream that call returns. A reply goes to one of the two, never
