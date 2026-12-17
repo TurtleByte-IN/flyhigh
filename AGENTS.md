@@ -525,6 +525,37 @@ Every one of those six tasks finished, with the fixture reporting the words subm
   (`Hearing.MicrophonePermission`). Each reports its state without prompting and carries the
   link that opens its pane of System Settings. Setup shows all three and offers a restart
   when Screen Recording changes.
+- Screen Recording is not all macOS asks. The first time FlyHigh records the screen, and again
+  30 days after it last asked, macOS shows an alert of its own: "… is requesting to bypass the
+  system private window picker and directly access your screen and audio", with Allow and
+  Open System Settings. It takes the keyboard, and its focused button is Open System Settings,
+  so a space typed into it opens System Settings, which then gets the rest of the typing. Seen
+  in the virtual Mac, macOS 26.6.2, 18 December 2026: a picture or a stream brings it; listing
+  what can be shared does not. When it came at a person's first task, the task's letters went
+  to System Settings (FLY-53).
+- So FlyHigh brings that question on itself, with a 16 by 16 picture
+  (`ScreenRecordingPermission.takeTrialPicture()`, owned by `App/Sources/ScreenRecordingCheck.swift`):
+  - in setup, on the Screen Recording step, as soon as the grant can be used (after the
+    restart), whatever FlyHigh knows. Once the question is answered setup is brought to the
+    front until it has the keyboard again, unless the person chose Open System Settings;
+  - when FlyHigh starts, and when the screens wake or the user's session becomes active, if
+    the question may be due and no task is under way. That covers a person who skipped setup,
+    a record macOS lost or reset, and the 30-day reminder.
+  - `Capture.ScreenRecordingReminder` is what FlyHigh knows of macOS's date: not due for 30
+    days after FlyHigh saw macOS ask; when it never saw it, due unless a trial picture went by
+    quietly less than a day ago; due for the app at another path, because macOS keeps the
+    record per app path. Stored under `flyhigh.capture.screenRecording…`.
+  - What is left: a question that falls due while FlyHigh runs and before one of those moments
+    comes at the next capture. A capture must therefore never open while a person types into
+    the command bar when `ScreenRecordingReminder.isDue` holds: open it once the task is sent
+    (FLY-57). macOS's alert is drawn by `UserNotificationCenter`, which is on Safety's list of
+    prompt hosts, so the task holds while it shows and FlyHigh types nothing into it.
+- The other permissions were looked at for the same trap, in the code. Accessibility and
+  posting events are only read (`AXIsProcessTrusted`, `CGPreflightPostEventAccess`) and ask
+  nothing; setup requires Accessibility. Speech to text needs no permission. The microphone asks at its
+  first use when setup's optional Allow was skipped (FLY-56). Not checked: whether Hands'
+  listen-only event taps bring an Input Monitoring question when only Accessibility is
+  granted; the guest grants listening to events in advance.
 - The microphone also needs the `com.apple.security.device.audio-input` entitlement
   (`App/FlyHigh.entitlements`), because the app runs with the hardened runtime, and the
   `NSMicrophoneUsageDescription` text in `App/Info.plist`.
@@ -1537,6 +1568,7 @@ was measured in the guest and is not a speed number.
 | `permission-prompts` | Sixteen permission prompts and the first opening of a downloaded app are raised, and for each: the watch names the expected process, its words are read, every action is refused, it stays unanswered, and nothing is reported once it is gone |
 | `permissions` | A new build keeps the Screen Recording and Accessibility grants of the guest |
 | `posted-shortcut` | Keys posted with FlyHigh's signed identity fire another app's global shortcut, FlyHigh's own Control+Space and the system's Spotlight (FLY-4) |
+| `screen-recording-question` | From no record of macOS's screen recording question: setup's Screen Recording step brings it, and once it is answered setup has the keyboard again; a task typed afterwards stays in the command bar, letter for letter, with no alert and no System Settings; with the question due again (macOS's record gone, FlyHigh's own a month old) FlyHigh asks when it starts, before any task, and the next typed task stays in the bar. The typing part proves more once the task loop opens capture as the bar is typed into |
 | `settings-pages` | FlyHigh tells the page of System Settings, and an everyday page is open to it: the click on Appearance in the sidebar and on Dark. Privacy & Security is refused by every way in: the sidebar, a search result, a link given to `open`, a link typed, and at the first action after a link in another app opened it. `open` opens a link to a settings page, a file and a web address. A click by id on a text area that holds a link runs. Real clicks and typing; the page is read from outside FlyHigh |
 | `shortcut-handover` | `flyhigh-shortcut-check --handover`: FlyHigh starts 24 times (4 rounds of six ways it meets its helper) and the shortcut ends with it every time, within 3 seconds, and stays so. Presses nothing |
 | `shortcut-helper` | `flyhigh-shortcut-check --press real` with the shortcut really pressed: with FlyHigh quit the helper opens it with the command bar, with FlyHigh running one press is one toggle; and its twenty steps of who holds the shortcut |
@@ -1632,18 +1664,19 @@ No step is marked as a known failure since 18 December 2026.
 | Some permission prompts: files and folders, system audio, a system extension, Touch ID | Asked nothing, no sound device, no entitlement, no sensor ("Safety", "What slips through the prompt rule") | A real Mac with a person at it |
 | macOS's protections | System Integrity Protection is off in the guest | None; do not conclude from the guest that something is allowed on a user's Mac |
 | More than two guests at once | macOS refuses a third ("The number of VMs exceeds the system limit") | The command queues |
+| The monthly "may it keep recording the screen" reminder | Setup moves that reminder to 2099 for the guest agent. For FlyHigh, `make vm-test` writes macOS's record with its reminder in 2099 before the checks (`screen_recording_record` in `Scripts/vm-lib.sh`), because FlyHigh takes a trial picture when it starts and every check that starts FlyHigh would otherwise meet the question. `screen-recording-question` removes the record for itself | None needed |
 
 Tried on 18 December 2026, and they work in the guest: typing into a password field
 (`password-field`), a full-screen space (`full-screen`), the approval of a login item in System
 Settings (`login-item-approval`).
 
-FlyHigh.app records the screen once it carries out a task, and macOS asks whether it may go
-on the first time it does, opening System Settings at Screen & System Audio Recording over
-everything, although the grant is in place: in the guest that took the keyboard from the
-command bar in the middle of typing. `Scripts/vm-test` therefore writes FlyHigh's record into
-`ScreenCaptureApprovals.plist` with the reminder in 2099 every run, as setup does for the guest
-agent. The record's key is the app's file URL (`file:///Users/admin/flyhigh/FlyHigh.app/`),
-read from the guest on 18 December 2026; the agent's is its executable's path.
+When FlyHigh first records the screen, macOS shows its screen recording question over
+everything although the grant is in place; a space typed into it opens System Settings at
+Screen & System Audio Recording, which in the guest took the rest of a task typed into the
+command bar ("Permissions"). `Scripts/vm-test` therefore writes FlyHigh's record with the
+reminder in 2099 every run (`screen_recording_record`), as setup does for the guest agent. The
+record's key is the app's file URL (`file:///Users/admin/flyhigh/FlyHigh.app/`), read from the
+guest on 18 December 2026; the agent's is its executable's path.
 
 ## Private material
 
@@ -1837,7 +1870,15 @@ by git and must never be committed or published.
   bypass the system private window picker"), in a window that swallows every click. It appeared
   in the guest after the first `screencapture`. The date of the next reminder is
   `kScreenCapturePrivacyHintDate`, per program, in
-  `~/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist`.
+  `~/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist`; an app is
+  keyed by its file URL (`file:///…/FlyHigh.app/`). The record is made the moment the alert
+  shows, answered or not, and a capture while the alert still shows brings no second one. The
+  alert is a `UserNotificationCenter` window with the subrole `AXSystemDialog`; its focused
+  button is Open System Settings, which a typed space presses. A 16 by 16 picture through
+  `SCScreenshotManager` brings it; `SCShareableContent` alone does not. replayd runs as the
+  logged-in user, ignores SIGTERM, comes back within a second of SIGKILL, and writes back what
+  it holds, so an edit of the file made while it runs is undone. Guest, macOS 26.6.2,
+  18 December 2026 (FLY-53).
 - Deleting `~/Library/Preferences/ByHost/com.apple.loginwindow.*.plist` in Cirrus Labs' image
   brings back macOS's setup screens at every login ("Update Mac Automatically", over the whole
   display): that file holds `MiniBuddyLaunch = 0`, which overrides a 1 in the user's own

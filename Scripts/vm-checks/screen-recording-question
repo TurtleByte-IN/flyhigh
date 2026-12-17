@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# macOS asks whether FlyHigh may record the screen the first time it records, and every 30 days
+# after ("… is requesting to bypass the system private window picker"), in an alert that takes
+# the keyboard. A space typed into it opens System Settings. FlyHigh brings the question on in
+# setup, and when it starts, so that it never comes while a task is typed (FLY-53).
+#
+# Starts from no record of that question, as a new user's Mac has none:
+# 1. setup's Screen Recording step, after the grant and the restart, brings the question; once
+#    it is answered setup is in front again;
+# 2. a task typed afterwards stays in the command bar, and no alert or System Settings comes;
+# 3. with the question due again (macOS's record gone, FlyHigh's own 31 days old), FlyHigh asks
+#    when it starts, before any task, and a task typed afterwards stays in the bar.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+domain=in.turtlebyte.flyhigh
+task="open notes and write hello there"
+
+cleanup() {
+	guest_quit FlyHigh
+	guest_quit "System Settings"
+	# An alert left up would take the keyboard from the checks after this one.
+	guest_sh "sudo kill -9 \$(pgrep -x UserNotificationCenter) 2>/dev/null; true"
+	guest_sh "for key in flyhigh.app.setupComplete flyhigh.capture.screenRecordingAskedAt flyhigh.capture.screenRecordingCheckedAt flyhigh.capture.screenRecordingApp; do defaults delete $domain \$key >/dev/null 2>&1; done; true"
+	screen_recording_record write
+}
+trap cleanup EXIT
+
+alert_shows() {
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to if exists process "UserNotificationCenter" then count (windows of process "UserNotificationCenter" whose subrole is "AXSystemDialog")' 2>/dev/null)" -gt 0 ] 2>/dev/null
+}
+no_alert() { ! alert_shows; }
+settings_windows() {
+	local count
+	count="$(guest /usr/bin/osascript -e 'tell application "System Events" to if exists process "System Settings" then count windows of process "System Settings"' 2>/dev/null || true)"
+	echo "${count:-0}"
+}
+front() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>/dev/null
+}
+# Whether setup shows its first step, the permissions: the live map lists only controls, and
+# that step's are the Allow and Revoke buttons.
+on_first_step() {
+	drive map --app in.turtlebyte.flyhigh 2>/dev/null | grep -qF "Screen Recording in System Settings"
+}
+off_first_step() { ! on_first_step; }
+setup_elements() {
+	drive map --app in.turtlebyte.flyhigh 2>&1 | head -c 4000
+}
+# What the command bar holds, copied out of it as a person would: Command-A, Command-C on the
+# guest's keyboard. System Events' "entire contents" listed nothing inside FlyHigh's windows.
+bar_text() {
+	guest_sh "pbcopy </dev/null"
+	guest_keys cmd+a cmd+c
+	guest /usr/bin/pbpaste
+}
+bar_holds_task() { [ "$(bar_text)" = "$task" ]; }
+bars_shown() { [ "$(command_bars)" = "$1" ]; }
+
+# Answers macOS's question as the person would, with its Allow button.
+answer() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to click button "Allow" of (first window of process "UserNotificationCenter" whose subrole is "AXSystemDialog")' >/dev/null
+	within 5 no_alert || fail "macOS's question stayed on screen after Allow ($1)"
+}
+
+# Opens the command bar for typing and types the task on the guest's keyboard, a key at a
+# time, then checks every letter is in the bar and nothing else came up meanwhile. The bar
+# opened by Control+Space does not take the keyboard until its field is clicked; the feather
+# menu's "Type a command" opens it ready for typing, as the task loop's check does.
+type_task() {
+	guest_keys ctrl+space
+	within 5 bars_shown 1 || fail "Control+Space did not open the command bar ($1)"
+	guest /usr/bin/osascript \
+		-e 'tell application "System Events" to tell process "FlyHigh"' \
+		-e 'click menu bar item 1 of menu bar 2' \
+		-e 'click menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
+		-e 'end tell' >/dev/null || fail "the feather menu's \"Type a command\" could not be chosen ($1)"
+	# The field takes the keyboard as the bar finishes opening: keys sent at once lost the
+	# first word (FLY-55).
+	sleep 1
+	local chords=() index char
+	for ((index = 0; index < ${#task}; index++)); do
+		char="${task:index:1}"
+		[ "$char" = " " ] && chords+=(space) || chords+=("$char")
+	done
+	guest_keys "${chords[@]}"
+	alert_shows && { guest_screenshot "$1-alert"; fail "macOS's question came while the task was typed ($1)"; }
+	[ "$(settings_windows)" = 0 ] || { guest_screenshot "$1-settings"; fail "System Settings opened while the task was typed ($1)"; }
+	within 5 bar_holds_task || { guest_screenshot "$1-bar"; setup_elements; fail "the command bar holds \"$(bar_text)\", not \"$task\" ($1)"; }
+	guest_screenshot "$1-typed"
+	echo "$1: every letter of \"$task\" is in the command bar; no question and no System Settings came."
+	guest_keys escape
+	within 5 bars_shown 0 || fail "Escape did not close the command bar ($1)"
+}
+
+guest_quit FlyHigh
+guest_sh "for key in flyhigh.app.setupComplete flyhigh.capture.screenRecordingAskedAt flyhigh.capture.screenRecordingCheckedAt flyhigh.capture.screenRecordingApp; do defaults delete $domain \$key >/dev/null 2>&1; done; true"
+screen_recording_record forget
+screen_recording_record_is no || fail "macOS still holds a screen recording record for FlyHigh"
+
+echo "== 1. Setup"
+# Setup reopens on its permissions step after the person allowed Screen Recording and FlyHigh
+# restarted: Screen Recording is granted in the guest, so this is where setup stands then.
+guest /usr/bin/open "$GUEST_APP" --args --resume-permissions
+within 15 alert_shows || { guest_screenshot setup-no-question; fail "macOS did not ask about recording the screen during setup"; }
+guest /usr/bin/osascript -e 'tell application "System Events" to exists window "FlyHigh Setup" of process "FlyHigh"' | grep -qx true \
+	|| fail "macOS asked, but setup is not on screen"
+[ "$(command_bars)" = 0 ] || fail "a command bar was open when macOS asked"
+guest_screenshot setup-question
+screen_recording_record_is yes || fail "macOS asked but made no record"
+answer setup
+guest_screenshot setup-answered
+# Setup holds the keyboard again: Return, its Continue, takes it to the next step.
+on_first_step || { setup_elements; fail "setup left its permissions step by itself"; }
+guest_keys return
+within 5 off_first_step || { guest_screenshot setup-not-back; fail "setup did not get the keyboard back after the question was answered (in front: $(front))"; }
+guest /usr/bin/defaults read "$domain" flyhigh.capture.screenRecordingAskedAt >/dev/null \
+	|| fail "FlyHigh did not note that macOS asked"
+echo "setup: macOS asked on the Screen Recording step; once answered, setup had the keyboard again."
+
+echo "== 2. A task after setup"
+guest_quit FlyHigh
+guest /usr/bin/defaults write "$domain" flyhigh.app.setupComplete -bool true
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+# Long enough for a trial picture at start to have brought a question, had one been due.
+! within 3 alert_shows || fail "macOS asked again when FlyHigh started, right after it had asked in setup"
+type_task after-setup
+
+echo "== 3. The question due again"
+guest_quit FlyHigh
+screen_recording_record forget
+guest_sh "
+	set -e
+	month_ago=\$(date -u -v-31d '+%Y-%m-%d %H:%M:%S +0000')
+	defaults write $domain flyhigh.capture.screenRecordingAskedAt -date \"\$month_ago\"
+	defaults write $domain flyhigh.capture.screenRecordingCheckedAt -date \"\$month_ago\"
+	defaults write $domain flyhigh.capture.screenRecordingApp '$GUEST_APP'
+"
+guest /usr/bin/open "$GUEST_APP"
+within 15 alert_shows || {
+	guest_screenshot due-no-question
+	guest /usr/bin/plutil -p "$GUEST_HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist" || true
+	guest /usr/bin/defaults read "$domain" || true
+	guest_sh "ps -Ao pid,lstart,comm | grep -i -e replay -e screencapture" || true
+	fail "FlyHigh did not bring the due question on when it started"
+}
+[ "$(command_bars)" = 0 ] || fail "a command bar was open when macOS asked"
+guest_screenshot due-question
+answer due
+type_task due-again
+echo "due: macOS asked when FlyHigh started, before any task."

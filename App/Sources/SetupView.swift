@@ -9,6 +9,7 @@ struct SetupView: View {
     @State private var restartError: String?
     @State private var practice = 0
     @State private var completed: Set<Int> = []
+    @State private var recordingConfirmed = false
     private var access: SetupAccess {
         SetupAccess(recordingAtLaunch: shell.recordingAtLaunch, recording: report.screenRecording.granted,
                     accessibility: report.accessibility.granted)
@@ -213,6 +214,12 @@ struct SetupView: View {
 
     private func refreshAccess() {
         report = PermissionReport.current
+        // Once the grant can be used, macOS's question about recording the screen comes now,
+        // while setup guides the person, and not at their first task (FLY-53).
+        if report.screenRecording.granted, shell.recordingAtLaunch, !recordingConfirmed {
+            recordingConfirmed = true
+            shell.screenRecording.run(force: true)
+        }
         if shell.permissionHelper.refresh(report), shell.step == 1, access.ready { advance(1) }
     }
 
