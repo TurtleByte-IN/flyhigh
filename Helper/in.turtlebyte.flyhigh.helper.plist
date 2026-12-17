@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+	The launchd job that runs FlyHigh's shortcut helper. It is copied to
+	FlyHigh.app/Contents/Library/LaunchAgents and registered by the app with
+	SMAppService.agent(plistName:). See AGENTS.md, "The shortcut and its helper".
+
+	BundleProgram: a path inside FlyHigh.app, so the job follows the app when it is moved.
+	KeepAlive, SuccessfulExit false: started again after a crash, not after it left by itself
+	(which it does when FlyHigh was deleted). KeepAlive implies starting at login.
+	LimitLoadToSessionType Aqua: only in a session with a screen and a keyboard.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>in.turtlebyte.flyhigh.helper</string>
+	<key>BundleProgram</key>
+	<string>Contents/Helpers/FlyHighHelper.app/Contents/MacOS/FlyHighHelper</string>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>in.turtlebyte.flyhigh</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>

@@ -25,6 +25,18 @@ make run     # builds and opens it
 
 FlyHigh appears in the menu bar. Control+Space shows and hides the command field.
 
+FlyHigh includes a small helper that keeps that shortcut working after you quit FlyHigh:
+pressing it opens FlyHigh again. The helper is off until you switch it on, does nothing but
+listen for the shortcut while FlyHigh is not running, and needs no permission. macOS lists it
+under System Settings > General > Login Items & Extensions, as FlyHigh under App Background
+Activity, where you can also switch it off. Until FlyHigh has its settings screen, switch it from
+a terminal:
+
+```sh
+open -n .build/xcode/Build/Products/Release/FlyHigh.app --args --shortcut-helper on   # or off
+open -n .build/xcode/Build/Products/Release/FlyHigh.app --args --start-at-login on    # or off
+```
+
 If your keychain holds a Developer ID Application certificate, the build signs with it and macOS
 remembers the permissions you grant. Otherwise the app is signed ad hoc and macOS asks again
 after each rebuild.
@@ -49,6 +61,7 @@ make bench ARGS='--help'         # its options
 make bench ARGS='hands'          # every command FlyHigh can carry out, timed, 20 runs
 make bench ARGS='hands --help'   # its options
 make bench-hearing               # times speech to text on recorded phrases
+make shortcut-check              # try the shortcut helper on this Mac; posts no input
 ```
 
 The benches open a small fixture window, then move the pointer and type into it, so keep your

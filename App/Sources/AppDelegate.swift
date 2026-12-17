@@ -1,11 +1,10 @@
 import AppKit
-import Carbon.HIToolbox
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let commandPanel = CommandPanel()
-    private var hotKey: GlobalHotKey?
+    private let shortcuts = ShortcutController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem.button?.title = "FlyHigh"
@@ -13,10 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
 
-        // Control+Space by default.
-        hotKey = GlobalHotKey(keyCode: kVK_Space, modifiers: controlKey) { [commandPanel] in
-            commandPanel.toggle()
-        }
+        // Also called at once when the helper opened FlyHigh because the shortcut was pressed.
+        shortcuts.onPressed = { [commandPanel] in commandPanel.toggle() }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -24,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let toggle = menu.addItem(withTitle: "Command Field", action: #selector(toggleCommandField), keyEquivalent: "")
         toggle.target = self
-        if hotKey != nil {
+        if !shortcuts.conflicts(for: shortcuts.shortcut).contains(.heldByAnotherApp) {
             toggle.keyEquivalent = " "
             toggle.keyEquivalentModifierMask = .control
         } else {

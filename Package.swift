@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "Overlay", targets: ["Overlay"]),
         .executable(name: "flyhigh-fixture", targets: ["FlyHighFixture"]),
         .executable(name: "flyhigh-bench", targets: ["FlyHighBench"]),
+        .executable(name: "flyhigh-shortcut-check", targets: ["FlyHighShortcutCheck"]),
     ],
     targets: [
         .target(name: "Clocks"),
@@ -37,6 +38,13 @@ let package = Package(
             dependencies: ["Clocks", "Commands", "Capture", "Hands", "Hearing", "Model", "Safety", "FixtureWire"]
         ),
 
+        // The app's shortcut code, built a second time here so `swift test` can reach it. The app
+        // and its helper compile these same files in their own Xcode targets (project.yml);
+        // nothing links this target into them.
+        .target(name: "AppShortcut", path: "App/Sources/Shortcut"),
+        // `make shortcut-check`: tries the real app and its helper on this Mac. Test tooling.
+        .executableTarget(name: "FlyHighShortcutCheck"),
+
         .testTarget(name: "ClocksTests", dependencies: ["Clocks"]),
         .testTarget(name: "CommandsTests", dependencies: ["Commands"]),
         .testTarget(name: "CaptureTests", dependencies: ["Capture", "Clocks"]),
@@ -49,6 +57,7 @@ let package = Package(
         .testTarget(name: "ModelTests", dependencies: ["Model"], resources: [.copy("Streams")]),
         .testTarget(name: "SafetyTests", dependencies: ["Safety", "Clocks"]),
         .testTarget(name: "OverlayTests", dependencies: ["Overlay"]),
+        .testTarget(name: "AppShortcutTests", dependencies: ["AppShortcut"]),
         .testTarget(name: "FlyHighBenchTests", dependencies: ["FlyHighBench", "Model"]),
     ],
     swiftLanguageModes: [.v6]
