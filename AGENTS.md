@@ -739,8 +739,10 @@ is the one place FlyHigh starts another program, and the slower route: `isSlower
 - The live check makes one real request per provider whose key is in the environment, with a
   drawn picture, and expects a click inside the drawn button:
   `FLYHIGH_LIVE=1 swift test --filter Live`. It reads `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and
-  `GEMINI_API_KEY` from the environment. Our own test keys belong in Doppler: put `doppler run --`
-  in front, never a key on the command line or in a file.
+  `GEMINI_API_KEY` from the environment. Our own test keys are in Doppler, project `flyhigh`,
+  config `prd`, not `dev` (Tilak's decision, 18 December 2026): put
+  `doppler run --project flyhigh --config prd --` in front, never a key on the command line or
+  in a file.
 - The live check on a ChatGPT plan needs a person: `FLYHIGH_LIVE_PLAN=1 swift test --filter
   LivePlan` opens the browser to sign in with ChatGPT the first time, then makes two real
   requests that count against that person's plan.
