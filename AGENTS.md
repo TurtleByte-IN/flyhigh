@@ -712,6 +712,15 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   That image is Apple silicon with Xcode 26; GitHub has no macOS 27 image yet (checked
   17 December 2026, https://github.com/actions/runner-images). So CI builds with an older Swift
   than this Mac's 6.4: code must compile from Swift 6.2 up.
+- One push starts one run: the workflow runs for pull requests and for pushes to `main` only.
+  A newer commit on a pull request cancels that pull request's older run, waiting or running,
+  so GitHub's few Macs are not spent on commits nobody needs. A run on `main` is never
+  cancelled and each one completes: every run there is a concurrency group of its own, because
+  a shared group keeps one waiting run and cancels the others
+  (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency,
+  read 17 December 2026).
+- A job cancelled after 15 minutes with "The job was not acquired by Runner" never ran: GitHub
+  had no Mac free. It is not a test failure; run it again (FLY-25).
 - The runner has no signing identity and no Screen Recording or Accessibility grant. CI never
   runs the bench or anything that captures the screen or posts input, and never the live checks
   or the Keychain test: it has no model keys and nobody to sign in. The offline sign-in tests
