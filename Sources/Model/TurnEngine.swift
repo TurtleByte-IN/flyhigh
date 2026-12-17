@@ -160,7 +160,9 @@ public final class TurnEngine: ModelEngine, Sendable {
                         }
                     }
                     guard (200..<300).contains(status) else {
-                        let message = Wire.errorMessage(in: errorBody) ?? errorBody
+                        // On a plan a refusal can be `{"detail": "…"}` instead of an `error` object.
+                        let message = Wire.errorMessage(in: errorBody)
+                            ?? (plan != nil ? PlanAuth.failure(in: errorBody).message : nil) ?? errorBody
                         if plan != nil,
                            let error = ModelError.onPlan(code: PlanAuth.failure(in: errorBody).code, message: message),
                            error != .planSignInNeeded || refused

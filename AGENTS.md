@@ -552,9 +552,10 @@ https://developers.openai.com/siwc/llms-full.txt), read 17 December 2026.
   token from memory: no Keychain call and no network unless a refresh is due. A token refused
   with HTTP 401 is refreshed once and the request asked once more.
 - **The request** goes to the same `POST /v1/responses` with the access token as the bearer.
-  A plan refuses `max_output_tokens` and `previous_response_id` and wants `store: false`, so on
-  a plan every request carries the conversation, as for the other providers, and
-  `continuesFromStoredResponse` and `maxOutputTokens` do nothing. No price is estimated.
+  A plan refuses `max_output_tokens`, `previous_response_id` and a `service_tier`, and wants
+  `store: false`, so on a plan every request carries the conversation, as for the other
+  providers, and `continuesFromStoredResponse`, `maxOutputTokens` and `openAIServiceTier` do
+  nothing. No price is estimated.
 - **Errors of a plan** are their own `ModelError` cases, so a screen can act on them:
   `planSignInNeeded`, `planUsageLimitReached` (send the person to
   `ChatGPTPlan.usageSettingsURL`; OpenAI gives apps no usage figures and no reset time) and
@@ -569,9 +570,16 @@ https://developers.openai.com/siwc/llms-full.txt), read 17 December 2026.
   `usageSettingsURL` for "Manage usage". An account whose `allowsPlanUsage` is false signed in
   but declined the plan permission: `startSignIn()` asks for it again. OpenAI's rules for these
   screens are at https://developers.openai.com/siwc/ui-ux-guidelines.
-- **Not known from the documentation:** the name of the person's plan (the ID token carries
-  none), and whether a plan offers GPT-6.1 Terra or takes `service_tier: "fast"`. The model
-  bench's plan mode prints the first and tries the second.
+- **Found by signing in** (Tilak's plan, 17 December 2026): the plan offers GPT-6.1 Terra, among
+  nine models. Fast mode does not apply: `service_tier: "fast"` is refused with HTTP 400,
+  `{"detail":"Unsupported service_tier: fast"}`, and replies report the tier `default`. Not
+  tried: other tier values. The ID token carries no name of the person's plan.
+- **Measured on that plan**, `make bench ARGS='model --plan'`, GPT-6.1 Terra, a 1600 by 900
+  screenshot, 10 runs after one warm-up, Mac17,8, macOS 27.2.1: first token p50 1651 ms, p95
+  3635; first command line p50 1690 ms, p95 3636; whole reply p50 1945 ms. 10 of the 11 replies
+  were command lines only; one ended with a line of stray text that is no command. No input
+  token was served from the cache (2,999 in, 0 cached, each run a new conversation). No run
+  with a key was made that day to compare with.
 
 ### Tests, the live check and the model bench
 
@@ -595,7 +603,7 @@ https://developers.openai.com/siwc/llms-full.txt), read 17 December 2026.
   `make bench ARGS='model --help'` lists the options.
 - `make bench ARGS='model --plan'` times OpenAI on a ChatGPT plan instead. The first run opens
   the browser to sign in; it then prints the models the account offers and whether GPT-6.1
-  Terra is among them, and times the model with no service tier and with Fast mode. The bench
+  Terra is among them, and times that model. The bench
   and the live check keep their sign-in in a Keychain item of their own
   (`KeychainKeyStore.developerTools`), never the app's. `--plan-sign-out` ends it.
 

@@ -14,8 +14,9 @@ import Foundation
 /// - On a ChatGPT plan: https://developers.openai.com/siwc, "Preview limitations": "Set
 ///   `store: false` and `stream: true`. Send `input` as an array containing the context needed
 ///   for each request", and omit `max_output_tokens` and `previous_response_id` among others.
-///   Developer messages are allowed; `reasoning` and `service_tier` are not on the list of
-///   fields to omit.
+///   Developer messages are allowed. `service_tier` is not on that list, but a plan refuses it:
+///   `"fast"` was answered with HTTP 400 `{"detail":"Unsupported service_tier: fast"}` on
+///   17 December 2026, so no tier is sent on a plan.
 ///
 /// The model is asked for plain text lines, not the built-in computer tool: that tool answers
 /// with a whole call and wants one screenshot back per call (docs/research/skydive-study.md, 5.3).
@@ -55,13 +56,13 @@ struct OpenAIResponses: Provider {
         if request.onChatGPTPlan {
             body["store"] = false
             body["max_output_tokens"] = nil
-        } else if let chainID = request.chainID {
-            body["previous_response_id"] = chainID
-        }
-        switch request.settings.openAIServiceTier {
-        case .automatic: break
-        case .fast: body["service_tier"] = "fast"
-        case .standard: body["service_tier"] = "default"
+        } else {
+            if let chainID = request.chainID { body["previous_response_id"] = chainID }
+            switch request.settings.openAIServiceTier {
+            case .automatic: break
+            case .fast: body["service_tier"] = "fast"
+            case .standard: body["service_tier"] = "default"
+            }
         }
         return Wire.post(Self.base.appending(path: "responses"), headers: Self.headers(request.key), body: body)
     }

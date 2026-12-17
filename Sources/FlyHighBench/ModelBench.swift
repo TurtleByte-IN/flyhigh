@@ -56,7 +56,7 @@ enum ModelBench {
               --plan              ask OpenAI on a ChatGPT plan instead of with a key: opens the
                                   browser to sign in with ChatGPT the first time, lists the
                                   models the account offers, then times them
-                                  (default tiers: automatic and fast)
+                                  (no service tier: a plan refuses one)
               --plan-sign-out     sign the bench out of ChatGPT and stop
 
             Keys are read from the environment: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY,
@@ -118,9 +118,12 @@ enum ModelBench {
                     throw .init(description: "--plan asks OpenAI only")
                 }
                 options.providers = [ProviderID.openAI.rawValue]
-                options.tiers = [.automatic, .fast]
+                options.tiers = [.automatic]
             }
-            if !tiers.isEmpty { options.tiers = tiers }
+            if !tiers.isEmpty {
+                if options.plan { throw .init(description: "--tier does nothing with --plan: a plan refuses a service tier") }
+                options.tiers = tiers
+            }
             if options.model != nil, options.providers.count != 1 {
                 throw .init(description: "--model needs exactly one --provider")
             }
@@ -283,12 +286,7 @@ enum ModelBench {
             if let url = options.localBaseURL { settings.localBaseURL = url }
             if options.plan {
                 settings.openAIAuthentication = .chatGPTPlan
-                for tier in options.tiers {
-                    settings.openAIServiceTier = tier
-                    configurations.append(Configuration(
-                        name: "\(name) \(model) on a ChatGPT plan, tier \(tier.rawValue)", settings: settings
-                    ))
-                }
+                configurations.append(Configuration(name: "\(name) \(model) on a ChatGPT plan", settings: settings))
             } else if provider == .openAI {
                 for tier in options.tiers {
                     settings.openAIServiceTier = tier

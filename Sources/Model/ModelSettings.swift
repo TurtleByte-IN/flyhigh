@@ -29,9 +29,9 @@ public struct ModelSettings: Sendable, Equatable, Codable {
 
     public var choice: ModelChoice = .terra
     public var openAIServiceTier: ServiceTier = .automatic
-    /// OpenAI only. On a plan OpenAI stores nothing and takes no output limit, so
-    /// `continuesFromStoredResponse` and `maxOutputTokens` do not apply: every request carries
-    /// the conversation.
+    /// OpenAI only. On a plan OpenAI stores nothing, takes no output limit and refuses a service
+    /// tier, so `continuesFromStoredResponse`, `maxOutputTokens` and `openAIServiceTier` do not
+    /// apply: every request carries the conversation.
     public var openAIAuthentication: OpenAIAuthentication = .apiKey
     public var reasoning: Reasoning = .off
     /// The most output tokens one reply may use.

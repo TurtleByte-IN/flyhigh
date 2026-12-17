@@ -43,15 +43,12 @@ import Testing
         #expect(local[0].settings.localBaseURL == "http://127.0.0.1:1234/v1")
     }
 
-    @Test func onAPlanOpenAIIsAskedWithoutAKeyOncePerTier() throws {
+    @Test func onAPlanOpenAIIsAskedOnceWithoutAKeyAndWithoutATier() throws {
         let options = try ModelBench.Options.parse(["--plan", "--model", "gpt-6.2-sol"])
         #expect(options.providers == ["openai"])
-        #expect(options.tiers == [.automatic, .fast])
         let configurations = try ModelBench.configurations(for: options)
-        #expect(configurations.map(\.name) == [
-            "openai gpt-6.2-sol on a ChatGPT plan, tier automatic", "openai gpt-6.2-sol on a ChatGPT plan, tier fast",
-        ])
+        #expect(configurations.map(\.name) == ["openai gpt-6.2-sol on a ChatGPT plan"])
         #expect(configurations.allSatisfy { $0.settings.openAIAuthentication == .chatGPTPlan })
-        #expect(try ModelBench.Options.parse(["--plan", "--tier", "standard"]).tiers == [.standard])
+        #expect(throws: BenchOptions.UsageError.self) { try ModelBench.Options.parse(["--plan", "--tier", "fast"]) }
     }
 }

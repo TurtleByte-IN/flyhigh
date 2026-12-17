@@ -450,7 +450,8 @@ private func planEngine(_ keys: MemoryKeys, _ transport: ScriptedTransport, _ ch
             ] {
                 #expect(body[field] == nil, "\(field) was sent")
             }
-            #expect(body["service_tier"] as? String == "fast")
+            // A plan refuses a service tier, so the Fast mode setting sends none.
+            #expect(body["service_tier"] == nil)
             let input = try #require(body["input"] as? [[String: Any]])
             // No `system` item: the instructions go in a developer message.
             #expect(input.first?["role"] as? String == "developer")
