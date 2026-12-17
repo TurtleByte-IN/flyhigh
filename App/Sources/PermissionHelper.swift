@@ -4,13 +4,28 @@ import SwiftUI
 @MainActor final class PermissionHelper {
     private var panel: NSPanel?
     private var target: URL?
-    weak var setupWindow: NSWindow?
+    weak var setupWindow: ShellWindow?
+    private var requested = false
+    private var launchedSettings: NSRunningApplication?
+    private var opening: Task<Void, Never>?
     private var visit = SettingsVisit()
     private var openedAt: TimeInterval = 0
 
     func open(_ url: URL, granted: Bool) {
         close()
-        guard NSWorkspace.shared.open(url) else { return }
+        let alreadyRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").isEmpty
+        requested = !granted
+        opening = Task { [weak self] in
+            do {
+                let app = try await NSWorkspace.shared.open(url, configuration: .init())
+                guard !Task.isCancelled else { return }
+                if !alreadyRunning, app.bundleIdentifier == "com.apple.systempreferences" {
+                    self?.launchedSettings = app
+                }
+            } catch {
+                if !Task.isCancelled { self?.close() }
+            }
+        }
         target = url
         openedAt = ProcessInfo.processInfo.systemUptime
         visit = SettingsVisit()
@@ -31,10 +46,12 @@ import SwiftUI
         host.sizingOptions = []
         window.contentView = host
         panel = window
-        refresh(report)
     }
 
     func close() {
+        opening?.cancel()
+        opening = nil
+        launchedSettings = nil
         target = nil
         lastWindow = nil
         dismissCard()
@@ -47,31 +64,29 @@ import SwiftUI
 
     private var lastWindow: CGRect?
 
-    func refresh(_ report: PermissionReport) {
-        guard let target else { return }
-        if report.entries.contains(where: { $0.settingsUrl == target && $0.granted }) { dismissCard() }
-        guard let primary = NSScreen.screens.first else { return }
+    func refresh(_ report: PermissionReport) -> Bool {
+        guard let target, let primary = NSScreen.screens.first else { return false }
+        let granted = report.entries.contains { $0.settingsUrl == target && $0.granted }
         let settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first
-        let rect = settings.flatMap { Self.settingsFrame(pid: $0.processIdentifier, top: primary.frame.maxY) }
+        let frames = settings.map { Self.settingsFrames(pid: $0.processIdentifier, top: primary.frame.maxY) } ?? []
+        let rect = frames.first
+        let action = visit.onGrant(requested: requested, granted: granted,
+                                   launchedHere: launchedSettings != nil && launchedSettings == settings,
+                                   windows: frames.count)
+        if action != .wait {
+            // Never quit an existing Settings session or one with multiple windows.
+            if action == .closeAndReturn { _ = launchedSettings?.terminate() }
+            close()
+            if setupWindow?.isVisible == true { setupWindow?.bringForward() }
+            return true
+        }
         let elapsed = ProcessInfo.processInfo.systemUptime - openedAt
         if visit.finished(windowVisible: rect != nil, elapsed: elapsed) {
             close()
-            guard let setupWindow, setupWindow.isVisible else { return }
-            // activate() alone can be refused after Settings hands focus to Finder.
-            setupWindow.orderFrontRegardless()
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = true
-            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) {
-                [weak setupWindow] _, _ in
-                Task { @MainActor in
-                    guard let setupWindow, setupWindow.isVisible else { return }
-                    setupWindow.makeKeyAndOrderFront(nil)
-                }
-            }
-            return
+            if setupWindow?.isVisible == true { setupWindow?.bringForward() }
+            return false
         }
-        guard let panel, let rect else { return }
-        guard rect != lastWindow || !panel.isVisible else { return }
+        guard let panel, let rect, rect != lastWindow || !panel.isVisible else { return false }
         lastWindow = rect
         let screen = NSScreen.screens.first { screen in
             screen.frame.contains(CGPoint(x: rect.midX, y: rect.midY))
@@ -79,18 +94,20 @@ import SwiftUI
         let bounds = screen.visibleFrame
         panel.setFrame(HelperPlacement.frame(beside: rect, in: bounds), display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }
+        return false
     }
 
     // Window metadata only. Convert the window server's top-left origin into AppKit points.
-    private static func settingsFrame(pid: pid_t, top: CGFloat) -> CGRect? {
+    private static func settingsFrames(pid: pid_t, top: CGFloat) -> [CGRect] {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-            as? [[String: Any]] else { return nil }
+            as? [[String: Any]] else { return [] }
+        var frames: [CGRect] = []
         for info in windows where info[kCGWindowOwnerPID as String] as? pid_t == pid && info[kCGWindowLayer as String] as? Int == 0 {
             guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds), frame.width > 320 else { continue }
-            return CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width, height: frame.height)
+            frames.append(CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width, height: frame.height))
         }
-        return nil
+        return frames
     }
 }
 

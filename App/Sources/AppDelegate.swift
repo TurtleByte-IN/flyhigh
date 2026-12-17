@@ -37,6 +37,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === statusItem.menu, let window, window.isVisible else { return }
+        window.orderFrontRegardless()
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        guard menu === statusItem.menu, let window, window.isVisible else { return }
+        Task { @MainActor [weak self, weak window] in
+            guard let self, let window, window.isVisible, commandPanel.state != .typing else { return }
+            window.bringForward()
+        }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         func add(_ title: String, _ action: Selector?, key: String = "") {
@@ -97,8 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         window?.fit(shell.windowSize, animate: false)
         window?.title = setup ? String(localized: "FlyHigh Setup") : String(localized: "FlyHigh Settings")
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        window?.bringForward()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

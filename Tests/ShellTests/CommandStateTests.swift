@@ -34,6 +34,15 @@ import Testing
     #expect(expired)
 }
 
+@Test func onlyANewGrantCanCloseTheSettingsWindowSetupOpened() {
+    let visit = SettingsVisit()
+    #expect(visit.onGrant(requested: true, granted: false, launchedHere: true, windows: 1) == .wait)
+    #expect(visit.onGrant(requested: false, granted: true, launchedHere: true, windows: 1) == .wait)
+    #expect(visit.onGrant(requested: true, granted: true, launchedHere: false, windows: 1) == .returnToSetup)
+    #expect(visit.onGrant(requested: true, granted: true, launchedHere: true, windows: 2) == .returnToSetup)
+    #expect(visit.onGrant(requested: true, granted: true, launchedHere: true, windows: 1) == .closeAndReturn)
+}
+
 @Test func helperFollowsSettingsWithoutCoveringItsList() {
     let desktop = CGRect(x: -1440, y: 24, width: 1440, height: 850)
     let window = CGRect(x: -1200, y: 100, width: 750, height: 620)

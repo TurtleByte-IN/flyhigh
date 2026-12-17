@@ -24,6 +24,26 @@ final class ShellWindow: NSWindow {
         }
     }
 
+    /// Menu tracking can hand activation back to the previously active app.
+    /// Order immediately, then make this same window key after workspace activation.
+    func bringForward() {
+        if isMiniaturized { deminiaturize(nil) }
+        orderFrontRegardless()
+        if NSApp.isActive {
+            makeKeyAndOrderFront(nil)
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) {
+            [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.isVisible else { return }
+                self.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
     func fit(_ size: CGSize, animate: Bool) {
         stopMotion()
         let bounds = screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? frame

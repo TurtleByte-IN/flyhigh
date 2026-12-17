@@ -209,7 +209,7 @@ struct SetupView: View {
 
     private func refreshAccess() {
         report = PermissionReport.current
-        shell.permissionHelper.refresh(report)
+        if shell.permissionHelper.refresh(report), shell.step == 1, access.ready { advance(1) }
     }
 
     private func permission(_ name: LocalizedStringKey, _ detail: LocalizedStringKey, _ entry: PermissionReport.Entry) -> some View {

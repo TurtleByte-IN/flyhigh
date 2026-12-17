@@ -4,6 +4,13 @@ import CoreGraphics
 struct SettingsVisit {
     private var appeared = false
 
+    enum GrantAction { case wait, returnToSetup, closeAndReturn }
+
+    func onGrant(requested: Bool, granted: Bool, launchedHere: Bool, windows: Int) -> GrantAction {
+        guard requested && granted else { return .wait }
+        return launchedHere && windows == 1 ? .closeAndReturn : .returnToSetup
+    }
+
     mutating func finished(windowVisible: Bool, elapsed: Double) -> Bool {
         if windowVisible { appeared = true }
         return !windowVisible && (appeared || elapsed >= 5)

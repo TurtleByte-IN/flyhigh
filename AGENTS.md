@@ -293,13 +293,20 @@ tells them apart before either parser runs.
   permission modules. The keyboard route copies the path for the system file picker.
   [AXIsProcessTrusted](https://developer.apple.com/documentation/applicationservices/1460720-axisprocesstrusted)
   reports the running process, not a switch bearing the same name. Refresh on activation
-  and while Settings is open. Closing the card or granting access ends the drag, not the
-  visit: restore the same setup window when the Settings window disappears.
+  and while Settings is open. Dismissing the drag card preserves the visit. A new grant
+  returns to setup and advances only when required access is usable. Request a
+  [normal quit](https://developer.apple.com/documentation/appkit/nsrunningapplication/terminate())
+  only for the Settings process returned by our open request, if it was not running
+  before and has just one visible window. Never force it or quit a preexisting session.
   A rebuilt bundle at the old path returned the generic system icon on macOS 27 while
   an identical copy at a fresh path returned Quill. Load the compiled icon directly
   inside FlyHigh. Use a fresh build location for review; changing only the version
   did not refresh the system icon. [Workspace activation](https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration/activates)
-  returns focus to setup; `activate()` alone left Finder active in the virtual Mac.
+  returns focus after Settings or menu tracking. An
+  [accessory app](https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum/accessory)
+  can activate without a Dock item, but [activate()](https://developer.apple.com/documentation/appkit/nsapplication/activate())
+  is only a request. In the guest, TextEdit stayed above setup and settings after menu
+  actions. Reassert key-window status after the status menu closes, not for the editor.
 - Setup enlarges only between Welcome and the remaining steps. A
   [display link](https://developer.apple.com/documentation/appkit/nsview/displaylink(target:selector:))
   advances the centered window frame, not the text scale. Reversing starts from the current
