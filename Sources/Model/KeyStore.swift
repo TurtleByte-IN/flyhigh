@@ -78,6 +78,13 @@ public struct KeychainKeyStore: ModelKeyStore {
     }
 }
 
+extension KeychainKeyStore {
+    /// Where the bench and the live check keep their own ChatGPT sign-in, apart from the app's
+    /// items: macOS asks before one program reads another's Keychain item, and a developer tool
+    /// must never be the reason the app's sign-in is touched.
+    public static let developerTools = KeychainKeyStore(service: "in.turtlebyte.flyhigh.tools.model-key")
+}
+
 /// What a provider said about a key.
 public enum KeyVerdict: Sendable, Equatable {
     /// The provider accepted the key.

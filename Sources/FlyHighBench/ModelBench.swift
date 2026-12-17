@@ -31,6 +31,10 @@ enum ModelBench {
         var maxEdge = 1600
         var localBaseURL: String?
         var output: String?
+        /// Ask OpenAI on the ChatGPT plan of whoever signs in, instead of with a key.
+        var plan = false
+        /// With `plan`: sign out of the bench's ChatGPT sign-in and stop.
+        var planSignOut = false
 
         static let usage = """
             Usage: flyhigh-bench model [options]
@@ -49,10 +53,16 @@ enum ModelBench {
               --base-url URL      the local provider's server (default http://localhost:11434/v1)
               --output PATH       where to write the raw runs as JSON
                                   (default bench-results/flyhigh-model-bench-<time>.json)
+              --plan              ask OpenAI on a ChatGPT plan instead of with a key: opens the
+                                  browser to sign in with ChatGPT the first time, lists the
+                                  models the account offers, then times them
+                                  (no service tier: a plan refuses one)
+              --plan-sign-out     sign the bench out of ChatGPT and stop
 
             Keys are read from the environment: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY,
             and FLYHIGH_LOCAL_API_KEY for a local server that wants one. Every request is billed
-            to that key. Nothing is clicked or typed.
+            to that key, or with --plan counted against the ChatGPT plan. The plan sign-in is
+            kept in the Keychain apart from the app's. Nothing is clicked or typed.
             """
 
         static func parse(_ arguments: [String]) throws(BenchOptions.UsageError) -> Options {
@@ -96,10 +106,24 @@ enum ModelBench {
                 case "--max-edge": options.maxEdge = try count(atLeast: 64)
                 case "--base-url": options.localBaseURL = try value()
                 case "--output": options.output = try value()
+                case "--plan": options.plan = true
+                case "--plan-sign-out":
+                    options.plan = true
+                    options.planSignOut = true
                 default: throw .init(description: "unknown option \(flag)")
                 }
             }
-            if !tiers.isEmpty { options.tiers = tiers }
+            if options.plan {
+                guard options.providers.allSatisfy({ $0 == ProviderID.openAI.rawValue }) else {
+                    throw .init(description: "--plan asks OpenAI only")
+                }
+                options.providers = [ProviderID.openAI.rawValue]
+                options.tiers = [.automatic]
+            }
+            if !tiers.isEmpty {
+                if options.plan { throw .init(description: "--tier does nothing with --plan: a plan refuses a service tier") }
+                options.tiers = tiers
+            }
             if options.model != nil, options.providers.count != 1 {
                 throw .init(description: "--model needs exactly one --provider")
             }
@@ -168,7 +192,11 @@ enum ModelBench {
             print(Options.usage)
             return
         }
-        let options = try Options.parse(arguments)
+        var options = try Options.parse(arguments)
+        if options.plan {
+            if options.planSignOut { return await PlanBench.signOut() }
+            options.model = try await PlanBench.prepare(model: options.model)
+        }
         let configurations = try configurations(for: options)
         let frame = try loadFrame(options)
         let startedAt = Date()
@@ -243,7 +271,7 @@ enum ModelBench {
         var configurations: [Configuration] = []
         for name in providers {
             guard let provider = ProviderID(rawValue: name) else { continue }
-            if provider != .local, (try? keys.read(provider: name)) == nil {
+            if provider != .local, !options.plan, (try? keys.read(provider: name)) == nil {
                 throw BenchError("\(name) needs its key in \(EnvironmentKeys.names[name] ?? "the environment")")
             }
             let suggested = ModelChoice.suggested.first { $0.providerID == provider }?.model
@@ -256,7 +284,10 @@ enum ModelBench {
             // Every run is a new conversation, so nothing is stored to continue from.
             settings.continuesFromStoredResponse = false
             if let url = options.localBaseURL { settings.localBaseURL = url }
-            if provider == .openAI {
+            if options.plan {
+                settings.openAIAuthentication = .chatGPTPlan
+                configurations.append(Configuration(name: "\(name) \(model) on a ChatGPT plan", settings: settings))
+            } else if provider == .openAI {
                 for tier in options.tiers {
                     settings.openAIServiceTier = tier
                     configurations.append(Configuration(name: "\(name) \(model), tier \(tier.rawValue)", settings: settings))
@@ -282,7 +313,7 @@ enum ModelBench {
     ]
 
     private static func one(number: Int, _ settings: ModelSettings, options: Options, frame: EncodedFrame) async throws -> Run {
-        let engine = try TurnEngine(settings: settings, keys: EnvironmentKeys())
+        let engine = try TurnEngine(settings: settings, keys: EnvironmentKeys(), plan: PlanBench.plan)
         var frame = frame
         let now = Instant.now
         frame.capturedAt = Double(now.nanoseconds) / 1e9

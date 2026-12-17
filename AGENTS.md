@@ -10,10 +10,10 @@ Decided by Tilak on 17 December 2026.
 
 - Open source under MIT. Users bring their own model key, or use a subscription they already
   pay for where its vendor allows that in another app: a ChatGPT plan through OpenAI's Sign in
-  with ChatGPT (FLY-13), and a Claude plan through the user's own installed Claude Code, as a
-  slower route (FLY-14). Neither is built yet. Google allows no such route, so Gemini takes a
-  key. Never reuse a vendor's own sign-in in a way its terms forbid. Nothing is paid. There is
-  no server of ours.
+  with ChatGPT (FLY-13: the `Model` module's half is built, its screens are FLY-15), and a
+  Claude plan through the user's own installed Claude Code, as a slower route (FLY-14, not
+  built yet). Google allows no such route, so Gemini takes a key. Never reuse a vendor's own
+  sign-in in a way its terms forbid. Nothing is paid. There is no server of ours.
 - macOS 26 or later, Apple silicon only.
 - One native Swift app. No Python, and nothing that talks over a local socket. Everything
   FlyHigh does runs in the app's one process. The one other program is a small login helper that
@@ -71,7 +71,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 |---|---|---|---|
 | `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A stream of one display, scaled on the graphics chip to the picture a model is sent; what changed per frame; stills as JPEG or HEIC with masked rectangles; one-app mode; thumbnails of other displays |
 | `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis, the Microphone permission | Microphone capture with echo cancellation, speech to text on the Mac, open listening and push to talk, mute, the raw 16 kHz stream. The app does not use it yet |
-| `Model` | Talking to model providers, and the user's model keys | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; the always-listening engine is not built |
+| `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; the always-listening engine is not built |
 | `Hands` | The live map of the front app, carrying out commands, watching the user's own input | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
 | `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (off-limits apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
@@ -514,7 +514,8 @@ words.
   reply at once.
 - **Settings** are `ModelSettings`, one JSON value in `UserDefaults` under
   `flyhigh.model.settings`: the choice of model, OpenAI's service tier (default: send none, so
-  the user's own OpenAI project setting decides), how much the model thinks (default off),
+  the user's own OpenAI project setting decides), whether OpenAI runs on a key or on a ChatGPT
+  plan (`openAIAuthentication`, default the key), how much the model thinks (default off),
   the output limit, frames kept, the local server's address.
 - **Keys** live in the macOS Keychain (`KeychainKeyStore`, one generic password per provider,
   service `in.turtlebyte.flyhigh.model-key`), never in a file, a default or a log. Text a
@@ -523,6 +524,62 @@ words.
 - **Cost.** Each reply ends with `ModelEvent.usage`: token counts and an estimated price from
   the table in `Pricing.swift`, which names the vendor pages and the date its prices were read.
   A model that is not in the table has no estimate.
+
+### OpenAI on a ChatGPT plan
+
+Sign in with ChatGPT lets a person run OpenAI's models on their ChatGPT Plus or Pro plan instead
+of a key. It is `ChatGPTPlan` and the files in `Sources/Model/ChatGPTPlan/`; every rule below
+is from https://developers.openai.com/siwc (one file of all its pages:
+https://developers.openai.com/siwc/llms-full.txt), read 17 December 2026.
+
+- **Nothing is registered by us.** An open-source app has no client id and no secret of its
+  own. OpenAI registers a client for each person during their first sign-in
+  (`client_id=dynamic_agent_client`, `agent_name_hint=FlyHigh`) and hands back an issued client
+  id, which is saved with the account and used from then on.
+- **The sign-in** opens the system browser at OpenAI with PKCE, a fresh `state` and `nonce`,
+  and listens on `http://127.0.0.1:<port>/auth/callback` (port 1455, or a free one when that is
+  taken) for the browser's return. Only a callback with this attempt's `state` is taken. The ID
+  token is validated against OpenAI's published keys (signature, issuer, audience, expiry,
+  nonce) before anything is saved. A sign-in nobody finishes ends after five minutes.
+- **What is saved** is one Keychain item (`openai-chatgpt-plan`, through the module's key
+  store): this Mac's host id (`urn:uuid:…`, made before the first sign-in, never a credential),
+  each registered account with its issued client id, and the tokens of signed-in accounts.
+  Signing out revokes the session at OpenAI and removes the tokens; the account and its client
+  id stay, so the next sign-in registers nothing new. Tokens are never logged; text from OpenAI
+  is scrubbed of them before it leaves the module.
+- **Tokens** last an hour. `ChatGPTPlan` refreshes one within five minutes of its end, one
+  refresh at a time, and saves the replaced refresh token with it. The turn path reads the
+  token from memory: no Keychain call and no network unless a refresh is due. A token refused
+  with HTTP 401 is refreshed once and the request asked once more.
+- **The request** goes to the same `POST /v1/responses` with the access token as the bearer.
+  A plan refuses `max_output_tokens`, `previous_response_id` and a `service_tier`, and wants
+  `store: false`, so on a plan every request carries the conversation, as for the other
+  providers, and `continuesFromStoredResponse`, `maxOutputTokens` and `openAIServiceTier` do
+  nothing. No price is estimated.
+- **Errors of a plan** are their own `ModelError` cases, so a screen can act on them:
+  `planSignInNeeded`, `planUsageLimitReached` (send the person to
+  `ChatGPTPlan.usageSettingsURL`; OpenAI gives apps no usage figures and no reset time) and
+  `planUnavailable`. OpenAI never moves a refused request to another way of paying, and
+  neither does FlyHigh.
+- **One `ChatGPTPlan` per key store.** It keeps what it read from the Keychain in memory. The
+  app uses `ChatGPTPlan.shared`, which `TurnEngine` uses by default.
+- **What a screen binds to** (FLY-15): `states()` or `currentState()` for
+  `signedOut`, `signingIn`, `signedIn(account)`, `failed(reason)`; `startSignIn()`,
+  `cancelSignIn()`, `signOut()`; `accounts()`, `startSignIn(.saved(id))`, `startSignIn(.new)`
+  and `forget(id)` for more than one account; `models()` for the model picker;
+  `usageSettingsURL` for "Manage usage". An account whose `allowsPlanUsage` is false signed in
+  but declined the plan permission: `startSignIn()` asks for it again. OpenAI's rules for these
+  screens are at https://developers.openai.com/siwc/ui-ux-guidelines.
+- **Found by signing in** (Tilak's plan, 17 December 2026): the plan offers GPT-6.1 Terra, among
+  nine models. Fast mode does not apply: `service_tier: "fast"` is refused with HTTP 400,
+  `{"detail":"Unsupported service_tier: fast"}`, and replies report the tier `default`. Not
+  tried: other tier values. The ID token carries no name of the person's plan.
+- **Measured on that plan**, `make bench ARGS='model --plan'`, GPT-6.1 Terra, a 1600 by 900
+  screenshot, 10 runs after one warm-up, Mac17,8, macOS 27.2.1: first token p50 1651 ms, p95
+  3635; first command line p50 1690 ms, p95 3636; whole reply p50 1945 ms. 10 of the 11 replies
+  were command lines only; one ended with a line of stray text that is no command. No input
+  token was served from the cache (2,999 in, 0 cached, each run a new conversation). No run
+  with a key was made that day to compare with.
 
 ### Tests, the live check and the model bench
 
@@ -534,6 +591,9 @@ words.
   `FLYHIGH_LIVE=1 swift test --filter Live`. It reads `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and
   `GEMINI_API_KEY` from the environment. Our own test keys belong in Doppler: put `doppler run --`
   in front, never a key on the command line or in a file.
+- The live check on a ChatGPT plan needs a person: `FLYHIGH_LIVE_PLAN=1 swift test --filter
+  LivePlan` opens the browser to sign in with ChatGPT the first time, then makes two real
+  requests that count against that person's plan.
 - The Keychain test writes to the login keychain of whoever runs it, so it is also opt-in:
   `FLYHIGH_KEYCHAIN_TEST=1 swift test --filter Keychain`.
 - The model bench times real providers with a screenshot taken when it starts. It clicks and
@@ -541,6 +601,11 @@ words.
   `make bench ARGS='model'`, with the keys in the environment as above. By default it asks
   every provider whose key is present, and OpenAI once in Fast mode and once in Standard.
   `make bench ARGS='model --help'` lists the options.
+- `make bench ARGS='model --plan'` times OpenAI on a ChatGPT plan instead. The first run opens
+  the browser to sign in; it then prints the models the account offers and whether GPT-6.1
+  Terra is among them, and times that model. The bench
+  and the live check keep their sign-in in a Keychain item of their own
+  (`KeychainKeyStore.developerTools`), never the app's. `--plan-sign-out` ends it.
 
 | Name | From → to |
 |---|---|
@@ -608,8 +673,9 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   17 December 2026, https://github.com/actions/runner-images). So CI builds with an older Swift
   than this Mac's 6.4: code must compile from Swift 6.2 up.
 - The runner has no signing identity and no Screen Recording or Accessibility grant. CI never
-  runs the bench or anything that captures the screen or posts input, and never the live check
-  or the Keychain test: it has no model keys.
+  runs the bench or anything that captures the screen or posts input, and never the live checks
+  or the Keychain test: it has no model keys and nobody to sign in. The offline sign-in tests
+  do run there: they listen on `127.0.0.1` and call that port themselves.
 - The tests that run the real transcribers skip themselves where the English speech model is
   not installed, as on a runner. The tests of how speech is cut into requests play the
   microphone and the transcriber by hand and run everywhere.
@@ -751,3 +817,14 @@ by git and must never be committed or published.
 - Not checked: unplugging a microphone while it is in use. `Microphone` restarts capture when
   `AVAudioEngine` posts its configuration change, as AVAudioEngine.h describes; no device was
   unplugged to see it.
+- Sign in with ChatGPT for an open-source app needs no registration by the app's publisher and
+  no approval: "ChatGPT plan usage is available to all open-source partners", and "this direct
+  flow needs neither a client secret nor a partner API key"
+  (https://developers.openai.com/siwc/quickstart and "Registration and sign-in", read
+  17 December 2026). The client-id request form on the same site is for websites and paid apps.
+- A ChatGPT Plus plan's five-hour limit is shared by every app the person uses the plan in; a
+  person can also give one app a smaller share. So a usage-limit error says nothing about when
+  it ends (same documentation, "Accounts and sessions" and "Errors and recovery").
+- `URLComponents` leaves `+` unencoded in a query, and a server reads it as a space. A value
+  that can hold one (an email address in `login_hint`) has to be percent-encoded by hand.
+- A `Mutex` cannot be captured by a closure on its own (it cannot be copied); capture its owner.

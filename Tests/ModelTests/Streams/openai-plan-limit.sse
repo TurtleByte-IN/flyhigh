@@ -1,0 +1,8 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_101","status":"in_progress","usage":null}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"resp_101","status":"in_progress"}}
+
+event: response.failed
+data: {"type":"response.failed","sequence_number":2,"response":{"id":"resp_101","status":"failed","error":{"code":"subscription_sharing_usage_limit_exceeded","message":"You have reached a usage limit for this app."},"usage":null}}

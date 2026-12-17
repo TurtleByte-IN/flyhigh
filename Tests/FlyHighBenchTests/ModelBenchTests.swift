@@ -27,6 +27,7 @@ import Testing
     @Test(arguments: [
         ["--provider", "acme"], ["--tier", "turbo"], ["--runs", "0"], ["--model", "m"],
         ["--provider", "openai", "--provider", "google", "--model", "m"], ["--fast"],
+        ["--plan", "--provider", "anthropic"],
     ])
     func refusesBadArguments(arguments: [String]) {
         #expect(throws: BenchOptions.UsageError.self) { try ModelBench.Options.parse(arguments) }
@@ -40,5 +41,14 @@ import Testing
         let local = try ModelBench.configurations(for: options)
         #expect(local.map(\.name) == ["local llava"])
         #expect(local[0].settings.localBaseURL == "http://127.0.0.1:1234/v1")
+    }
+
+    @Test func onAPlanOpenAIIsAskedOnceWithoutAKeyAndWithoutATier() throws {
+        let options = try ModelBench.Options.parse(["--plan", "--model", "gpt-6.2-sol"])
+        #expect(options.providers == ["openai"])
+        let configurations = try ModelBench.configurations(for: options)
+        #expect(configurations.map(\.name) == ["openai gpt-6.2-sol on a ChatGPT plan"])
+        #expect(configurations.allSatisfy { $0.settings.openAIAuthentication == .chatGPTPlan })
+        #expect(throws: BenchOptions.UsageError.self) { try ModelBench.Options.parse(["--plan", "--tier", "fast"]) }
     }
 }

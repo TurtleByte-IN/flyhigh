@@ -196,6 +196,28 @@ public enum ModelError: Error, Equatable, Sendable {
     case failed(String)
     /// The stream stopped before the provider said the reply was complete.
     case interrupted
+    /// OpenAI runs on a ChatGPT plan and nobody is signed in, or the sign-in stopped working.
+    /// The person has to sign in again (`ChatGPTPlan.startSignIn`).
+    case planSignInNeeded
+    /// The ChatGPT plan, or FlyHigh's share of it, is used up for now. Send the person to
+    /// `ChatGPTPlan.usageSettingsURL`; no reset time is known.
+    case planUsageLimitReached
+    /// This account may not use its ChatGPT plan in FlyHigh. The text is OpenAI's reason.
+    case planUnavailable(String)
+}
+
+extension ModelError {
+    /// What a refusal of a request on a ChatGPT plan means, by the code OpenAI sends with it
+    /// (https://developers.openai.com/siwc, "Errors and recovery", "Structured Responses errors").
+    /// `nil` for a code with no meaning of its own here.
+    static func onPlan(code: String?, message: String) -> ModelError? {
+        switch code {
+        case "subscription_sharing_usage_limit_exceeded": .planUsageLimitReached
+        case "subscription_sharing_user_not_eligible": .planUnavailable(message)
+        case "subscription_sharing_invalid_user": .planSignInNeeded
+        default: nil
+        }
+    }
 }
 
 /// A model that turns a request into a stream of commands. The stream ends when the reply ends.

@@ -11,6 +11,12 @@ import Foundation
 ///   not cached on newer models and do not carry over with `previous_response_id`.
 /// - Images: https://developers.openai.com/api/docs/guides/images-vision: `detail: "original"`
 ///   keeps the picture's own size, which coordinates need.
+/// - On a ChatGPT plan: https://developers.openai.com/siwc, "Preview limitations": "Set
+///   `store: false` and `stream: true`. Send `input` as an array containing the context needed
+///   for each request", and omit `max_output_tokens` and `previous_response_id` among others.
+///   Developer messages are allowed. `service_tier` is not on that list, but a plan refuses it:
+///   `"fast"` was answered with HTTP 400 `{"detail":"Unsupported service_tier: fast"}` on
+///   17 December 2026, so no tier is sent on a plan.
 ///
 /// The model is asked for plain text lines, not the built-in computer tool: that tool answers
 /// with a whole call and wants one screenshot back per call (docs/research/skydive-study.md, 5.3).
@@ -47,11 +53,16 @@ struct OpenAIResponses: Provider {
             "reasoning": ["effort": request.settings.reasoning == .off ? "none" : request.settings.reasoning.rawValue],
             "input": input,
         ]
-        if let chainID = request.chainID { body["previous_response_id"] = chainID }
-        switch request.settings.openAIServiceTier {
-        case .automatic: break
-        case .fast: body["service_tier"] = "fast"
-        case .standard: body["service_tier"] = "default"
+        if request.onChatGPTPlan {
+            body["store"] = false
+            body["max_output_tokens"] = nil
+        } else {
+            if let chainID = request.chainID { body["previous_response_id"] = chainID }
+            switch request.settings.openAIServiceTier {
+            case .automatic: break
+            case .fast: body["service_tier"] = "fast"
+            case .standard: body["service_tier"] = "default"
+            }
         }
         return Wire.post(Self.base.appending(path: "responses"), headers: Self.headers(request.key), body: body)
     }
@@ -95,7 +106,7 @@ struct OpenAIResponses: Provider {
                 let reason = event.response?.incompleteReason
                 return [.ended(reason == "max_output_tokens" ? .truncated : .blocked(reason ?? "incomplete"))]
             case "response.failed":
-                return [.failed(event.response?.errorMessage ?? "The response failed.")]
+                return [.failed(event.response?.errorMessage ?? "The response failed.", code: event.response?.errorCode)]
             case "error":
                 return [.failed(event.message ?? "The provider reported an error.")]
             default:
@@ -124,6 +135,7 @@ struct OpenAIResponses: Provider {
             var cacheWriteTokens = 0
             var outputTokens = 0
             var errorMessage: String?
+            var errorCode: String?
             var incompleteReason: String?
         }
 
@@ -135,7 +147,7 @@ struct OpenAIResponses: Provider {
         let response: Response?
 
         private enum Keys: String, CodingKey {
-            case type, delta, refusal, message, response, id, usage, error, reason
+            case type, delta, refusal, message, response, id, usage, error, reason, code
             case sequenceNumber = "sequence_number"
             case serviceTier = "service_tier"
             case inputTokens = "input_tokens"
@@ -170,6 +182,7 @@ struct OpenAIResponses: Provider {
             }
             if let error = try? body.nestedContainer(keyedBy: Keys.self, forKey: .error) {
                 response.errorMessage = error.lenient(String.self, .message)
+                response.errorCode = error.lenient(String.self, .code)
             }
             if let details = try? body.nestedContainer(keyedBy: Keys.self, forKey: .incompleteDetails) {
                 response.incompleteReason = details.lenient(String.self, .reason)

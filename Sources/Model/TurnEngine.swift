@@ -23,23 +23,35 @@ public final class TurnEngine: ModelEngine, Sendable {
     private let provider: any Provider
     private let keys: any ModelKeyStore
     private let transport: any ModelTransport
+    /// Where the access token comes from when OpenAI runs on a ChatGPT plan; otherwise `nil`.
+    private let plan: ChatGPTPlan?
     private let state = Mutex(State())
 
     /// - Parameters:
     ///   - settings: which model runs and how. Read once; make a new engine after a change.
     ///   - keys: where the provider's key is read from, on every request.
+    ///   - plan: the ChatGPT sign-in, used when the settings put OpenAI on a ChatGPT plan.
     public convenience init(
-        settings: ModelSettings = .load(), keys: any ModelKeyStore = KeychainKeyStore()
+        settings: ModelSettings = .load(), keys: any ModelKeyStore = KeychainKeyStore(), plan: ChatGPTPlan = .shared
     ) throws(ModelError) {
-        try self.init(settings: settings, keys: keys, transport: URLSessionTransport.shared)
+        try self.init(settings: settings, keys: keys, transport: URLSessionTransport.shared, plan: plan)
     }
 
-    init(settings: ModelSettings, keys: any ModelKeyStore, transport: any ModelTransport) throws(ModelError) {
+    init(
+        settings: ModelSettings, keys: any ModelKeyStore, transport: any ModelTransport, plan: ChatGPTPlan? = nil
+    ) throws(ModelError) {
         guard settings.choice.engine == .turnBased else { throw .unsupportedEngine(settings.choice.engine) }
+        var settings = settings
+        let provider = try Providers.provider(named: settings.choice.provider)
+        let onPlan = provider.id == .openAI && settings.openAIAuthentication == .chatGPTPlan
+        // A plan stores no responses, so there is nothing to continue from: every request
+        // carries the conversation, as it does for the other providers.
+        if onPlan { settings.continuesFromStoredResponse = false }
         self.settings = settings
-        self.provider = try Providers.provider(named: settings.choice.provider)
+        self.provider = provider
         self.keys = keys
         self.transport = transport
+        self.plan = onPlan ? plan ?? ChatGPTPlan(keys: keys, transport: transport) : nil
     }
 
     /// Sends a turn. A reply still running is cancelled first: the user spoke again.
@@ -97,13 +109,23 @@ public final class TurnEngine: ModelEngine, Sendable {
             }
         }
         do {
-            key = try keys.read(provider: settings.choice.provider)
-            if provider.needsKey, key?.isEmpty ?? true {
-                throw ModelError.missingKey(provider: settings.choice.provider)
+            /// On a plan: the access token was refused once, so the next request gets a new one.
+            var refused = false
+            func makeRequest() async throws -> URLRequest {
+                if let plan {
+                    key = try await plan.accessToken(forceRefresh: refused)
+                } else {
+                    key = try keys.read(provider: settings.choice.provider)
+                    if provider.needsKey, key?.isEmpty ?? true {
+                        throw ModelError.missingKey(provider: settings.choice.provider)
+                    }
+                }
+                return try provider.request(ProviderRequest(
+                    model: settings.choice.model, key: key, settings: settings, messages: messages, chainID: chainID,
+                    onChatGPTPlan: plan != nil
+                ))
             }
-            let request = try provider.request(ProviderRequest(
-                model: settings.choice.model, key: key, settings: settings, messages: messages, chainID: chainID
-            ))
+            var request = try await makeRequest()
             var assembler = LineAssembler()
             var attempt = 0
             while true {
@@ -131,13 +153,23 @@ public final class TurnEngine: ModelEngine, Sendable {
                                 assembler.add(text).forEach(emit)
                             case .ended(let reason):
                                 end = reason
-                            case .failed(let message):
+                            case .failed(let message, let code):
+                                if plan != nil, let error = ModelError.onPlan(code: code, message: message) { throw error }
                                 throw ModelError.failed(message)
                             }
                         }
                     }
                     guard (200..<300).contains(status) else {
-                        throw ModelError.rejected(status: status, message: Wire.errorMessage(in: errorBody) ?? errorBody)
+                        // On a plan a refusal can be `{"detail": "…"}` instead of an `error` object.
+                        let message = Wire.errorMessage(in: errorBody)
+                            ?? (plan != nil ? PlanAuth.failure(in: errorBody).message : nil) ?? errorBody
+                        if plan != nil,
+                           let error = ModelError.onPlan(code: PlanAuth.failure(in: errorBody).code, message: message),
+                           error != .planSignInNeeded || refused
+                        {
+                            throw error
+                        }
+                        throw ModelError.rejected(status: status, message: message)
                     }
                     guard let end else { throw ModelError.interrupted }
                     // A reply that ended on its own may lack a final line break. One that was cut
@@ -145,7 +177,9 @@ public final class TurnEngine: ModelEngine, Sendable {
                     if end == .completed, let line = assembler.finish() { emit(line) }
                     var usage = decoder.usage
                     usage.firstTokenMilliseconds = firstToken
-                    usage.estimatedCostUSD = Pricing.estimate(usage, provider: provider.id, model: settings.choice.model)
+                    // A reply on a plan is not billed by the token.
+                    usage.estimatedCostUSD = plan == nil
+                        ? Pricing.estimate(usage, provider: provider.id, model: settings.choice.model) : nil
                     record(chainID: settings.continuesFromStoredResponse ? decoder.responseID : nil)
                     continuation.yield(.usage(usage))
                     continuation.yield(.replyEnded(end))
@@ -153,7 +187,12 @@ public final class TurnEngine: ModelEngine, Sendable {
                     return
                 } catch {
                     // Sending again is safe only while nothing of the reply has been acted on.
-                    guard !Task.isCancelled, emitted == 0, attempt < 2, Self.isWorthSendingAgain(error) else {
+                    guard !Task.isCancelled, emitted == 0, attempt < 2 else { throw error }
+                    if plan != nil, !refused, case ModelError.rejected(status: 401, _) = error {
+                        // The token was refused before its time: get a new one and ask once more.
+                        refused = true
+                        request = try await makeRequest()
+                    } else if !Self.isWorthSendingAgain(error) {
                         throw error
                     }
                     assembler.reset()
@@ -187,6 +226,8 @@ public final class TurnEngine: ModelEngine, Sendable {
             .rejected(status: status, message: Wire.scrub(message, key: key))
         case ModelError.failed(let message):
             .failed(Wire.scrub(message, key: key))
+        case ModelError.planUnavailable(let message):
+            .planUnavailable(Wire.scrub(message, key: key))
         case let error as ModelError:
             error
         case let error as KeyStoreError:

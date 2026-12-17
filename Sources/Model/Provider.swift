@@ -6,8 +6,8 @@ enum StreamSignal: Sendable, Equatable {
     case text(String)
     /// The provider said the reply is over.
     case ended(ReplyEnd)
-    /// The provider reported an error inside the stream.
-    case failed(String)
+    /// The provider reported an error inside the stream, with its machine-readable code if any.
+    case failed(String, code: String? = nil)
 }
 
 /// Reads one reply's stream. A new one is made for every request, so it may keep state.
@@ -23,11 +23,14 @@ protocol StreamDecoder {
 /// Everything a provider needs to write one request.
 struct ProviderRequest: Sendable {
     var model: String
+    /// The key, or on a ChatGPT plan the access token.
     var key: String?
     var settings: ModelSettings
     var messages: [Message]
     /// OpenAI only: the stored response this request continues from.
     var chainID: String?
+    /// OpenAI only: the request runs on the person's ChatGPT plan.
+    var onChatGPTPlan = false
 }
 
 /// One model provider: how to ask it, and how to read its answer. This is the boundary of the
@@ -97,8 +100,12 @@ enum Wire {
             let start = NSRegularExpression.escapedPattern(for: String(key.prefix(6)))
             text = text.replacingOccurrences(of: start + #"[^\s"',]*"#, with: "[key]", options: .regularExpression)
         }
-        // Key shapes worth removing even when they are not the key in use.
-        for pattern in [#"sk-[A-Za-z0-9_\-*.]{8,}"#, #"AIza[A-Za-z0-9_\-*.]{8,}"#] {
+        // Key shapes worth removing even when they are not the key in use. The last is a signed
+        // token (a JWT), the shape of an ID token and of some access tokens.
+        for pattern in [
+            #"sk-[A-Za-z0-9_\-*.]{8,}"#, #"AIza[A-Za-z0-9_\-*.]{8,}"#,
+            #"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*"#,
+        ] {
             text = text.replacingOccurrences(of: pattern, with: "[key]", options: .regularExpression)
         }
         return text

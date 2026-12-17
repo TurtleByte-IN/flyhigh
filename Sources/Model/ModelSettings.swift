@@ -19,8 +19,20 @@ public struct ModelSettings: Sendable, Equatable, Codable {
         case off, low, medium, high
     }
 
+    /// How FlyHigh pays for OpenAI's models.
+    public enum OpenAIAuthentication: String, Sendable, Codable, CaseIterable {
+        /// The person's own API key, from the key store.
+        case apiKey
+        /// The person's ChatGPT plan, after Sign in with ChatGPT (`ChatGPTPlan`).
+        case chatGPTPlan
+    }
+
     public var choice: ModelChoice = .terra
     public var openAIServiceTier: ServiceTier = .automatic
+    /// OpenAI only. On a plan OpenAI stores nothing, takes no output limit and refuses a service
+    /// tier, so `continuesFromStoredResponse`, `maxOutputTokens` and `openAIServiceTier` do not
+    /// apply: every request carries the conversation.
+    public var openAIAuthentication: OpenAIAuthentication = .apiKey
     public var reasoning: Reasoning = .off
     /// The most output tokens one reply may use.
     public var maxOutputTokens = 1024
@@ -42,6 +54,8 @@ public struct ModelSettings: Sendable, Equatable, Codable {
         choice = try values.decodeIfPresent(ModelChoice.self, forKey: .choice) ?? defaults.choice
         openAIServiceTier = try values.decodeIfPresent(ServiceTier.self, forKey: .openAIServiceTier)
             ?? defaults.openAIServiceTier
+        openAIAuthentication = try values.decodeIfPresent(OpenAIAuthentication.self, forKey: .openAIAuthentication)
+            ?? defaults.openAIAuthentication
         reasoning = try values.decodeIfPresent(Reasoning.self, forKey: .reasoning) ?? defaults.reasoning
         maxOutputTokens = try values.decodeIfPresent(Int.self, forKey: .maxOutputTokens) ?? defaults.maxOutputTokens
         framesKept = try values.decodeIfPresent(Int.self, forKey: .framesKept) ?? defaults.framesKept
