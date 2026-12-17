@@ -83,10 +83,15 @@ menu_with_pointer_left_alone te-menu-pointer-on-bar "on the menu bar"
 guest_keys escape
 park 700,650
 
-# The same with the menu item and the text in one reply, as a model would write it.
+# The same with the menu item and the text in one reply, as a model would write it: the click
+# on the menu item returns only once the menu has closed and the app has acted (FLY-37).
 reply te-menu-one-reply --app TextEdit --takeover 'click {menu:Edit}' then 'click {menuitem:Select All}' 'text alpha beta'
-in_order() { within 3 document_is "alpha beta"; }
-known_failure FLY-37 "text typed right after a menu item in the same reply comes after the menu item's action" in_order
+holds te-menu-one-reply '(.failed | not) and all(.lines[]; .ran)' \
+	|| fail "te-menu-one-reply: $(jq -r '.lines[] | select(.ran | not) | "\(.sent): \(.failure)"' "$RESULTS/te-menu-one-reply.json" | head -n 1)"
+holds te-menu-one-reply '.feedback | contains("not confirmed") | not' \
+	|| fail "te-menu-one-reply: the menu had not closed when the wait for it ended"
+within 3 document_is "alpha beta" \
+	|| fail "text typed right after a menu item in the same reply came before the menu item's action: \"$(document)\""
 park 700,650
 reply te-reset --app TextEdit 'press cmd+a' 'text alpha beta'
 ran te-reset

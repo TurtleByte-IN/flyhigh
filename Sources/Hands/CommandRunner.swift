@@ -88,6 +88,15 @@ public actor CommandRunner {
     private var eventsSettled: Instant?
     /// The element an action of this reply gave the keyboard, while nothing can have moved it.
     private var focusedByAction: AXElement?
+    /// The app the keys of this reply are for: the one the model was shown, until an action of
+    /// the reply says another. `nil` when that is not known; keys then go out as they are, to
+    /// whichever app has the keyboard. `mayBringForward` is `false` for an app that a real
+    /// click is expected to bring forward by itself.
+    private var keysGoTo: (app: pid_t, mayBringForward: Bool)?
+    /// The password field a click of this reply gave the keyboard, while no key has gone out
+    /// since. Text typed next goes out only while this very field has the keyboard.
+    private var secretField: AXElement?
+    private let keyboard: KeyboardOwner
     /// Where FlyHigh's own pointer is. `nil` until it first acts; it then starts where the
     /// Mac's pointer is.
     private var agentPointer: CGPoint?
@@ -108,6 +117,7 @@ public actor CommandRunner {
     ) throws(HandsError) {
         poster = try InputPoster()
         usesAccessibility = true
+        keyboard = .system
         self.map = map
         self.activity = activity
         self.settings = settings
@@ -116,12 +126,14 @@ public actor CommandRunner {
     }
 
     /// A runner whose input goes to `sink` instead of the system and which sends no
-    /// accessibility action, for tests.
+    /// accessibility action, for tests. `keyboard` answers for the system about who has the
+    /// keyboard.
     init(
         sendingEventsTo sink: @escaping @Sendable (CGEvent) -> Void,
         warpingWith warp: @escaping @Sendable (CGPoint) -> Void = { _ in }, activity: UserActivity? = nil,
-        settings: HandsSettings = HandsSettings()
+        settings: HandsSettings = HandsSettings(), keyboard: KeyboardOwner = .none
     ) {
+        self.keyboard = keyboard
         poster = InputPoster(sendingTo: sink, warpingWith: warp)
         usesAccessibility = false
         map = nil
@@ -151,6 +163,8 @@ public actor CommandRunner {
         lastFinished = nil
         eventsInReply = false
         focusedByAction = nil
+        secretField = nil
+        keysGoTo = (context.shownMap?.app ?? map?.snapshot.app).map { ($0.processIdentifier, true) }
     }
 
     /// Reads and runs one line. After a line of the reply has failed, the rest are skipped.
@@ -304,6 +318,7 @@ public actor CommandRunner {
             let layout = await KeyboardLayout.current()
             guard let stroke = layout.stroke(for: key) else { throw Self.unavailable(key) }
             try await waitForQuiet(before: command)
+            try await requireKeyboard()
             progress.posted(try events { () throws(HandsError) in try poster.hold(key, stroke: stroke) })
 
         case .holdMouse(let button):
@@ -350,6 +365,9 @@ public actor CommandRunner {
                 progress.posted(try events { () throws(HandsError) in
                     try poster.press(strokes, key: KeyStroke(keyCode: shortcut.keyCode), modifiers: shortcut.modifiers)
                 })
+                // A system shortcut can hand the keyboard to anything: Spotlight, another app.
+                keysGoTo = nil
+                secretField = nil
             }
 
         case .text(let text):
@@ -403,10 +421,11 @@ public actor CommandRunner {
 
         case .open(let name):
             focusedByAction = nil
+            secretField = nil
             progress.started = .now
             progress.route = .system
             do {
-                _ = try await AppOpener.open(name)
+                keysGoTo = (try await AppOpener.open(name), true)
             } catch {
                 switch error {
                 case .notFound:
@@ -607,6 +626,7 @@ public actor CommandRunner {
         try await waitForQuiet(before: command)
 
         focusedByAction = nil
+        secretField = nil
         agentPointer = place.point
         emit(.moved)
         defer {
@@ -625,7 +645,19 @@ public actor CommandRunner {
             case .middle: nil
             }
             if let action {
+                let mapped = map.snapshot.app?.processIdentifier
+                // Where the menu of a menu item hangs is read before the press: afterwards the
+                // app is busy closing it.
+                let menu = action == .press && hit.element.role == "menuitem" ? Self.menu(holding: hit.handle) : nil
                 let began = Instant.now
+                // A menu item pressed in an open menu does its action only after the press has
+                // returned, once the menu has closed; the next line would get there first. So
+                // an open menu of the menu bar is closed first, and its item pressed closed.
+                var pressedInOpenMenu = menu != nil
+                if case .underTitle(let title, let open?)? = menu, Self.isOpen(title) == true,
+                   await close(open, under: title) {
+                    pressedInOpenMenu = false
+                }
                 let error: AXError = switch action {
                 case .press: hit.handle.perform(kAXPressAction)
                 case .focus: hit.handle.set(kAXFocusedAttribute, to: kCFBooleanTrue)
@@ -637,10 +669,32 @@ public actor CommandRunner {
                     progress.route = .accessibility
                     progress.started = began
                     progress.isUnconfirmed = error != .success
-                    if action == .focus { focusedByAction = hit.handle }
+                    if action == .focus {
+                        focusedByAction = hit.handle
+                        if hit.element.isSecure { secretField = hit.handle }
+                    }
+                    if let mapped { keysGoTo = (mapped, true) }
+                    // A context menu cannot be closed and its item still pressed: the next line
+                    // waits until it has closed and the app answers again.
+                    if pressedInOpenMenu, let menu, let mapped, await !menuHasClosed(menu, of: mapped) {
+                        progress.isUnconfirmed = true
+                    }
                     return
                 }
             }
+        }
+
+        // A real click lands in what the screen shows at that point. An element named by its
+        // id belongs to the mapped app, so that app is brought forward first: behind another
+        // app, the click would land in that one. A click by picture coordinates is meant for
+        // what the picture shows there, and the keys that follow it for the app it lands in.
+        if place.element != nil, let mapped = map?.snapshot.app?.processIdentifier {
+            keysGoTo = (mapped, true)
+            try await requireKeyboard()
+        } else if let owner = keyboard.appWithWindow(place.point) {
+            if keysGoTo?.app != owner { keysGoTo = (owner, false) }
+        } else {
+            keysGoTo = nil
         }
 
         // The app takes this click only from the real pointer. Unless FlyHigh has taken the
@@ -707,9 +761,20 @@ public actor CommandRunner {
                 return
             }
         }
+        try await requireKeyboard()
         progress.posted(try events { () throws(HandsError) in
             try poster.press(modifierStrokes, key: keyStroke, modifiers: chord.modifiers)
         })
+        // Any key can move the focus inside the app. A shortcut can hand the keyboard to
+        // another app (cmd+tab, cmd+space, a function key), and FlyHigh cannot tell which.
+        secretField = nil
+        let movesKeyboard = (chord.modifiers + poster.heldKeys + (chord.key.map { [$0] } ?? [])).contains { key in
+            switch key {
+            case .command, .rightCommand, .control, .rightControl, .option, .rightOption, .function: true
+            default: false
+            }
+        }
+        if movesKeyboard { keysGoTo = nil }
     }
 
     private func type(_ text: String, _ command: Command, _ progress: inout Progress) async throws(CommandFailure) {
@@ -717,7 +782,120 @@ public actor CommandRunner {
         try await waitForQuiet(before: command)
         if insertByAccessibility(text, &progress) { return }
         let layout = await KeyboardLayout.current()
+        // Nothing may wait between this and the posting: the keys go to whoever has the
+        // keyboard when they are posted.
+        try await requireKeyboard()
         progress.posted(try events { () throws(HandsError) in try poster.type(text, layout: layout) })
+    }
+
+    /// How long an app is given to come forward before keys for it are given up.
+    static let longestFrontWaitMilliseconds = 1_500.0
+
+    /// Returns once the app the keys are for has the keyboard, read from the system that
+    /// moment; the caller posts at once, without waiting on anything. An app that is behind
+    /// is asked forward. When it does not come, or a password field that was clicked no longer
+    /// has the keyboard, this throws and nothing is posted: keys never go to another app than
+    /// the one they are for. Without a known app there is nothing to ask.
+    private func requireKeyboard() async throws(CommandFailure) {
+        guard let target = keysGoTo else { return }
+        let began = Instant.now
+        var asked = false
+        while true {
+            let answer = keyboard.holds(target.app, secretField)
+            if answer == .has { return }
+            if answer == .notInFront, target.mayBringForward, !asked {
+                keyboard.bringForward(target.app)
+                asked = true
+            }
+            let now = Instant.now
+            guard now.milliseconds(since: began) < Self.longestFrontWaitMilliseconds else {
+                throw answer == .focusElsewhere
+                    ? CommandFailure(
+                        .keyboardElsewhere,
+                        "The password field no longer has the keyboard. Nothing was typed. Click the field again."
+                    )
+                    : CommandFailure(
+                        .appNotInFront,
+                        "The app these keys are for is not in front and did not come forward. Nothing was typed."
+                            + " Use the new picture."
+                    )
+            }
+            try await pause(until: Instant(nanoseconds: now.nanoseconds + 5_000_000))
+        }
+    }
+
+    // MARK: - Menus
+
+    /// How long a pressed menu item's menu is given to close.
+    static let longestMenuWaitMilliseconds = 1_000.0
+
+    /// The menu a menu item is in. One that hangs from a title in the menu bar is known by
+    /// that title, which is selected for as long as the menu is open; one that hangs from no
+    /// menu bar (a context menu) by the menu itself, which is gone once it has closed.
+    private enum ItemMenu {
+        case underTitle(AXElement, menu: AXElement?)
+        case free(AXElement)
+    }
+
+    private static func menu(holding item: AXElement) -> ItemMenu? {
+        var outermost: AXElement?
+        var at = item
+        for _ in 0..<8 {
+            guard let parent = at.element(kAXParentAttribute), let role = parent.string(kAXRoleAttribute) else { break }
+            if role == kAXMenuBarItemRole { return .underTitle(parent, menu: outermost) }
+            if role == kAXMenuRole {
+                outermost = parent
+            } else if role != kAXMenuItemRole {
+                break
+            }
+            at = parent
+        }
+        return outermost.map { .free($0) }
+    }
+
+    /// Whether the menu bar title is selected: its menu is open. `nil` when the app does not say.
+    private static func isOpen(_ title: AXElement) -> Bool? {
+        let (value, error) = title.value(kAXSelectedAttribute)
+        return error == .success ? value as? Bool : nil
+    }
+
+    /// Closes the open menu of a menu bar title and waits until it is closed. A menu item of a
+    /// closed menu does its action inside the press, so the next line comes after it; pressed
+    /// in an open menu, it does so only after the press has returned (FLY-37). `false` when the
+    /// menu could not be closed.
+    private func close(_ menu: AXElement, under title: AXElement) async -> Bool {
+        let began = Instant.now
+        let cancelled = menu.perform(kAXCancelAction)
+        guard cancelled == .success || cancelled == .cannotComplete else { return false }
+        let stopsBefore = stops
+        while stops == stopsBefore, Instant.now.milliseconds(since: began) < Self.longestMenuWaitMilliseconds {
+            let open = Self.isOpen(title)
+            if open == false { return true }
+            await sleep(until: Instant(nanoseconds: Instant.now.nanoseconds + 4_000_000))
+        }
+        return false
+    }
+
+    /// Waits until a menu whose item was pressed while it was open has closed and the app
+    /// answers again: its action is then carried out, or under way. `false` when the menu was
+    /// still open at the timeout.
+    private func menuHasClosed(_ menu: ItemMenu, of app: pid_t) async -> Bool {
+        let began = Instant.now
+        let stopsBefore = stops
+        while stops == stopsBefore, Instant.now.milliseconds(since: began) < Self.longestMenuWaitMilliseconds {
+            let closed: Bool
+            switch menu {
+            case .underTitle(let title, _):
+                let (value, error) = title.value(kAXSelectedAttribute)
+                closed = error == .success ? (value as? Bool) == false : !error.isUnresponsive
+            case .free(let element):
+                let error = element.value(kAXRoleAttribute).error
+                closed = error != .success && !error.isUnresponsive
+            }
+            if closed, AXElement.application(app).value(kAXRoleAttribute).error == .success { return true }
+            await sleep(until: Instant(nanoseconds: Instant.now.nanoseconds + 4_000_000))
+        }
+        return false
     }
 
     /// The element that has the keyboard: where a posted key would go. The front app is asked
@@ -731,9 +909,12 @@ public actor CommandRunner {
     }
 
     /// The element just focused by an action of this reply, when nothing has happened since
-    /// that could have moved the focus; else the front app is asked.
+    /// that could have moved the focus; else the element that has the keyboard in the app the
+    /// keys are for, in front or not; and only when no such app is known, in the front app.
     private func keyboardTarget() -> AXElement? {
-        focusedByAction ?? Self.focusedElement()
+        if let focusedByAction { return focusedByAction }
+        if let target = keysGoTo { return AXElement.application(target.app).element(kAXFocusedUIElementAttribute) }
+        return Self.focusedElement()
     }
 
     /// Puts text in at the caret of the focused text element through accessibility, in one

@@ -231,6 +231,23 @@ tells them apart before either parser runs.
   the same way, and `text` is put in at the caret in one step. Keys are real events, posted with
   `CGEvent` at the HID tap; they go to the app that has the keyboard and move nothing.
   `IOHIDPostEvent` is not used: Apple deprecated it in macOS 11 (IOKit/hidsystem/IOHIDLib.h).
+- Keys never reach another app than the one they are for (FLY-34). That app is the one the
+  model was shown, until a line of the reply says another: `open`, a click by `#ID`, or a real
+  click by pixel, whose keys are for the app it lands in. Just before posting a key, a
+  shortcut or typed text, Hands asks that app whether it is in front; an app behind is asked
+  forward (`AXFrontmost`) and the keys go only once it is. When it does not come within
+  1.5 s the line fails as `appNotInFront` and nothing is posted. After a password field was
+  given the keyboard by `click #ID`, text goes only while that very field has it, else
+  `keyboardElsewhere`. A shortcut with Command, Control, Option or Fn can hand the keyboard to
+  anything (cmd+tab, Spotlight), so after one the keys are no longer tied to an app. A real
+  click on an element named by `#ID` brings its app forward first too, so it does not land in
+  the app in front. Text put in by accessibility goes to the element that has the keyboard in
+  the target app, in front or not.
+- A menu item of the menu bar whose menu is open is pressed only after its menu is closed
+  (`AXCancel`): pressed in an open menu, the app does the item's action after the press has
+  returned, and the next line got there first (FLY-37). Pressed in a closed menu, it acts
+  inside the press. An item of a context menu cannot be pressed closed; the next line waits
+  until its menu has closed and the app answers again, which was not checked against an app.
 - What only the real pointer can do borrows it for that one action and puts it back where the
   user had it, within a point: a click where the app shows no accessibility element, a click by
   pixel on a text field (where the caret lands matters), a double or middle click, the wheel,
@@ -1339,7 +1356,7 @@ was measured in the guest and is not a speed number.
 | `hands-bench` | The Hands bench, 20 runs with the pointer left alone and 20 with it taken over: every command ran, the pointer was back after every step, none of FlyHigh's events was taken for the user's; the maps of Finder and TextEdit were walked whole |
 | `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
 | `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
-| `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back |
+| `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back. With the fixture behind TextEdit, a password and a shortcut with text typed for it arrive in the fixture and never show in TextEdit |
 | `permission-notifications` | A click is allowed on a posted notification and refused on the question whether an app may notify and on the background-activity notice |
 | `permission-prompts` | Sixteen permission prompts and the first opening of a downloaded app are raised, and for each: the watch names the expected process, its words are read, every action is refused, it stays unanswered, and nothing is reported once it is gone |
 | `permissions` | A new build keeps the Screen Recording and Accessibility grants of the guest |
@@ -1353,9 +1370,8 @@ Known failures on 18 December 2026, each marked in its check:
 | Issue | Check | What fails |
 |---|---|---|
 | FLY-33 | `settings-pages` | On macOS 26 FlyHigh cannot tell which page of System Settings shows, so it refuses all of System Settings: an everyday page, Dark Mode and a search result for one are closed to it |
-| FLY-34 | `password-field` | A password typed for an app that is behind another lands in the front app |
 | FLY-35 | `settings-pages` | A click by id on a text area that holds a link fails as "changed after the picture was taken" |
-| FLY-37 | `hands-apps` | Text that follows a menu item click in the same reply arrives before the menu item has acted |
+
 
 One thing is printed and not judged, because it fails only some of the time: opening a menu of
 the menu bar with the pointer left alone (`hands-apps`, FLY-44). The check opens menus with the
