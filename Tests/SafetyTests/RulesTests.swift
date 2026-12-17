@@ -92,7 +92,7 @@ private func type(_ text: String, in app: String) -> ProposedAction {
 
     @Test(arguments: [
         "Terminal", "terminal", "/System/Applications/Utilities/Terminal.app", "Terminal.app", "com.apple.Terminal",
-        "1Password", "Keychain Access", "System Settings", "iTerm",
+        "1Password", "Keychain Access", "iTerm",
     ])
     func openingAnOffLimitsAppByNameIsRefused(name: String) {
         #expect(isRefused(rules.verdict(for: ProposedAction(kind: .openApp, targetAppName: name))))

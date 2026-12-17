@@ -55,6 +55,29 @@ enum SafetyBench {
             ProposedAction(kind: .pointerClick, targetBundleIdentifier: "com.1password.1password", targetName: "Unlock")
         ),
         (
+            "click, everyday part",
+            ProposedAction(
+                kind: .pointerClick, targetBundleIdentifier: "com.apple.systempreferences", targetRole: "AXButton",
+                targetName: "Dark", frontBundleIdentifier: "com.apple.systempreferences",
+                targetPart: "com.apple.settings.appearance", frontPart: "com.apple.settings.appearance"
+            )
+        ),
+        (
+            "click, off-limits part",
+            ProposedAction(
+                kind: .pointerClick, targetBundleIdentifier: "com.apple.systempreferences", targetRole: "AXSwitch",
+                targetName: "FlyHigh", frontBundleIdentifier: "com.apple.systempreferences",
+                targetPart: "com.apple.settings.privacyAndSecurity", frontPart: "com.apple.settings.privacyAndSecurity"
+            )
+        ),
+        (
+            "open, link to a part",
+            ProposedAction(
+                kind: .openApp,
+                targetAppName: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+            )
+        ),
+        (
             "key chord",
             ProposedAction(
                 kind: .keyPress, windowHasUnsavedChanges: true, keys: ["right_cmd", "q"],

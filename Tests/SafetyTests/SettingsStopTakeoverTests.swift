@@ -8,7 +8,7 @@ import Testing
     @Test func theDefaultsAreAThreeSecondPauseEveryPauseOnAndNoListsOfTheUsers() {
         let settings = SafetySettings()
         #expect(settings.pauseMilliseconds == 3000)
-        #expect(settings.allowedApps.isEmpty && settings.blockedApps.isEmpty)
+        #expect(settings.allowedApps.isEmpty && settings.blockedApps.isEmpty && settings.allowedParts.isEmpty)
         #expect(SafetySettings.Pause.allCases.allSatisfy(settings.isOn))
     }
 

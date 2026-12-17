@@ -123,6 +123,13 @@ public final class LiveMap: @unchecked Sendable {
         published.withLock { $0.statistics }
     }
 
+    /// Which part of the mapped app is showing, read from the app now and not from the last
+    /// walk: for the moment just before an action is judged. `unknown` while no app is mapped.
+    public func showingPartNow() -> ShowingPart {
+        guard let app = snapshot.app else { return .unknown }
+        return AppParts.showing(processIdentifier: app.processIdentifier, bundleIdentifier: app.bundleIdentifier)
+    }
+
     /// Walks the app now and returns the map after it. For a moment when no notification can
     /// be trusted to have arrived; the map does not need it to stay current.
     public func refreshed() async -> MapSnapshot {
@@ -200,7 +207,8 @@ public final class LiveMap: @unchecked Sendable {
         kAXMenuClosedNotification, kAXTitleChangedNotification, kAXValueChangedNotification,
         kAXMovedNotification, kAXResizedNotification, kAXRowCountChangedNotification,
         kAXRowExpandedNotification, kAXRowCollapsedNotification, kAXApplicationHiddenNotification,
-        kAXApplicationShownNotification,
+        kAXApplicationShownNotification, kAXSelectedRowsChangedNotification,
+        kAXSelectedChildrenChangedNotification,
     ]
 
     private func attach(_ app: MappedApp) {
@@ -337,12 +345,17 @@ public final class LiveMap: @unchecked Sendable {
         walkScheduled = false
         guard let application else { return }
         let began = Instant.now
+        let layout = PartLayout.layout(for: store.app?.bundleIdentifier)
         var walker = AXWalker()
+        walker.navigatorIdentifier = layout?.navigatorIdentifier
         let result = walker.walk(application: application, openMenus: openMenus)
         let now = Instant.now
         if result.unresponsive {
             // Keep what was known, say it may be out of date, and ask again in a while.
+            // The part showing is not kept: an app that does not answer has not said that it
+            // still shows what it showed.
             store.isPartial = true
+            if layout != nil { store.setPart(.unknown) }
             let expected = generation
             thread.schedule(after: 1) { [weak self] in
                 guard let self, generation == expected else { return }
@@ -351,6 +364,7 @@ public final class LiveMap: @unchecked Sendable {
         } else {
             store.isPartial = result.isPartial
             store.replaceAll(result.elements, at: now)
+            store.setPart(layout.map { AppParts.showing(in: application, layout: $0) } ?? .wholeApp)
         }
         counts.builds += 1
         counts.lastBuildMilliseconds = now.milliseconds(since: began)
