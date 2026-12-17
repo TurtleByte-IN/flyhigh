@@ -1,13 +1,18 @@
 name: CI
 
+# One push starts one run: `pull_request` for a pull request's branch, `push` only for main.
 on:
   pull_request:
   push:
     branches: [main]
 
+# A newer commit on a pull request cancels that pull request's older run, waiting or running,
+# so it gives its Mac back. A run on main is never cancelled: each one is a group of its own
+# (its run id), because a shared group keeps only one waiting run and cancels the others.
+# https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
