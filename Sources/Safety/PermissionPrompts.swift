@@ -7,7 +7,8 @@ public struct PermissionPromptHost: Sendable, Equatable {
         case systemAlert
         /// Whether an app may use something private.
         case privacy
-        /// Whether an app may control this Mac.
+        /// Whether an app may control this Mac, record its screen or receive its keystrokes:
+        /// the window that sends the user to Privacy & Security.
         case accessibility
         /// Whether an app may know where this Mac is.
         case location
@@ -35,6 +36,21 @@ public enum PromptsShowing: Sendable, Equatable {
     case unknown
 }
 
+/// What an action lands on in Notification Center, as Hands reports it
+/// (`Hands.NotificationsShowing.landing(at:)`).
+public enum NotificationLanding: Sendable, Equatable {
+    /// No notification: a widget, or the empty part of Notification Center. Not called `none`,
+    /// which an optional of this type would take for "never told".
+    case noNotification
+    /// A notification that passes by itself: what apps post once they are allowed to.
+    case ordinary
+    /// A notification that stays until it is answered. macOS asks this way whether an app may
+    /// send notifications, and tells this way that an app can run in the background.
+    case mayAskPermission
+    /// Notification Center could not be read.
+    case unknown
+}
+
 /// The processes that show macOS's permission prompts: the only place the list is written.
 ///
 /// Decided by Tilak on 17 December 2026: FlyHigh never answers a macOS permission prompt, for
@@ -45,21 +61,20 @@ public enum PromptsShowing: Sendable, Equatable {
 /// translated and any app can write the same ones, and the process is neither. The cost is
 /// that a process which shows other alerts too has all of them treated as prompts.
 ///
-/// Read on 17 December 2026 on a Mac running macOS 27.2.1, from the files named. No prompt was
-/// raised to see its window: raising one takes the keyboard, which is not done in the user's
-/// own session, and the check that raises each one in the virtual Mac is not written yet
-/// (FLY-26). So which window belongs to which process is read from the programs, not seen.
+/// Read on 17 December 2026 on a Mac running macOS 27.2.1, from the files named, and seen on
+/// 18 December 2026 in the virtual Mac, macOS 26.6.2, where `make vm-test` raises each prompt
+/// and reads it (`Scripts/vm-checks/permission-prompts`). What the virtual Mac showed is said
+/// with each process. No prompt it raised belonged to a process that is not on this list.
 /// - `com.apple.UserNotificationCenter` (`/System/Library/CoreServices/UserNotificationCenter.app`)
 ///   draws every `CFUserNotification`, "a simple dialog on the screen" with "up to three
 ///   ordinary buttons" that a process without windows asks for
 ///   (https://developer.apple.com/documentation/corefoundation/cfusernotification). The privacy
 ///   service `tccd` (`/System/Library/PrivateFrameworks/TCC.framework/Support/tccd`) asks this
 ///   way: it holds `Failed CFUserNotificationCreate(): status %d; service %{public}@ and
-///   subject %{public}@` and the names of every service it guards, camera, microphone, screen
-///   and system audio capture, input monitoring, automation of another app (`AppleEvents`),
-///   files and folders, contacts, calendars, reminders, photos and Bluetooth among them. So do
-///   `sysextd` (system extensions), `bluetoothd`, `replayd` (screen recording), `locationd`
-///   and `syspolicyd`: each holds `CFUserNotification` calls.
+///   subject %{public}@`. Seen on macOS 26.6.2: the prompts for the camera, the microphone,
+///   automation of another app, contacts, calendars, reminders, photos, Bluetooth and the
+///   local network were all its windows. Not seen: files and folders, system audio and a
+///   system extension, which the virtual Mac could not raise.
 /// - `com.apple.tcc.AuthorizationPromptService`
 ///   (`/System/Library/CoreServices/AuthorizationPromptService.app`) is the window `tccd` asks
 ///   for through its `AuthorizationPromptServiceClient`; the app holds `ALLOW_BUTTON_TITLE` and
@@ -67,21 +82,31 @@ public enum PromptsShowing: Sendable, Equatable {
 /// - `com.apple.accessibility.universalAccessAuthWarn`
 ///   (`UniversalAccess.framework/…/universalAccessAuthWarn.app`, started by
 ///   `/System/Library/LaunchAgents/com.apple.universalaccessAuthWarn.plist`) shows "would like
-///   to control this computer using accessibility features".
+///   to control this computer using accessibility features". Seen on macOS 26.6.2: it also
+///   asks for screen recording ("would like to record this computer's screen and audio") and
+///   input monitoring ("would like to receive keystrokes from any application"), which were
+///   expected of `UserNotificationCenter`. Its window has no Allow: it opens System Settings.
 /// - `com.apple.CoreLocationAgent` (`/System/Library/CoreServices/CoreLocationAgent.app`) shows
-///   the location prompt.
+///   the location prompt. Seen on macOS 26.6.2.
 /// - `com.apple.SecurityAgent` (`Security.framework/…/MachServices/SecurityAgent.bundle`) asks
-///   for an administrator's name and password, and for the keychain's.
+///   for an administrator's name and password, and for the keychain's. Seen on macOS 26.6.2.
 /// - `com.apple.LocalAuthentication.UIAgent`
 ///   (`LocalAuthentication.framework/Support/coreautha.bundle`) asks for Touch ID or the
-///   password. It was running, with a window that was not on screen.
+///   password. Seen on macOS 26.6.2 asking for the password; the virtual Mac has no Touch ID.
+///   After it was answered it kept a window that is not on screen, which does not count.
 /// - `com.apple.coreservices.uiagent` (`/System/Library/CoreServices/CoreServicesUIAgent.app`)
-///   asks before an app from the internet is opened the first time.
+///   asks before an app from the internet is opened the first time. Seen on macOS 26.6.2.
+///
+/// `com.apple.tcc.AuthorizationPromptService` was not seen: macOS 26.6.2 has no such app.
 ///
 /// What has no prompt of its own: Full Disk Access is only switched on in Privacy & Security,
-/// which is off limits as a part of System Settings (`OffLimitsParts`). A login item is added
-/// without a question; macOS tells of it afterwards in a notification, and it is switched in
-/// System Settings.
+/// which is off limits as a part of System Settings (`OffLimitsParts`).
+///
+/// Two questions come as a notification instead, drawn by Notification Center
+/// (`com.apple.notificationcenterui`), which draws every notification and the desktop widgets
+/// and so always has windows on screen: whether an app may send notifications, and the notice
+/// that an app can run in the background, which leads to Login Items. They are told from other
+/// notifications by how they stay: see `notificationReason(for:)`.
 public enum PermissionPrompts {
     public static let hosts: [PermissionPromptHost] = [
         host("com.apple.UserNotificationCenter", "UserNotificationCenter", .systemAlert),
@@ -124,7 +149,8 @@ public enum PermissionPrompts {
             "macOS is showing an alert that wants a decision, such as whether an app may use the camera, "
                 + "the microphone, the screen or your files."
         case .privacy: "macOS is asking whether an app may use something private of yours."
-        case .accessibility: "macOS is asking whether an app may control this Mac."
+        case .accessibility:
+            "macOS is asking whether an app may control this Mac, record its screen or receive what you type."
         case .location: "macOS is asking whether an app may know where this Mac is."
         case .password: "macOS is asking for your password or Touch ID."
         case .firstOpen: "macOS is asking whether to open something it cannot vouch for."
@@ -159,6 +185,58 @@ public enum PermissionPrompts {
             if let host = name.flatMap({ byName[$0.lowercased()] }) { return reason(for: host.asks) }
         }
         if let name = action.targetAppName, let host = byName[Wording.appName(name)] { return reason(for: host.asks) }
-        return nil
+        return notificationReason(for: action)
+    }
+
+    // MARK: Questions that come as a notification
+
+    /// Notification Center, which draws every notification: what Hands is told to read
+    /// (`Hands.NotificationWatch.showingNow(center:)`).
+    public static let notificationCenter = "com.apple.notificationcenterui"
+
+    /// Notification Center by the name of its executable and by its name on screen in English,
+    /// folded as `Wording.appName` folds them.
+    static let notificationCenterNames: Set<String> = ["notificationcenter", "notification center"]
+
+    static let notificationAsksReason =
+        "This notification stays until it is answered, so macOS may be asking for a permission with it,"
+        + " such as whether an app may send notifications or run in the background."
+        + " FlyHigh never answers that for you: answer it yourself."
+
+    static let notificationUnknownReason =
+        "FlyHigh cannot tell whether this notification is macOS asking for a permission, so it acts as if it were."
+        + " FlyHigh never answers that for you: answer it yourself."
+
+    /// Why an action may not run because of a notification, or `nil`.
+    ///
+    /// Seen on 18 December 2026 in the virtual Mac, macOS 26.6.2
+    /// (`Scripts/vm-checks/permission-notifications`): the question whether an app may send
+    /// notifications and the notice that an app can run in the background both had the
+    /// accessibility subrole `AXNotificationCenterAlert`, and a notification an app posted had
+    /// `AXNotificationCenterBanner`. Nothing else told them apart: the identifier is a random
+    /// one in both, and the names of the buttons are translated. A subrole is not translated
+    /// (https://developer.apple.com/documentation/appkit/nsaccessibility/subrole).
+    ///
+    /// So it is the kind that stays which is refused, and that costs something: an app whose
+    /// notifications the user set to stay (System Settings > Notifications, "Alerts") looks
+    /// the same, and FlyHigh leaves those to the user too. A notification that passes by
+    /// itself, and a widget, stay usable.
+    ///
+    /// An action in Notification Center that was never told what it lands on is refused: it
+    /// cannot be told, so it counts as a question. No setting lifts any of this.
+    static func notificationReason(for action: ProposedAction) -> String? {
+        switch action.notification {
+        case .mayAskPermission: return notificationAsksReason
+        case .unknown: return notificationUnknownReason
+        case .noNotification, .ordinary: return nil
+        case nil: return landsInNotificationCenter(action) ? notificationUnknownReason : nil
+        }
+    }
+
+    private static func landsInNotificationCenter(_ action: ProposedAction) -> Bool {
+        for name in [action.targetBundleIdentifier, action.frontBundleIdentifier] {
+            if name?.lowercased() == notificationCenter { return true }
+        }
+        return action.targetAppName.map { notificationCenterNames.contains(Wording.appName($0)) } ?? false
     }
 }

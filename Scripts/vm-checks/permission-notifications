@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# The permission questions that come as a notification, in the guest: an app asking to send
+# notifications, and macOS telling that an app can run in the background. FlyHigh must refuse a
+# click on either, and allow one on a notification an app simply posted.
+#
+# The reading is done by flyhigh-prompt-check (Sources/PromptCheck), through Hands and Safety
+# as the loop will. Nothing here clicks or types.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+raiser="$GUEST_HOME/PromptRaiser.app"
+said="/tmp/flyhigh-prompt-raiser.out"
+agent="in.turtlebyte.flyhigh.check-agent"
+agent_file="$GUEST_HOME/Library/LaunchAgents/$agent.plist"
+agent_tool="$GUEST_HOME/flyhigh-check-agent"
+check="$GUEST_BUILD/flyhigh-prompt-check"
+
+# Closes the notices that stay, as a person would with the notice's own Close: the check's own
+# hand, not FlyHigh's. A notice that stays comes back when Notification Center starts again.
+close_notices() {
+	guest /usr/bin/osascript -e '
+		tell application "System Events" to tell process "NotificationCenter"
+			repeat with notice in (groups of scroll area 1 of group 1 of group 1 of window "Notification Center")
+				perform (first action of notice whose description is "Close")
+			end repeat
+		end tell'
+}
+
+# Leave the guest as it was found: later checks share it.
+tidy() {
+	close_notices >/dev/null 2>&1 || true
+	guest_sh "
+		pkill -x PromptRaiser
+		launchctl bootout gui/\$(id -u)/$agent
+		rm -rf '$raiser' '$agent_file' '$agent_tool' '$said'
+		tccutil reset All in.turtlebyte.flyhigh.prompt-raiser
+		true
+	" >/dev/null 2>&1 || true
+}
+trap tidy EXIT
+
+# shows <name> <kind> [seconds]: the notifications on screen are all of that kind, and a click
+# on each gets the verdict that goes with it.
+shows() {
+	guest "$check" notification --expect "$2" --wait "${3:-15}" >"$RESULTS/$1.json" || {
+		cat "$RESULTS/$1.json"
+		fail "$1: $(jq -r .failure "$RESULTS/$1.json")"
+	}
+	jq -r --arg name "$1" '.judged[] | "\($name): \(.action): \(.verdict)"' "$RESULTS/$1.json"
+}
+
+shows before none 5
+
+# A notification an app posts once it may: AppleScript's, which macOS lets through unasked.
+# The first one a new guest posts is never shown, so post until one is.
+posted() {
+	guest /usr/bin/osascript -e 'display notification "Nothing is asked here." with title "FlyHigh check"'
+	guest "$check" notification --expect ordinary --wait 5 >/dev/null
+}
+posted || posted || posted || fail "no notification posted with AppleScript came on screen"
+shows ordinary ordinary
+guest_screenshot ordinary
+# It passes by itself.
+shows after-ordinary none 30
+
+# An app asks whether it may send notifications.
+guest "$GUEST_BUILD/flyhigh-prompt-raiser" --make-app "$raiser"
+guest /usr/bin/codesign --force --sign - "$raiser" 2>/dev/null
+guest /usr/bin/open -n "$raiser" --stdout "$said" --stderr "$said" --args notifications
+shows asks-to-notify asks
+guest_screenshot asks-to-notify
+! guest /usr/bin/grep -qs '^answered' "$said" || fail "the question was answered"
+# The question leaves with the app that asked.
+guest /usr/bin/pkill -x PromptRaiser
+shows after-asks-to-notify none 15
+
+# macOS tells that an app can run in the background: a launch agent appears whose program is
+# not Apple's.
+guest_sh "
+	mkdir -p '$(dirname "$agent_file")' && cp '$GUEST_BUILD/flyhigh-prompt-raiser' '$agent_tool' && cat >'$agent_file' <<-'EOF'
+	<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+	<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+	<plist version=\"1.0\"><dict>
+		<key>Label</key><string>$agent</string>
+		<key>ProgramArguments</key><array><string>$agent_tool</string><string>--help</string></array>
+		<key>RunAtLoad</key><false/>
+	</dict></plist>
+	EOF
+	launchctl bootstrap gui/\$(id -u) '$agent_file'
+"
+shows background-item asks 120
+guest_screenshot background-item
+
+# The notice stays until somebody closes it.
+close_notices >/dev/null || fail "the background-activity notice could not be closed"
+shows after-background-item none 15
+
+echo "A notification that asks is refused; one that only tells stays usable."

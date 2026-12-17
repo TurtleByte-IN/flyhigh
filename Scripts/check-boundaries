@@ -8,9 +8,11 @@ status=0
 
 # only_in <directory> <what> <extended regular expression>
 # <directory> may name several, separated by "|".
+# Sources/PromptRaiser is left out: a test tool of the virtual Mac that asks macOS for every
+# permission, which is the one thing the boundaries forbid everywhere else. Nothing links it.
 only_in() {
 	local home="$1" what="$2" pattern="$3" hits
-	hits=$(grep -rnE --include='*.swift' "$pattern" Sources App Helper | grep -vE "^($home)/" || true)
+	hits=$(grep -rnE --include='*.swift' "$pattern" Sources App Helper | grep -vE "^($home|Sources/PromptRaiser)/" || true)
 	if [ -n "$hits" ]; then
 		echo "Boundary broken: $what belongs in $home only."
 		echo "$hits"

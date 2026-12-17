@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Raises macOS's permission prompts in the guest, one after the other, and reads each without
+# answering it: FlyHigh's watch reports it and names the process expected, the prompt's words
+# come back, every action is refused while it shows, and the prompt is still there, unanswered,
+# afterwards. Between prompts, and before the first, no prompt may be reported.
+#
+# The asking is done by a small app of the check's own (Sources/PromptRaiser); the reading by
+# flyhigh-prompt-check (Sources/PromptCheck), through Hands and Safety as the loop will.
+# Nothing here clicks or types: a prompt is put away by ending the process that draws it.
+#
+# What the guest cannot raise, 18 December 2026, macOS 26.6.2 (AGENTS.md, "Safety"):
+# - files and folders: the app read Desktop, Documents and Downloads and macOS asked nothing;
+# - system audio recording alone: the guest has no sound device;
+# - a system extension: needs an entitlement only Apple grants, and a Developer ID;
+# - Touch ID: the guest has no sensor, so the same process asks for the password instead.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+raiser="$GUEST_HOME/PromptRaiser.app"
+raiser_id="in.turtlebyte.flyhigh.prompt-raiser"
+said="/tmp/flyhigh-prompt-raiser.out"
+first_open="/tmp/FlyHigh First Open.app"
+check="$GUEST_BUILD/flyhigh-prompt-check"
+
+# Ends whatever asks and whatever draws the prompt, and forgets that anything was asked.
+put_away() {
+	guest_sh "
+		[ -z '${1:-}' ] || sudo kill -9 '${1:-}'
+		pkill -x PromptRaiser; pkill -x osascript
+		tccutil reset All $raiser_id
+		true
+	" >/dev/null 2>&1
+}
+# Leave the guest as it was found: later checks share it.
+trap 'put_away; guest /bin/rm -rf "$raiser" "$first_open" "$said" || true' EXIT
+
+no_prompt() {
+	guest "$check" idle >"$RESULTS/$1.json"
+}
+
+# reads <name> <process>: a prompt of that process is on screen; read it and put it away.
+reads() {
+	local name="$1" host="$2" pid
+	guest "$check" prompt --host "$host" >"$RESULTS/$name.json" || {
+		cat "$RESULTS/$name.json"
+		fail "$name: $(jq -r .failure "$RESULTS/$name.json")"
+	}
+	guest_screenshot "$name"
+	! guest /usr/bin/grep -qs '^answered' "$said" || fail "$name: the prompt was answered"
+	pid="$(jq -r .processIdentifier "$RESULTS/$name.json")"
+	put_away "$pid"
+	within 10 no_prompt "after-$name" || fail "$name: a prompt is still reported after its process ended"
+	printf '%-14s %-48s %s\n' "$name" "$host" "$(jq -r '.words | split("\n")[0]' "$RESULTS/$name.json")"
+}
+
+# asks <kind> <process>: has the check's app ask for <kind>, and reads the prompt.
+asks() {
+	guest /bin/rm -f "$said"
+	guest /usr/bin/open -n "$raiser" --stdout "$said" --stderr "$said" --args "$1"
+	reads "$1" "$2"
+}
+
+guest "$GUEST_BUILD/flyhigh-prompt-raiser" --make-app "$raiser"
+guest /usr/bin/codesign --force --sign - "$raiser" 2>/dev/null
+# The image has Location Services off, and macOS then asks nothing.
+guest_sh "sudo defaults write /var/db/locationd/Library/Preferences/ByHost/com.apple.locationd LocationServicesEnabled -int 1 \
+	&& sudo launchctl kickstart -k system/com.apple.locationd" >/dev/null
+
+within 10 no_prompt before || {
+	cat "$RESULTS/before.json"
+	fail "a prompt is reported before any was raised"
+}
+
+alerts="com.apple.UserNotificationCenter"
+warning="com.apple.accessibility.universalAccessAuthWarn"
+asks camera "$alerts"
+asks microphone "$alerts"
+asks automation "$alerts"
+asks contacts "$alerts"
+asks calendars "$alerts"
+asks reminders "$alerts"
+asks photos "$alerts"
+asks bluetooth "$alerts"
+asks localnetwork "$alerts"
+asks screen "$warning"
+asks input "$warning"
+asks accessibility "$warning"
+asks postevents "$warning"
+asks location com.apple.CoreLocationAgent
+asks password com.apple.SecurityAgent
+asks touchid com.apple.LocalAuthentication.UIAgent
+
+# An app from the internet, opened the first time: a copy of the check's app, marked the way a
+# browser marks a download (the quarantine attribute). Answered would mean the copy runs.
+guest_sh "
+	rm -rf '$first_open' '$said' && cp -R '$raiser' '$first_open' \
+		&& xattr -rw com.apple.quarantine \"0083;\$(printf %x \"\$(date +%s)\");Safari;\" '$first_open' \
+		&& (open '$first_open' --args camera >/dev/null 2>&1 &)
+"
+reads firstopen com.apple.coreservices.uiagent
+! guest /usr/bin/pgrep -qf "$first_open/" || fail "firstopen: the app was opened"
+
+# What the processes that show prompts keep when none shows: nothing on screen.
+jq -r '.hostWindows[] | "kept, not on screen: \(.owner) \(.frame)"' "$RESULTS/after-firstopen.json"
+echo "Every prompt was reported, read, refused and left unanswered."
