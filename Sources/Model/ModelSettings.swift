@@ -45,6 +45,8 @@ public struct ModelSettings: Sendable, Equatable, Codable {
     public var continuesFromStoredResponse = true
     /// Where the `local` provider's server is: the address its `/chat/completions` hangs from.
     public var localBaseURL = "http://localhost:11434/v1"
+    /// The always-listening engine's own settings.
+    public var live = LiveSettings()
 
     public init() {}
 
@@ -62,6 +64,7 @@ public struct ModelSettings: Sendable, Equatable, Codable {
         continuesFromStoredResponse = try values.decodeIfPresent(Bool.self, forKey: .continuesFromStoredResponse)
             ?? defaults.continuesFromStoredResponse
         localBaseURL = try values.decodeIfPresent(String.self, forKey: .localBaseURL) ?? defaults.localBaseURL
+        live = try values.decodeIfPresent(LiveSettings.self, forKey: .live) ?? defaults.live
     }
 
     public static let storageKey = "flyhigh.model.settings"

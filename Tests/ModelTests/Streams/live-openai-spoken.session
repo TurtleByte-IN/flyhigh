@@ -1,0 +1,16 @@
+> session.update
+{"type":"session.created","event_id":"event_1","session":{"type":"realtime","object":"realtime.session","id":"sess_1","model":"gpt-realtime-2.1"}}
+{"type":"session.updated","event_id":"event_2","session":{"type":"realtime","object":"realtime.session","id":"sess_1","model":"gpt-realtime-2.1","output_modalities":["text"]}}
+> input_audio_buffer.append
+{"type":"input_audio_buffer.speech_started","event_id":"event_3","audio_start_ms":120,"item_id":"item_1"}
+{"type":"input_audio_buffer.speech_stopped","event_id":"event_4","audio_end_ms":2900,"item_id":"item_1"}
+{"type":"input_audio_buffer.committed","event_id":"event_5","item_id":"item_1","previous_item_id":null}
+{"type":"conversation.item.added","event_id":"event_6","item":{"id":"item_1","type":"message","role":"user","status":"completed","content":[{"type":"input_audio","transcript":null}]}}
+{"type":"response.created","event_id":"event_7","response":{"object":"realtime.response","id":"resp_1","status":"in_progress","output":[]}}
+{"type":"response.output_item.added","event_id":"event_8","response_id":"resp_1","output_index":0,"item":{"id":"item_2","type":"message","role":"assistant","status":"in_progress","content":[]}}
+{"type":"response.content_part.added","event_id":"event_9","response_id":"resp_1","item_id":"item_2","output_index":0,"content_index":0,"part":{"type":"output_text","text":""}}
+{"type":"response.output_text.delta","event_id":"event_10","response_id":"resp_1","item_id":"item_2","output_index":0,"content_index":0,"delta":"hotkey spot"}
+{"type":"response.output_text.delta","event_id":"event_11","response_id":"resp_1","item_id":"item_2","output_index":0,"content_index":0,"delta":"light\ntext Saf"}
+{"type":"response.output_text.delta","event_id":"event_12","response_id":"resp_1","item_id":"item_2","output_index":0,"content_index":0,"delta":"ari\npress enter"}
+{"type":"response.output_text.done","event_id":"event_13","response_id":"resp_1","item_id":"item_2","output_index":0,"content_index":0,"text":"hotkey spotlight\ntext Safari\npress enter"}
+{"type":"response.done","event_id":"event_14","response":{"object":"realtime.response","id":"resp_1","status":"completed","status_details":null,"output_modalities":["text"],"usage":{"total_tokens":1530,"input_tokens":1500,"output_tokens":30,"input_token_details":{"text_tokens":1100,"audio_tokens":30,"image_tokens":370,"cached_tokens":1000,"cached_tokens_details":{"text_tokens":1000,"audio_tokens":0,"image_tokens":0}},"output_token_details":{"text_tokens":30,"audio_tokens":0}}}}

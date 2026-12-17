@@ -3,7 +3,8 @@ import Foundation
 /// The one module that talks to model providers. No provider SDK, type or network call lives
 /// outside it; the rest of FlyHigh sees only what is declared public here.
 ///
-/// The turn-based engine is `TurnEngine`. The always-listening engine is not built yet.
+/// The turn-based engine is `TurnEngine`; the always-listening engine is `LiveEngine`, under
+/// `Live/`. `Engines.engine(settings:keys:)` gives the one the settings choose.
 
 /// How an engine converses with its model.
 public enum EngineKind: String, Sendable, Codable, CaseIterable {

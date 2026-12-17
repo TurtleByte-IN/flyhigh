@@ -101,6 +101,16 @@ first run opens your browser to sign in with ChatGPT; requests then count agains
 The app has no screen for this sign-in yet.
 
 ```sh
+make bench ARGS='live'      # both engines on the same spoken requests; needs model keys
+```
+
+The engine bench plays recorded phrases to the turn-based and the always-listening engine and
+prints how long each takes from the end of speech to the first command. It needs
+`OPENAI_API_KEY` or `GEMINI_API_KEY`, and every request is billed to your key. It clicks and
+types nothing and does not use the microphone. See
+[AGENTS.md](AGENTS.md#the-engine-bench).
+
+```sh
 make bench ARGS='safety'    # time the safety rules; touches nothing
 ```
 

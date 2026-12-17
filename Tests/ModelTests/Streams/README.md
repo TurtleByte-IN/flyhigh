@@ -22,3 +22,17 @@ error can arrive as `response.failed` with `subscription_sharing_usage_limit_exc
 (https://developers.openai.com/siwc, "Models and inference", step 3). The answers of the sign-in
 itself (token endpoint, signing keys, model list) are written in `ChatGPTPlanTests.swift`, from
 the shapes in the same documentation.
+
+## Live sessions
+
+`live-*.session` files are sessions with a live service over a WebSocket, for the
+always-listening engine. A line that starts with `> ` names the type of the client message the
+recorded service waits for; the lines after it are what the service then sends, one JSON
+message per line. `! drop` breaks the connection at that point, `! close` ends it cleanly, and
+`===` starts the next connection. They were written by hand from the documented event shapes
+too, on the same day and for the same reason.
+
+| File | Shape taken from |
+|---|---|
+| `live-openai-*.session` | https://developers.openai.com/api/reference/resources/realtime/server-events |
+| `live-gemini-*.session` | https://aistudio.google.com/docs/live-api/live-interactions, "Wire events reference" |

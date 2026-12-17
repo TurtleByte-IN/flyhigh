@@ -1,0 +1,15 @@
+> session.update
+{"type":"session.created","event_id":"event_1","session":{"type":"realtime","id":"sess_1","model":"gpt-realtime-2.1"}}
+{"type":"session.updated","event_id":"event_2","session":{"type":"realtime","id":"sess_1","model":"gpt-realtime-2.1","output_modalities":["text"]}}
+> response.create
+{"type":"response.created","event_id":"event_3","response":{"object":"realtime.response","id":"resp_1","status":"in_progress","output":[]}}
+{"type":"response.output_text.delta","event_id":"event_4","response_id":"resp_1","item_id":"item_2","output_index":0,"content_index":0,"delta":"click 10,10\nclick 20"}
+! drop
+===
+> session.update
+{"type":"session.created","event_id":"event_1","session":{"type":"realtime","id":"sess_2","model":"gpt-realtime-2.1"}}
+{"type":"session.updated","event_id":"event_2","session":{"type":"realtime","id":"sess_2","model":"gpt-realtime-2.1","output_modalities":["text"]}}
+> response.create
+{"type":"response.created","event_id":"event_3","response":{"object":"realtime.response","id":"resp_2","status":"in_progress","output":[]}}
+{"type":"response.output_text.delta","event_id":"event_4","response_id":"resp_2","item_id":"item_9","output_index":0,"content_index":0,"delta":"click 10,10\nclick 20,20\ndone\n"}
+{"type":"response.done","event_id":"event_5","response":{"object":"realtime.response","id":"resp_2","status":"completed","status_details":null,"usage":{"total_tokens":120,"input_tokens":100,"output_tokens":20,"input_token_details":{"text_tokens":100,"audio_tokens":0,"image_tokens":0,"cached_tokens":0,"cached_tokens_details":{"text_tokens":0,"audio_tokens":0,"image_tokens":0}},"output_token_details":{"text_tokens":20,"audio_tokens":0}}}}

@@ -36,6 +36,10 @@ struct Bench {
                 try await HearingBench.run(Array(arguments.dropFirst()))
                 return
             }
+            if arguments.first == "live" {
+                try await LiveBench.run(Array(arguments.dropFirst()))
+                return
+            }
             if arguments.contains("--help") {
                 print(BenchOptions.usage)
                 return
