@@ -71,6 +71,8 @@ final class FixtureProcess {
         throw BenchError("the fixture app stopped reporting before \(what)")
     }
 
+    var processIdentifier: Int32 { process.processIdentifier }
+
     func terminate() {
         process.terminate()
     }

@@ -23,7 +23,8 @@ import='^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]+'
 only_in Sources/Capture "screen capture" "${import}(ScreenCaptureKit|CoreMedia|CoreVideo|VideoToolbox)"
 only_in Sources/Capture "the Screen Recording permission" 'CG(Preflight|Request)ScreenCaptureAccess'
 only_in Sources/Hearing "audio and speech" "${import}(AVFoundation|AVFAudio|AVFAudio|Speech|SoundAnalysis)"
-only_in Sources/Hands "posting input and accessibility" "${import}ApplicationServices|CGEvent|AXUIElement|AXIsProcessTrusted|IOHIDPostEvent"
+only_in Sources/Hands "posting input and accessibility" "${import}ApplicationServices|CGEvent|AXUIElement|AXObserver|AXIsProcessTrusted|IOHIDPostEvent"
+only_in Sources/Hands "the keyboard layout" 'TISCopy|TISGetInputSourceProperty|UCKeyTranslate'
 only_in Sources/Model "talking to a model provider" "URLSession|${import}(Network|FoundationNetworking)"
 only_in Sources/Model "the Keychain" "${import}Security|SecItem(Add|Update|Delete|CopyMatching)"
 
@@ -32,6 +33,13 @@ hits=$(grep -rnE --include='*.swift' "${import}" Sources/Safety | grep -vE "impo
 if [ -n "$hits" ]; then
 	echo "Boundary broken: Safety may import only Foundation, Synchronization and Clocks."
 	echo "$hits"
+	echo
+	status=1
+fi
+
+# The command grammar is pure Swift, so that every module may depend on it.
+if grep -rnE --include='*.swift' "${import}" Sources/Commands; then
+	echo "Boundary broken: Sources/Commands imports nothing; it is plain Swift."
 	echo
 	status=1
 fi

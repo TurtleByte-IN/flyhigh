@@ -4,8 +4,10 @@ Talk to your Mac, or type, and FlyHigh works your apps for you. An open-source m
 uses your own model key. No account, no server of ours, nothing to pay us.
 
 **FlyHigh is early.** Today it is a foundation: a menu-bar app with a placeholder command field,
-the module boundaries the real thing will be built in, fast screen capture, and a speed bench.
-It does not yet listen, understand or act. Do not install it expecting an assistant.
+the modules the real thing is built in, fast screen capture, and speed benches. The code that
+reads what is on screen in an app and carries out commands there is built and measured, but the
+app does not use it yet: it does not listen, understand or act. Do not install it expecting an
+assistant.
 
 ## What you need
 
@@ -38,18 +40,21 @@ make permissions
 ## Test and measure
 
 ```sh
-make test                      # the tests
-make bench                     # the speed bench, 20 runs
-make bench ARGS='--capture'    # screen capture alone: frame rate, encoding, idle cost
-make bench ARGS='--help'       # its options
+make test                        # the tests
+make bench                       # the speed bench, 20 runs
+make bench ARGS='--capture'      # screen capture alone: frame rate, encoding, idle cost
+make bench ARGS='--help'         # its options
+make bench ARGS='hands'          # every command FlyHigh can carry out, timed, 20 runs
+make bench ARGS='hands --help'   # its options
 ```
 
-The bench opens a small fixture window, then moves the pointer and types into it, so keep your
-hands off the keyboard and pointer while it runs. It prints, per run and as p50 and p95, how
-long a captured frame takes to reach FlyHigh and how long posted input takes to reach an app,
-and writes the raw runs to `bench-results/`. The terminal you run it from needs the Screen
-Recording and Accessibility permissions. What each number means is in
-[AGENTS.md](AGENTS.md#the-speed-bench).
+The benches open a small fixture window, then move the pointer and type into it, so keep your
+hands off the keyboard and pointer while they run. The first prints, per run and as p50 and p95,
+how long a captured frame takes to reach FlyHigh and how long posted input takes to reach an
+app. The second waits until the keyboard and pointer are still, then runs each command and
+prints how long it took. Both write the raw runs to `bench-results/`. The terminal you run them
+from needs the Accessibility permission, and the first also Screen Recording. What each number
+means is in [AGENTS.md](AGENTS.md#the-speed-bench).
 
 ```sh
 make bench ARGS='model'     # time real model providers; needs their keys in the environment

@@ -28,6 +28,10 @@ struct Bench {
                 try SafetyBench.run(Array(arguments.dropFirst()))
                 return
             }
+            if arguments.first == "hands" {
+                if arguments.contains("--help") { return print(HandsBench.usage) }
+                return try await HandsBench.run(Array(arguments.dropFirst()))
+            }
             if arguments.contains("--help") {
                 print(BenchOptions.usage)
                 return
@@ -159,6 +163,10 @@ struct Turn {
             commandGap: .milliseconds(options.standInCommandGapMs)
         )
 
+        // This bench measures a real pointer move reaching the screen, so it borrows the Mac's
+        // pointer for the run and puts it back where the user had it.
+        let users = hands.pointerLocation
+        defer { hands.putPointerBack(to: users) }
         let home = try hands.move(to: layout.home)
         let frame = try await stream.nextFrame(arrivingAfter: home.first, timeout: Self.patience)
         // The picture a model would be sent: the frame is ready when this exists.

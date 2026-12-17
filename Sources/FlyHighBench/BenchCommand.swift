@@ -1,8 +1,8 @@
 import CoreGraphics
 
-/// The three commands the bench's script uses, written as Skydive's model writes them: one
-/// command per line. The real command language belongs to a later piece; this is the bench's own
-/// reading of just these three.
+/// The three commands the loop bench's script uses, one per line. The command language itself
+/// is the `Commands` module, and `flyhigh-bench hands` runs all of it through Hands; this
+/// script keeps its own reading of just these three until the loop drives the bench.
 enum BenchCommand: Equatable {
     case move(CGPoint)
     /// A click where the pointer was last moved.
