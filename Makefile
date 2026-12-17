@@ -81,6 +81,7 @@ vm-test:
 
 check:
 	Scripts/check-boundaries
+	Scripts/check-vm-checks-doc
 	$(MAKE) test
 	$(MAKE) app
 

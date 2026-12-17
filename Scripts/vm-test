@@ -166,8 +166,8 @@ for check in "${checks[@]}"; do
 done
 
 need_tart
-tart list --source local --quiet | grep -qx "$VM_CLEAN" \
-	|| die "the clean virtual Mac ($VM_CLEAN) does not exist yet. Make it once with: make vm-setup"
+vm_exists "$VM_CLEAN" \
+	|| die "Tart does not find the clean virtual Mac ($VM_CLEAN). Tart said: $VM_EXISTS_ANSWER. If it was never made, make it once with: make vm-setup"
 
 if [ -z "$app" ]; then
 	make app SIGN_IDENTITY=-
