@@ -13,11 +13,16 @@ permissions:
   contents: read
 
 jobs:
-  # Every job runs on TurtleByte's own runners, never on GitHub's (AGENTS.md, "CI").
-  boundaries:
-    name: Module boundaries
-    runs-on: [self-hosted, linux, x64, turtlebyte-burst]
-    timeout-minutes: 5
+  # On GitHub's own macOS machine: Tilak's exception for this project (AGENTS.md, "CI").
+  check:
+    name: Boundaries, tests, app build
+    runs-on: macos-26
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - run: Scripts/check-boundaries
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Toolchain
+        run: xcodebuild -version && swift --version
+      # No signing identity on the runner: sign ad hoc.
+      - run: make check SIGN_IDENTITY=-

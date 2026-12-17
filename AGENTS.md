@@ -41,7 +41,7 @@ Decided by Tilak on 17 December 2026.
 | `make check` | Everything a pull request must pass: module boundaries, tests, app build |
 | `make project` | Generates `FlyHigh.xcodeproj`, to open in Xcode |
 
-Run `make check` before opening a pull request. See "CI" for why this matters today.
+Run `make check` before opening a pull request. CI runs the same command.
 
 ## Module boundaries
 
@@ -142,15 +142,15 @@ uptime clock (`Clocks.Instant`), which is the same in every process:
 
 ## CI
 
-- Every GitHub Actions job runs on TurtleByte's self-hosted runners. Never a GitHub-hosted
-  runner such as `macos-latest` or `ubuntu-latest`. Read the labels before writing `runs-on`:
-  `gh api orgs/TurtleByte-IN/actions/runners`.
-- The organisation has no macOS runner (checked 17 December 2026), and a Swift macOS build needs
-  one. Until one exists, CI runs only `Scripts/check-boundaries`, on a Linux runner. The build
-  and the tests are not checked by CI: run `make check` on a Mac before every pull request and
-  say in the pull request that you did.
-- When a macOS runner exists, add a job that runs `make check SIGN_IDENTITY=-` on it and delete
-  the paragraph above.
+- FlyHigh's jobs run on GitHub's own macOS machines. Tilak decided this on 17 December 2026 as an
+  exception for this one project: a Mac app builds only on a Mac, and TurtleByte's self-hosted
+  runners are all Linux. Every other TurtleByte project stays on the self-hosted runners.
+- One job runs `make check SIGN_IDENTITY=-` on `macos-26`: module boundaries, tests, app build.
+  That image is Apple silicon with Xcode 26; GitHub has no macOS 27 image yet (checked
+  17 December 2026, https://github.com/actions/runner-images). So CI builds with an older Swift
+  than this Mac's 6.4: code must compile from Swift 6.2 up.
+- The runner has no signing identity and no Screen Recording or Accessibility grant. CI never
+  runs the bench or anything that captures the screen or posts input.
 
 ## Private material
 
