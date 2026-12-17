@@ -31,6 +31,11 @@ struct ProviderRequest: Sendable {
     var chainID: String?
     /// OpenAI only: the request runs on the person's ChatGPT plan.
     var onChatGPTPlan = false
+    /// The newest turn alone, for a route whose far side already holds the rest.
+    var newest = Message(role: .user, parts: [])
+    /// Which task of the engine this is, and which turn of that task, counted from zero.
+    var task = 0
+    var turn = 0
 }
 
 /// One model provider: how to ask it, and how to read its answer. This is the boundary of the
@@ -52,6 +57,8 @@ enum Providers {
         case .anthropic: AnthropicMessages()
         case .google: GeminiGenerate()
         case .local: OpenAICompatible()
+        // Claude Code is a program, not an address: it has no request to write and no key.
+        case .claudeCode: throw .badSetting("claude-code is reached through the user's Claude Code, not with a key")
         case nil: throw .unknownProvider(name)
         }
     }

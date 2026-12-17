@@ -11,14 +11,19 @@ Decided by Tilak on 17 December 2026.
 - Open source under MIT. Users bring their own model key, or use a subscription they already
   pay for where its vendor allows that in another app: a ChatGPT plan through OpenAI's Sign in
   with ChatGPT (FLY-13: the `Model` module's half is built, its screens are FLY-15), and a
-  Claude plan through the user's own installed Claude Code, as a slower route (FLY-14, not
-  built yet). Google allows no such route, so Gemini takes a key. Never reuse a vendor's own
-  sign-in in a way its terms forbid. Nothing is paid. There is no server of ours.
+  Claude plan through the user's own installed Claude Code, as a slower route (FLY-14: the
+  `Model` half is built, its screens are FLY-15). Google allows no such route, so Gemini takes a
+  key. Never reuse a vendor's own sign-in in a way its terms forbid. Nothing is paid. There is
+  no server of ours.
 - macOS 26 or later, Apple silicon only.
 - One native Swift app. No Python, and nothing that talks over a local socket. Everything
   FlyHigh does runs in the app's one process. The one other program is a small login helper that
   only keeps the keyboard shortcut alive after FlyHigh is quit, as Skydive's does ("The shortcut
   and its helper").
+  One decided exception: the Claude plan route starts the Claude Code program the user
+  installed, because Anthropic allows a Claude plan in another app in no other way. It is a
+  second program between seeing and acting, which is why that route is labelled the slower
+  one. Nothing else in the app may start a program; `Scripts/check-boundaries` holds that.
 - The model sits behind one module. Which model runs (OpenAI, Claude, Gemini, a local model) is a
   setting. There are two engines, a turn-based one and an always-listening one; which one runs is
   part of that setting, and the engine bench decides the default.
@@ -74,7 +79,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 |---|---|---|---|
 | `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A stream of one display, scaled on the graphics chip to the picture a model is sent; what changed per frame; stills as JPEG or HEIC with masked rectangles; one-app mode; thumbnails of other displays |
 | `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis, the Microphone permission | Microphone capture with echo cancellation, speech to text on the Mac, open listening and push to talk, mute, the raw 16 kHz stream. The app does not use it yet |
-| `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; and the always-listening engine for OpenAI's Realtime models and Gemini Live 1, on a key only. The app uses neither engine yet: the loop is not built |
+| `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security), starting another program (`Process`) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; Claude on a key or through the user's Claude Code; and the always-listening engine for OpenAI's Realtime models and Gemini Live 1, on a key only. The app uses neither engine yet: the loop is not built |
 | `Hands` | The live map of the front app, carrying out commands, watching the user's own input, telling which permission prompts are on screen | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
 | `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (macOS's permission prompts, off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
@@ -601,7 +606,8 @@ words.
   `flyhigh.model.settings`: the choice of model, OpenAI's service tier (default: send none, so
   the user's own OpenAI project setting decides), whether OpenAI runs on a key or on a ChatGPT
   plan (`openAIAuthentication`, default the key), how much the model thinks (default off),
-  the output limit, frames kept, the local server's address.
+  the output limit, frames kept, the local server's address, and where Claude Code is when it
+  is not in a usual place.
 - **Keys** live in the macOS Keychain (`KeychainKeyStore`, one generic password per provider,
   service `in.turtlebyte.flyhigh.model-key`), never in a file, a default or a log. Text a
   provider sends back is scrubbed of the key before it leaves the module. `KeyCheck` tests a key
@@ -666,11 +672,68 @@ https://developers.openai.com/siwc/llms-full.txt), read 17 December 2026.
   token was served from the cache (2,999 in, 0 cached, each run a new conversation). No run
   with a key was made that day to compare with.
 
+### Claude on a Claude plan, through the user's Claude Code
+
+`ModelChoice.haikuThroughClaudeCode` (provider `claude-code`) runs Claude through the Claude
+Code program the user installed and signed in to, so a Claude plan pays instead of a key. It
+is the one place FlyHigh starts another program, and the slower route: `isSlowerRoute` is true.
+
+- **What Anthropic allows**, read 17 December 2026 at
+  https://code.claude.com/docs/en/legal-and-compliance. It does not prevent "an end user from
+  signing in to the unmodified Claude Code binary with their own Claude subscription", and it
+  forbids developers to "offer Claude.ai login into their own applications" or to "collect,
+  store, or intermediate Claude.ai credentials or session tokens". Running Claude Code in a
+  product "requires agreeing to our Commercial Terms of Service", which Tilak accepted for
+  TurtleByte on 17 December 2026, and these conditions, each of which a change to this route
+  must keep:
+  - The program is "run as published by Anthropic", and nothing may "remove, disable, or
+    restrict any authentication method built into it". So FlyHigh runs the user's own install
+    with the user's own environment and settings, and never passes `--bare`, `--restricted`,
+    `--settings` or `--setting-sources`, which switch off places a sign-in can come from. A
+    test holds this.
+  - Each user signs in with their own account and is billed by Anthropic directly.
+  - FlyHigh never reads, copies, stores or offers the Claude sign-in. It asks only
+    `claude auth status` whether someone is signed in, and reads one field of the answer. The
+    user signs in themselves, in Terminal, with `claude auth login`.
+  - A product may say in plain text that it "runs Claude Code". It may not use that name or
+    logo as the name of its own feature, or suggest Anthropic built or endorses it.
+- **Claude Code only answers.** It is started with no tools (`--tools ""`, every MCP tool
+  denied, no MCP server), without the user's hooks, plugins and CLAUDE.md (`--safe-mode`), with
+  FlyHigh's system prompt in place of its own agent prompt, and with `--no-session-persistence`
+  so the pictures of the screen are not written into its transcripts. A reply that starts a
+  tool call anyway fails and the program is stopped. The flags and their sources are at the
+  top of `Sources/Model/Providers/ClaudeCodeProgram.swift`.
+- **Kept open between turns.** Claude Code's `--input-format stream-json` reads one message
+  per line and holds the conversation, so one program serves a whole task and a later turn
+  sends only itself. The next program is started the moment one is given up, and
+  `TurnEngine.warmUp()` starts one ahead of the first turn, so the start is not paid by a turn.
+  A new program takes over, and is told the conversation so far in one message, after a
+  cancel, after `reset()`, and when the program holds more frames than `framesKept` allows.
+- **Cancel stops the program**, not just the reply: interrupting and keeping the session is
+  documented only for the Agent SDK. The program also ends when FlyHigh does, however that
+  happens, because its input is a pipe only FlyHigh holds.
+- **The program itself, not the Agent SDK.** Anthropic's Agent SDK exists for Python and
+  TypeScript only (https://code.claude.com/docs/en/agent-sdk/overview, read 17 December 2026),
+  so it would bring a second runtime into the app, and it brings its own copy of Claude Code
+  instead of the one the user installed and signed in to. Its page says products built on it
+  may not "offer claude.ai login or rate limits" and must use a key. The route talks to the
+  user's own program in print mode, which Anthropic's page calls "the Agent SDK via the CLI"
+  (https://code.claude.com/docs/en/headless).
+- **What the screens bind to** (FLY-15): `ClaudeCode.status()` gives `notInstalled`,
+  `outdated` (older than `ClaudeCode.minimumVersion`), `signedOut` or `ready`, each with the
+  path and version found; `ClaudeCode.installPage` and `ClaudeCode.signInCommand` are what to
+  show for the first and third; `ModelChoice.onAPlan` lists the choices; `isSlowerRoute` says
+  to label it; `RouteSpeed.measured(for:)` gives the time to the first command measured on
+  this Mac, for this route and for a key alike, once a reply has run. A turn sent while Claude
+  Code is not ready fails with `ModelError.claudeCodeNotReady` and the same status.
+- **Not on this route:** an estimated price (a plan has no price per token) and the output
+  limit (Claude Code sets its own).
+
 ### Tests, the live check and the model bench
 
 - `make test` runs offline against streams in `Tests/ModelTests/Streams/`. They were written
   from the vendors' documented event shapes, not captured: replace one when a captured stream
-  differs.
+  differs. Claude Code's are in the same folder; `Streams/README.md` says which are captured.
 - The live check makes one real request per provider whose key is in the environment, with a
   drawn picture, and expects a click inside the drawn button:
   `FLYHIGH_LIVE=1 swift test --filter Live`. It reads `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and
@@ -679,12 +742,17 @@ https://developers.openai.com/siwc/llms-full.txt), read 17 December 2026.
 - The live check on a ChatGPT plan needs a person: `FLYHIGH_LIVE_PLAN=1 swift test --filter
   LivePlan` opens the browser to sign in with ChatGPT the first time, then makes two real
   requests that count against that person's plan.
+- `FLYHIGH_LIVE_CLAUDE_CODE=1` adds to the live check Claude through the Claude Code installed
+  and signed in on this Mac.
 - The Keychain test writes to the login keychain of whoever runs it, so it is also opt-in:
   `FLYHIGH_KEYCHAIN_TEST=1 swift test --filter Keychain`.
 - The model bench times real providers with a screenshot taken when it starts. It clicks and
   types nothing; every request is billed to the key:
   `make bench ARGS='model'`, with the keys in the environment as above. By default it asks
   every provider whose key is present, and OpenAI once in Fast mode and once in Standard.
+  When Claude Code is installed and signed in it is asked too, twice: once started by the
+  request itself, once started two seconds ahead, so the cost of starting it can be read off
+  the table beside Claude on a key.
   `make bench ARGS='model --help'` lists the options.
 - `make bench ARGS='model --plan'` times OpenAI on a ChatGPT plan instead. The first run opens
   the browser to sign in; it then prints the models the account offers and whether GPT-6.1
@@ -1334,3 +1402,31 @@ by git and must never be committed or published.
   bundle identifier, and `proc_pidpath` gave the executable of all 16. Agents that show
   prompts keep windows that are not on screen while no prompt shows (`coreautha`,
   `CoreServicesUIAgent`), so only on-screen windows count. Same Mac and date.
+- Claude Code 2.1.351 as a program, measured on a Mac17,8, macOS 27.2.1, 17 December 2026,
+  signed out, so without a model's time:
+  - Started with `-p --input-format stream-json` it starts up before it is sent anything and
+    then waits: a message sent after it was ready got its first answer line 25 ms later, one
+    sent as it started 130 to 530 ms later. So keeping it open pays the start once.
+  - It exits about half a second after its standard input closes.
+  - A failed sign-in is a `result` line with `subtype` `success` and `is_error` true; what
+    names it is `"error":"authentication_failed"` on the `assistant` line before it. Read
+    `is_error`, not the subtype.
+  - `claude auth status` took about 100 ms and prints JSON with `loggedIn`.
+  - With `--safe-mode` the first line still lists the user's plugins, but `tools` and
+    `mcp_servers` are empty.
+  - A plan that has used up its limit answers the same way with `"error":"rate_limit"` and
+    `api_error_status` 429 on the `result` line, whose text says when the limit resets.
+    `Model` reports it as `ModelError.rejected(status: 429, …)` with that text.
+- Claude Haiku 5.5 through Claude Code 2.1.351 on a Claude plan, `make bench ARGS='model
+  --provider claude-code --runs 5'`, Mac17,8, macOS 27.2.1, 17 December 2026, a 1600 by 900
+  JPEG of 303 KB, five runs each after one warm-up:
+
+  | Claude Code was started | `model_first_token_ms` p50, p95 | `model_first_command_ms` p50, p95 | `model_reply_ms` p50 |
+  |---|---|---|---|
+  | by the request | 1971, 2492 | 2069, 2559 | 2334 |
+  | two seconds ahead | 967, 1348 | 1051, 1435 | 1276 |
+
+  Each run is the first turn of a task. Starting Claude Code ahead saves about a second on
+  it, more than the 130 to 530 ms a signed-out start takes. Claude on a key is not measured:
+  no Anthropic key of ours exists, so how much slower this route is than a key is still
+  unknown. Every request read 1,790 input tokens from the cache and wrote 3,062 to it.

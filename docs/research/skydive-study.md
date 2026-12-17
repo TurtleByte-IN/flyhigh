@@ -886,6 +886,12 @@ the bench choosing the default. Nothing below changes them. On the same day he d
 small login helper keeps the keyboard shortcut alive after FlyHigh is quit, as Skydive's does
 (1.1); it is the only other program FlyHigh has.
 
+One exception to "one process" was decided the same day, after this study: a user with a Claude
+plan may run Claude through the Claude Code program they installed, because Anthropic allows a
+plan in another app in no other way. That route puts a second program between seeing and
+acting and is offered as the slower one (AGENTS.md, "Claude on a Claude plan, through the
+user's Claude Code").
+
 ### 5.1 Capture
 
 - **Recommendation: capture with ScreenCaptureKit and leave FlyHigh's own windows out.** Skydive

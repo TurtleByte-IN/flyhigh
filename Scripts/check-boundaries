@@ -7,9 +7,10 @@ cd "$(dirname "$0")/.."
 status=0
 
 # only_in <directory> <what> <extended regular expression>
+# <directory> may name several, separated by "|".
 only_in() {
 	local home="$1" what="$2" pattern="$3" hits
-	hits=$(grep -rnE --include='*.swift' "$pattern" Sources App Helper | grep -v "^$home/" || true)
+	hits=$(grep -rnE --include='*.swift' "$pattern" Sources App Helper | grep -vE "^($home)/" || true)
 	if [ -n "$hits" ]; then
 		echo "Boundary broken: $what belongs in $home only."
 		echo "$hits"
@@ -27,6 +28,9 @@ only_in Sources/Hands "posting input and accessibility" "${import}ApplicationSer
 only_in Sources/Hands "the keyboard layout" 'TISCopy|TISGetInputSourceProperty|UCKeyTranslate'
 only_in Sources/Model "talking to a model provider" "URLSession|${import}(Network|FoundationNetworking)"
 only_in Sources/Model "the Keychain" "${import}Security|SecItem(Add|Update|Delete|CopyMatching)"
+# The app is one process. The one decided exception is the user's own Claude Code, which only
+# Model starts. The bench and the two check tools start programs too, and are never in the app.
+only_in "Sources/Model|Sources/FlyHighBench|Sources/FixtureCheck|Sources/FlyHighShortcutCheck" "starting another program" '(^|[^A-Za-z_.])Process\(\)|NSTask|posix_spawn'
 only_in App/Sources/Shortcut "login items" "${import}ServiceManagement"
 
 # Safety is pure Swift: it decides from plain values and uses no system framework.

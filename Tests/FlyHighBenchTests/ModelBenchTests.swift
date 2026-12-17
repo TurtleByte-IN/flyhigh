@@ -51,4 +51,18 @@ import Testing
         #expect(configurations.allSatisfy { $0.settings.openAIAuthentication == .chatGPTPlan })
         #expect(throws: BenchOptions.UsageError.self) { try ModelBench.Options.parse(["--plan", "--tier", "fast"]) }
     }
+
+    @Test func claudeCodeIsAskedOnlyWhenSignedInAndThenStartedBothWays() throws {
+        var options = ModelBench.Options()
+        options.providers = ["claude-code"]
+        let found = ClaudeCodeInstallation(path: "/opt/homebrew/bin/claude", version: "2.1.351")
+
+        let ready = try ModelBench.configurations(for: options, claudeCode: .ready(found))
+        #expect(ready.map(\.name) == [
+            "claude-code claude-haiku-5-5, started with the request", "claude-code claude-haiku-5-5, started ahead",
+        ])
+        #expect(ready.map(\.startAheadSeconds) == [0, ModelBench.startAheadSeconds])
+        // A signed-out Claude Code cannot be timed: say so instead of printing a row of nothing.
+        #expect(throws: BenchError.self) { try ModelBench.configurations(for: options, claudeCode: .signedOut(found)) }
+    }
 }

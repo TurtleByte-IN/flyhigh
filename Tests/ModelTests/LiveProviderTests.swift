@@ -11,7 +11,9 @@ import Testing
 ///     FLYHIGH_LIVE=1 OPENAI_API_KEY=… ANTHROPIC_API_KEY=… GEMINI_API_KEY=… swift test --filter Live
 ///
 /// A provider whose key is not in the environment is skipped. `FLYHIGH_LOCAL_MODEL` (with
-/// `FLYHIGH_LOCAL_URL` when the server is not Ollama's default) adds a local server.
+/// `FLYHIGH_LOCAL_URL` when the server is not Ollama's default) adds a local server, and
+/// `FLYHIGH_LIVE_CLAUDE_CODE=1` adds Claude through the Claude Code that is installed and
+/// signed in on this Mac, billed to that sign-in.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["FLYHIGH_LIVE"] == "1"))
 struct LiveProviderTests {
     private static let environment = ProcessInfo.processInfo.environment
@@ -31,6 +33,9 @@ struct LiveProviderTests {
         }
         if let model = environment["FLYHIGH_LOCAL_MODEL"] {
             targets.append(Target(choice: ModelChoice(.local, model: model), key: environment["FLYHIGH_LOCAL_API_KEY"]))
+        }
+        if environment["FLYHIGH_LIVE_CLAUDE_CODE"] == "1" {
+            targets.append(Target(choice: .haikuThroughClaudeCode, key: nil))
         }
         return targets
     }()
@@ -85,6 +90,14 @@ struct LiveProviderTests {
     func theKeyCheckAcceptsTheKeyAndRefusesAWrongOne(target: Target) async throws {
         var settings = ModelSettings()
         if let url = Self.environment["FLYHIGH_LOCAL_URL"] { settings.localBaseURL = url }
+        guard target.choice.providerID != .claudeCode else {
+            // No key on this route: what can be checked is that Claude Code is ready.
+            guard case .ready = await ClaudeCode.status(settings: settings) else {
+                Issue.record("Claude Code is not installed and signed in")
+                return
+            }
+            return
+        }
         #expect(await KeyCheck.check(target.key, for: target.choice, settings: settings) == .works)
         guard target.choice.providerID != .local else { return }
         guard case .refused = await KeyCheck.check("not-a-key", for: target.choice, settings: settings) else {

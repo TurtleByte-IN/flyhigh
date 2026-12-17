@@ -39,8 +39,9 @@ enum ModelBench {
         static let usage = """
             Usage: flyhigh-bench model [options]
 
-              --provider NAME     openai, anthropic, google or local; repeat for several
-                                  (default: every provider whose key is in the environment)
+              --provider NAME     openai, anthropic, google, local or claude-code; repeat for several
+                                  (default: every provider whose key is in the environment, and
+                                  claude-code when Claude Code is installed and signed in)
               --model ID          the model to ask, with exactly one --provider
               --tier TIER         OpenAI only: fast, standard or automatic; repeat to compare
                                   (default: fast and standard)
@@ -62,7 +63,8 @@ enum ModelBench {
             Keys are read from the environment: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY,
             and FLYHIGH_LOCAL_API_KEY for a local server that wants one. Every request is billed
             to that key, or with --plan counted against the ChatGPT plan. The plan sign-in is
-            kept in the Keychain apart from the app's. Nothing is clicked or typed.
+            kept in the Keychain apart from the app's. claude-code has no key and is billed to
+            the Claude sign-in of the Claude Code on this Mac. Nothing is clicked or typed.
             """
 
         static func parse(_ arguments: [String]) throws(BenchOptions.UsageError) -> Options {
@@ -151,6 +153,8 @@ enum ModelBench {
     struct Configuration: Codable {
         let name: String
         let settings: ModelSettings
+        /// Claude Code only: how long before each turn the program is started. 0: by the turn.
+        var startAheadSeconds = 0.0
     }
 
     struct Run: Codable {
@@ -197,7 +201,9 @@ enum ModelBench {
             if options.planSignOut { return await PlanBench.signOut() }
             options.model = try await PlanBench.prepare(model: options.model)
         }
-        let configurations = try configurations(for: options)
+        let claudeCode = await ClaudeCode.status()
+        print(describe(claudeCode))
+        let configurations = try configurations(for: options, claudeCode: claudeCode)
         let frame = try loadFrame(options)
         let startedAt = Date()
         print("Frame: \(frame.pixelWidth)x\(frame.pixelHeight) pixels, \(frame.data.count / 1024) KB, \(frame.mediaType)")
@@ -214,7 +220,7 @@ enum ModelBench {
                     let measured = number >= options.warmups
                     let run = try await one(
                         number: measured ? number - options.warmups + 1 : number - options.warmups,
-                        configuration.settings, options: options, frame: frame
+                        configuration, options: options, frame: frame
                     )
                     if number == 0 {
                         print("The first reply:")
@@ -261,22 +267,30 @@ enum ModelBench {
 
     // MARK: What to run
 
-    static func configurations(for options: Options) throws -> [Configuration] {
+    static func configurations(for options: Options, claudeCode: ClaudeCodeStatus = .notInstalled) throws -> [Configuration] {
         let keys = EnvironmentKeys()
         let named = !options.providers.isEmpty
+        var claudeCodeReady = false
+        if case .ready = claudeCode { claudeCodeReady = true }
         let providers = named ? options.providers : ProviderID.allCases.map(\.rawValue).filter {
+            if $0 == ProviderID.claudeCode.rawValue { return claudeCodeReady }
             // A local server is asked only when named: nothing says one is running.
-            $0 != ProviderID.local.rawValue && (try? keys.read(provider: $0)) != nil
+            return $0 != ProviderID.local.rawValue && (try? keys.read(provider: $0)) != nil
         }
         var configurations: [Configuration] = []
         for name in providers {
             guard let provider = ProviderID(rawValue: name) else { continue }
-            if provider != .local, !options.plan, (try? keys.read(provider: name)) == nil {
-                throw BenchError("\(name) needs its key in \(EnvironmentKeys.names[name] ?? "the environment")")
-            }
-            let suggested = ModelChoice.suggested.first { $0.providerID == provider }?.model
+            let suggested = (ModelChoice.suggested + ModelChoice.onAPlan).first { $0.providerID == provider }?.model
             guard let model = options.model ?? suggested else {
                 throw BenchError("\(name) has no suggested model; pass --model")
+            }
+            if provider == .claudeCode {
+                guard claudeCodeReady else { throw BenchError("\(name) cannot be asked. \(describe(claudeCode))") }
+                configurations += claudeCodeConfigurations(model: model, reasoning: options.reasoning)
+                continue
+            }
+            if provider != .local, !options.plan, (try? keys.read(provider: name)) == nil {
+                throw BenchError("\(name) needs its key in \(EnvironmentKeys.names[name] ?? "the environment")")
             }
             var settings = ModelSettings()
             settings.choice = ModelChoice(provider, model: model)
@@ -299,7 +313,8 @@ enum ModelBench {
         guard !configurations.isEmpty else {
             throw BenchError("""
                 no provider to ask. Put a key in the environment (OPENAI_API_KEY, ANTHROPIC_API_KEY, \
-                GEMINI_API_KEY) or name a local server with --provider local --model NAME.
+                GEMINI_API_KEY), name a local server with --provider local --model NAME, or sign in \
+                to Claude Code (\(ClaudeCode.signInCommand)).
                 """)
         }
         return configurations
@@ -312,8 +327,15 @@ enum ModelBench {
         "open", "say", "done", "line", "circle", "arc", "polyline", "box", "label", "platter", "clear",
     ]
 
-    private static func one(number: Int, _ settings: ModelSettings, options: Options, frame: EncodedFrame) async throws -> Run {
+    private static func one(
+        number: Int, _ configuration: Configuration, options: Options, frame: EncodedFrame
+    ) async throws -> Run {
+        let settings = configuration.settings
         let engine = try TurnEngine(settings: settings, keys: EnvironmentKeys(), plan: PlanBench.plan)
+        if configuration.startAheadSeconds > 0 {
+            engine.warmUp()
+            try await Task.sleep(for: .seconds(configuration.startAheadSeconds))
+        }
         var frame = frame
         let now = Instant.now
         frame.capturedAt = Double(now.nanoseconds) / 1e9

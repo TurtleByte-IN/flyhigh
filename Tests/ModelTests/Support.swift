@@ -68,8 +68,8 @@ struct FixedKey: ModelKeyStore {
 }
 
 /// A stream written from the vendor's documented event shapes. See `Streams/README.md`.
-func stream(_ name: String) throws -> String {
-    let url = try #require(Bundle.module.url(forResource: name, withExtension: "sse", subdirectory: "Streams"))
+func stream(_ name: String, type: String = "sse") throws -> String {
+    let url = try #require(Bundle.module.url(forResource: name, withExtension: type, subdirectory: "Streams"))
     return try String(contentsOf: url, encoding: .utf8)
 }
 
