@@ -21,6 +21,7 @@ import UniformTypeIdentifiers
     let models = Models()
     let privacy = PrivacyChoice()
     let permissionHelper = PermissionHelper()
+    let screenRecording = ScreenRecordingCheck()
     let recordingAtLaunch = PermissionReport.current.screenRecording.granted
     var voice: (any VoiceControls)?
     var hands = HandsSettings(defaults: .standard) {

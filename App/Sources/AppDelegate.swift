@@ -37,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         } else if !UserDefaults.standard.bool(forKey: "flyhigh.app.setupComplete"), commandPanel.state == .hidden {
             setup()
         }
+        // After setup's window, so that an answered question brings it back to the front.
+        shell.screenRecording.idle = { [weak self] in self?.commandPanel.state == .hidden }
+        shell.screenRecording.start()
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -111,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             panel.delegate = self
             window = panel
             shell.permissionHelper.setupWindow = panel
+            shell.screenRecording.setupWindow = panel
         }
         window?.fit(shell.windowSize, animate: false)
         window?.title = setup ? String(localized: "FlyHigh Setup") : String(localized: "FlyHigh Settings")

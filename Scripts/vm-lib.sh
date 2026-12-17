@@ -201,6 +201,47 @@ guest_close_notices() {
 		end tell' >/dev/null 2>&1 || true
 }
 
+# macOS's record that it asked whether FlyHigh may record the screen ("is requesting to bypass
+# the system private window picker"): `write` makes one whose next reminder is in 2099, as the
+# guest agent's is; `forget` removes it, so that FlyHigh's next capture brings the question.
+# replayd, which keeps the file, holds it in memory and writes it back; `defaults` on the file
+# went through cfprefsd, whose copy replayd did not read. replayd ignores SIGTERM, and launchd
+# starts it again within a second of SIGKILL (seen in the guest, FLY-53). So it is frozen while
+# the file is edited and then killed, so that it writes nothing back, and the replayd that
+# launchd starts reads the new file.
+screen_recording_record() {
+	local file="$GUEST_HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
+	guest_sh "pkill -STOP -x replayd; true"
+	guest /usr/bin/osascript -l JavaScript -e '
+		ObjC.import("Foundation")
+		function run(argv) {
+			const [path, key, mode] = argv
+			let all = $.NSMutableDictionary.dictionaryWithContentsOfFile(path)
+			if (all.isNil()) all = $.NSMutableDictionary.dictionary
+			if (mode === "forget") {
+				all.removeObjectForKey(key)
+			} else {
+				const alerted = $.NSDate.dateWithTimeIntervalSince1970(1796083200) // 1 December 2026
+				const record = $.NSMutableDictionary.dictionary
+				record.setObjectForKey($(1), "kScreenCaptureAlertableUsageCount")
+				record.setObjectForKey(alerted, "kScreenCaptureApprovalLastAlerted")
+				record.setObjectForKey(alerted, "kScreenCaptureApprovalLastUsed")
+				record.setObjectForKey($.NSDate.dateWithTimeIntervalSince1970(4070908800), "kScreenCapturePrivacyHintDate")
+				record.setObjectForKey($(2592000), "kScreenCapturePrivacyHintPolicy")
+				all.setObjectForKey(record, key)
+			}
+			if (!all.writeToFileAtomically(path, true)) throw new Error("could not write " + path)
+		}' "$file" "file://$GUEST_APP/" "$1"
+	guest_sh "pkill -KILL -x replayd; true"
+}
+
+# Whether macOS holds a record for FlyHigh, as $1 says: "yes" or "no".
+screen_recording_record_is() {
+	local file="$GUEST_HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist" found=no
+	guest /usr/bin/plutil -p "$file" 2>/dev/null | grep -qF "\"file://$GUEST_APP/\"" && found=yes
+	[ "$found" = "$1" ]
+}
+
 # A step that fails today because FlyHigh is wrong, with the issue that says so. The check goes
 # on, and `make vm-test` lists the step as a known failure instead of failing. When the step
 # passes, the check fails until this mark is removed: a fixed defect is never left marked.

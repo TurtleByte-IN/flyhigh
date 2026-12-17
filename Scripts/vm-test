@@ -90,20 +90,14 @@ run_in_slot() {
 		security unlock-keychain -p '$GUEST_KEYCHAIN_PASSWORD' '$GUEST_KEYCHAIN'
 		codesign --force --sign '$GUEST_SIGNER' --keychain '$GUEST_KEYCHAIN' --options runtime \
 			--preserve-metadata=identifier,entitlements '$GUEST_APP'
-		# The first time an app records the screen, and then monthly, macOS asks whether it may
-		# go on, and opens System Settings over everything. FlyHigh records the screen when it
-		# carries out a task: give its record the reminder date the guest agent's has (2099).
-		# The key is the app's file URL, as macOS writes it.
-		defaults write '$GUEST_HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals' \
-			'file://$GUEST_APP/' '<dict>
-				<key>kScreenCaptureAlertableUsageCount</key><integer>1</integer>
-				<key>kScreenCaptureApprovalLastAlerted</key><date>2026-12-01T00:00:00Z</date>
-				<key>kScreenCaptureApprovalLastUsed</key><date>2026-12-01T00:00:00Z</date>
-				<key>kScreenCapturePrivacyHintDate</key><date>2099-01-01T00:00:00Z</date>
-				<key>kScreenCapturePrivacyHintPolicy</key><integer>2592000</integer>
-			</dict>'
-		killall replayd 2>/dev/null || true
 	" >"$RESULTS/guest-install.log" 2>&1 || { cat "$RESULTS/guest-install.log" >&2; die "could not put the build into the virtual Mac"; }
+	# FlyHigh takes a trial picture of the screen when it starts, so that macOS's question
+	# whether it may record the screen comes then and not in a task (FLY-53). In a guest where
+	# macOS never asked, that question would come up in every check that starts FlyHigh, and
+	# take the keyboard. Give FlyHigh the record the guest agent has: asked, next reminder in
+	# 2099. The check screen-recording-question removes it for itself.
+	screen_recording_record write
+	screen_recording_record_is yes || die "macOS kept no screen recording record for FlyHigh in the virtual Mac"
 
 	local check status failed=0 summary=""
 	for check in $FLYHIGH_VM_CHECKS; do
