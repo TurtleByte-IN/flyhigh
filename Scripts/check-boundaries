@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Fails when a module's system frameworks are used outside that module.
+# The boundaries are described in AGENTS.md, "Module boundaries".
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+status=0
+
+# only_in <directory> <what> <extended regular expression>
+only_in() {
+	local home="$1" what="$2" pattern="$3" hits
+	hits=$(grep -rnE --include='*.swift' "$pattern" Sources App | grep -v "^$home/" || true)
+	if [ -n "$hits" ]; then
+		echo "Boundary broken: $what belongs in $home only."
+		echo "$hits"
+		echo
+		status=1
+	fi
+}
+
+import='^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]+'
+
+only_in Sources/Capture "screen capture" "${import}(ScreenCaptureKit|CoreMedia|CoreVideo|VideoToolbox)"
+only_in Sources/Capture "the Screen Recording permission" 'CG(Preflight|Request)ScreenCaptureAccess'
+only_in Sources/Hearing "audio and speech" "${import}(AVFoundation|AVFAudio|AVFAudio|Speech|SoundAnalysis)"
+only_in Sources/Hands "posting input and accessibility" "${import}ApplicationServices|CGEvent|AXUIElement|AXIsProcessTrusted|IOHIDPostEvent"
+only_in Sources/Model "talking to a model provider" "URLSession|${import}(Network|FoundationNetworking)"
+
+if grep -nE '\.package\(' Package.swift; then
+	echo "Package.swift gained a dependency. A provider SDK may only be a dependency of the Model target;"
+	echo "extend this check to allow exactly that before adding one."
+	status=1
+fi
+
+[ "$status" -eq 0 ] && echo "Module boundaries hold."
+exit "$status"

@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # On GitHub's own macOS machine: Tilak's exception for this project (AGENTS.md, "CI").
+  check:
+    name: Boundaries, tests, app build
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Toolchain
+        run: xcodebuild -version && swift --version
+      # No signing identity on the runner: sign ad hoc.
+      - run: make check SIGN_IDENTITY=-

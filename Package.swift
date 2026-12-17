@@ -1,0 +1,47 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+// One target per module. A module's system frameworks are imported nowhere else;
+// Scripts/check-boundaries enforces that. See AGENTS.md, "Module boundaries".
+let package = Package(
+    name: "FlyHigh",
+    platforms: [.macOS(.v26)],
+    products: [
+        .library(name: "Clocks", targets: ["Clocks"]),
+        .library(name: "Capture", targets: ["Capture"]),
+        .library(name: "Hearing", targets: ["Hearing"]),
+        .library(name: "Model", targets: ["Model"]),
+        .library(name: "Hands", targets: ["Hands"]),
+        .library(name: "Safety", targets: ["Safety"]),
+        .library(name: "Overlay", targets: ["Overlay"]),
+        .executable(name: "flyhigh-fixture", targets: ["FlyHighFixture"]),
+        .executable(name: "flyhigh-bench", targets: ["FlyHighBench"]),
+    ],
+    targets: [
+        .target(name: "Clocks"),
+        .target(name: "Capture", dependencies: ["Clocks"]),
+        .target(name: "Hearing"),
+        .target(name: "Model"),
+        .target(name: "Hands", dependencies: ["Clocks"]),
+        .target(name: "Safety"),
+        .target(name: "Overlay"),
+
+        // What the fixture app writes and the bench reads. Bench tooling, never linked into the app.
+        .target(name: "FixtureWire", dependencies: ["Clocks"]),
+        .executableTarget(name: "FlyHighFixture", dependencies: ["Clocks", "FixtureWire"]),
+        .executableTarget(
+            name: "FlyHighBench",
+            dependencies: ["Clocks", "Capture", "Hands", "Model", "FixtureWire"]
+        ),
+
+        .testTarget(name: "ClocksTests", dependencies: ["Clocks"]),
+        .testTarget(name: "CaptureTests", dependencies: ["Capture", "Clocks"]),
+        .testTarget(name: "HandsTests", dependencies: ["Hands"]),
+        .testTarget(name: "HearingTests", dependencies: ["Hearing"]),
+        .testTarget(name: "ModelTests", dependencies: ["Model"]),
+        .testTarget(name: "SafetyTests", dependencies: ["Safety"]),
+        .testTarget(name: "OverlayTests", dependencies: ["Overlay"]),
+        .testTarget(name: "FlyHighBenchTests", dependencies: ["FlyHighBench", "Model"]),
+    ],
+    swiftLanguageModes: [.v6]
+)
