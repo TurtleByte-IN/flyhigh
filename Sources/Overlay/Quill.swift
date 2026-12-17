@@ -42,6 +42,12 @@ struct Motion {
         return CGPoint(x: origin.x + (target.x - origin.x) * fraction, y: origin.y + (target.y - origin.y) * fraction)
     }
 
+    func lean(at now: TimeInterval, reduced: Bool) -> CGFloat {
+        guard !reduced, duration > 0, now > began, now < began + duration else { return 0 }
+        let degrees: CGFloat = state == .clicking ? 5 : 4
+        return degrees * .pi / 180 * sin(.pi * (now - began) / duration)
+    }
+
     // Invert the x component of the prototype's cubic Bezier, then sample y.
     static func ease(_ x: Double, first: Double = 0.42) -> Double {
         if x <= 0 || x >= 1 { return x }
@@ -89,9 +95,14 @@ final class Quill: NSView {
     override var isFlipped: Bool { true }
     var state = Motion.State.rest
     var elapsed = 0.0
+    var lean: CGFloat = 0
     private static let feather: NSBezierPath = {
-        // Approved 64-unit path rotated -90°, at 24/72 scale. (59,6) is the tip.
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: (y-6)/3, y: (59-x)/3) }
+        // The shaft end (4,52) is the action point. The plume rises to its right.
+        let angle = -22 * CGFloat.pi / 180
+        let c = cos(angle) / 3, s = sin(angle) / 3
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: (x-4)*c - (y-52)*s, y: (x-4)*s + (y-52)*c)
+        }
         let path = CGMutablePath()
         path.move(to: p(4,52))
         path.addQuadCurve(to: p(59,6), control: p(5,14))
@@ -110,27 +121,8 @@ final class Quill: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         context.translateBy(x: bounds.midX, y: bounds.midY)
-        let accent: NSColor = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .lavender : .current
-        if state != .paused {
-            context.saveGState()
-            accent.setStroke()
-            let cross = NSBezierPath()
-            cross.move(to: CGPoint(x: -20, y: 0)); cross.line(to: CGPoint(x: 20, y: 0))
-            cross.move(to: CGPoint(x: 0, y: -20)); cross.line(to: CGPoint(x: 0, y: 20))
-            cross.lineWidth = contrast ? 3 : 2
-            cross.stroke()
-            var radius: CGFloat = 13
-            if state == .clicking && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                let progress = Motion.ease(min(1, elapsed / 1.1), first: 0)
-                radius = 14 * (0.55 + progress) - 1
-                context.setAlpha(1 - progress)
-            }
-            let ring = NSBezierPath(ovalIn: CGRect(x: -radius, y: -radius, width: 2*radius, height: 2*radius))
-            ring.lineWidth = cross.lineWidth
-            if state == .waiting { ring.setLineDash([4, 4], count: 2, phase: -elapsed * 13 * .pi) }
-            ring.stroke()
-            context.restoreGState()
-        } else if !contrast { context.setAlpha(0.58) }
+        if lean != 0 { context.rotate(by: lean) }
+        if state == .paused && !contrast { context.setAlpha(0.58) }
         let path = Self.feather
         context.setShadow(offset: CGSize(width: 0, height: -1), blur: 1, color: NSColor.black.withAlphaComponent(0.34).cgColor)
         NSColor.white.setStroke()
@@ -138,11 +130,27 @@ final class Quill: NSView {
         path.stroke()
         NSColor.current.setFill()
         path.fill()
-        if state == .paused {
-            let badge = NSBezierPath(ovalIn: CGRect(x: 14, y: 14, width: 12, height: 12))
+        switch state {
+        case .clicking:
+            context.setShadow(offset: .zero, blur: 0, color: nil)
+            let progress = Motion.ease(min(1, elapsed / 1.1), first: 0)
+            NSColor(srgbRed: 37/255, green: 28/255, blue: 135/255, alpha: 1 - progress).setFill()
+            path.fill()
+        case .waiting:
+            context.setShadow(offset: .zero, blur: 0, color: nil)
+            path.addClip()
+            NSColor.lavender.setStroke()
+            context.setLineDash(phase: -elapsed * 13 * .pi, lengths: [4, 4])
+            context.setLineWidth(8/3)
+            context.addPath(path.cgPath)
+            context.strokePath()
+        case .paused:
+            let badge = NSBezierPath(ovalIn: CGRect(x: 8, y: -25, width: 12, height: 12))
             badge.fill(); badge.stroke()
             NSColor.white.setFill()
-            for x in [17, 21] { NSRect(x: x, y: 17, width: 2, height: 6).fill() }
+            for x in [11, 15] { NSRect(x: x, y: -22, width: 2, height: 6).fill() }
+        case .rest, .moving:
+            break
         }
     }
 }

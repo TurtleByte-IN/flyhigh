@@ -17,10 +17,17 @@ preview() {
         fail "$name preview did not appear"
     fi
     guest_screenshot "$name"
+    if [[ "$name" == light ]]; then
+        guest_sh "/usr/sbin/screencapture -x -V 5 '$GUEST_RESULTS/motion.mov' & recorder=\$!; echo demo >'$fifo'; wait \$recorder"
+    fi
     guest_sh "echo done >'$fifo'"
     wait "$pid"
     guest /bin/rm "$fifo" "$log"
 }
 preview light ''
 preview dark --dark
+preview small --small
+preview text --text
+preview background --background
+preview indigo --indigo
 guest "$bench" overlay --runs 100 --output "$GUEST_RESULTS/timing.json"

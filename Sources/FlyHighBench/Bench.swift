@@ -36,7 +36,7 @@ struct Bench {
         do {
             if arguments.first == "overlay", !arguments.contains("--help") {
                 if arguments.dropFirst().first == "preview" {
-                    try await OverlayBench.preview(dark: arguments.contains("--dark"))
+                    try await OverlayBench.preview(arguments.dropFirst(2).first)
                 } else {
                     try await OverlayBench.run(options: BenchOptions.parse(Array(arguments.dropFirst())))
                 }

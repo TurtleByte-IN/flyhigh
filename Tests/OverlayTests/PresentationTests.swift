@@ -53,6 +53,51 @@ import Testing
         #expect(Lettering().attributed(text, answer: true).string == text)
     }
 
+    @Test func leanSettlesWithoutMovingTheClickAndRespectsReducedMotion() {
+        var motion = Motion(origin: .zero, target: .zero, began: 0)
+        let end = CGPoint(x: 64, y: 20)
+        motion.update(.moved(end), at: 0, speed: .balanced, reduced: false)
+        #expect(motion.lean(at: 0.6, reduced: false) > 0)
+        #expect(motion.lean(at: 1.2, reduced: false) == 0)
+        motion.update(.pressed(end), at: 2, speed: .balanced, reduced: false)
+        #expect(motion.position(at: 2.5) == end)
+        #expect(motion.lean(at: 2.5, reduced: false) > 0)
+        #expect(motion.lean(at: 2.5, reduced: true) == 0)
+        #expect(motion.lean(at: 3.1, reduced: false) == 0)
+    }
+
+    @MainActor @Test func featherLeavesTheLabelClearInEveryState() throws {
+        let rect = CGRect(x: 0, y: 0, width: 64, height: 64)
+        let pointer = Quill(frame: rect)
+        let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+        let context = try #require(NSGraphicsContext(bitmapImageRep: image))
+        for state in [Motion.State.rest, .moving, .clicking, .waiting, .paused] {
+            pointer.state = state
+            pointer.lean = state == .clicking ? 5 * .pi / 180 : 0
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            context.cgContext.saveGState()
+            context.cgContext.clear(rect)
+            context.cgContext.translateBy(x: 0, y: rect.height)
+            context.cgContext.scaleBy(x: 1, y: -1)
+            pointer.draw(rect)
+            context.cgContext.restoreGState()
+            NSGraphicsContext.restoreGraphicsState()
+            #expect((image.colorAt(x: 32, y: 32)?.alphaComponent ?? 0) > 0.4)
+            #expect((image.colorAt(x: 37, y: 20)?.alphaComponent ?? 0) > 0.4)
+            // Leave both sides of the nib clear along the text midline, and
+            // the whole area below it, including the former waiting animation.
+            for y in 32...52 {
+                for x in 12...52 where y > 37 || abs(x - 32) > 6 {
+                    // A faint drop shadow is allowed, not opaque ink.
+                    try #require((image.colorAt(x: x, y: y)?.alphaComponent ?? 1) < 0.1, "Ink over label in \(state) at \(x),\(y)")
+                }
+            }
+        }
+    }
+
     @MainActor @Test func renderedLineHasTransparentSurroundings() throws {
         let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
         let mark = Mark(.line(id: "test", from: CGPoint(x: 20, y: 50), to: CGPoint(x: 80, y: 50)), display: rect)
