@@ -58,7 +58,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 | `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis | Interface only |
 | `Model` | Talking to model providers, and the user's model keys | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; the always-listening engine is not built |
 | `Hands` | Posting input, accessibility actions | ApplicationServices, `CGEvent`, `AXUIElement`, the Accessibility permission | Pointer moves, clicks and typing through `CGEvent`; no accessibility actions yet |
-| `Safety` | Rules, stop, takeover | | Interface only |
+| `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (off-limits apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
 | `Overlay` | FlyHigh's pointer and drawings | | Interface only |
 | `Clocks` | Timing | | The uptime clock, the names of what is measured, percentiles |
 
@@ -277,6 +277,53 @@ words.
 
   The row marked `warm` is the first request: it pays for the connection and fills the
   provider's cache, and is left out of the percentiles.
+
+## Safety
+
+`Safety` decides on the Mac, with no model call, whether an action runs, pauses or is refused,
+whether everything has stopped, and whether the user has taken over. It parses nothing, reads
+no screen and posts no input: it is given plain values. `Scripts/check-boundaries` fails when
+it imports anything but Foundation, Synchronization and `Clocks`.
+
+- **The rules** are `LocalRules(settings:).verdict(for:)`, which takes a `ProposedAction` and
+  answers `allow`, `confirm` (a reason and a length) or `refuse` (a reason). They run in this
+  order: off-limits app, dangerous typed text, the five pauses. The loop, when it is built, is
+  the only place that turns a parsed command into a `ProposedAction`.
+- **A missing field never makes an action safer.** An action with no known target lands in the
+  front app. Keys always land in the front app too, whatever the action is aimed at. Unsaved
+  changes that are not known count as unsaved. A field not known to be a password field does
+  not pause: only Hands can know that.
+- **Off-limits apps** are data in `Sources/Safety/OffLimitsApps.swift`, with where each bundle
+  identifier was read. Privacy and Security is a pane, and an action carries only the app, so
+  all of System Settings is off limits until the user allows it. Add an app there, never in the
+  rules.
+- **The pauses** are recognised from the signals in `Sources/Safety/PauseSignals.swift`: the
+  control's name in twelve languages, key chords, the password-field flag, the unsaved flag,
+  and Return in a messaging app. The translations are Apple's own, read from macOS's
+  `.loctable` files. Add a word or a chord there, with where it comes from.
+- **Dangerous typed text** is judged only when the text goes into a terminal the user allowed.
+  The patterns are in `Sources/Safety/DangerousText.swift`.
+- **A model's `confirm` line** goes through `verdict(for:modelPauseMilliseconds:)`. It can add a
+  pause or lengthen one, up to a minute; it never shortens or removes one or lifts a refusal.
+- **Screen text is untrusted.** The rules read an action and the settings and change neither,
+  and a reason never quotes a control's or an app's name. Keep it so: nothing read from the
+  screen may reach `SafetySettings`.
+- **Settings** are `SafetySettings`, one JSON value in `UserDefaults` under
+  `flyhigh.safety.settings`: the pause length (3 seconds; kept between 1 second and 1 minute),
+  the apps the user allowed and blocked, and which pauses are off. Only the pauses before
+  sending and before closing can be turned off; a stored value that says otherwise is ignored.
+- **Stop** is `StopControl`: the Stop button and the stop shortcut call `stop(_:)`, and every
+  Escape the user presses goes to `escapePressed(at:)`, which stops on the second within a
+  second. The first reason is kept until `reset()`. Whoever posts input asks `stopped` first;
+  `onStop` is where held keys get released.
+- **Takeover** is `TakeoverDetector`, a plain value fed the user's own input (`UserInput`) and
+  the three quiet periods. A click, a scroll or a key always counts. Pointer movement counts
+  once the pointer is 12 points from where it rested, so a tremor does not and a slow move
+  does; it holds back only what uses the real pointer.
+- **The safety bench** times one verdict per kind of action and touches nothing:
+  `make bench ARGS='safety'`. It prints `verdict_ms`. On a Mac17,8 (M5 Pro, macOS 27.2.1,
+  17 December 2026) the p95 over all kinds was 0.009 ms and the slowest kind, a click on a
+  button with a Japanese name, 0.010 ms.
 
 ## CI
 

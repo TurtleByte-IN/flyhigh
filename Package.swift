@@ -23,7 +23,7 @@ let package = Package(
         .target(name: "Hearing"),
         .target(name: "Model"),
         .target(name: "Hands", dependencies: ["Clocks"]),
-        .target(name: "Safety"),
+        .target(name: "Safety", dependencies: ["Clocks"]),
         .target(name: "Overlay"),
 
         // What the fixture app writes and the bench reads. Bench tooling, never linked into the app.
@@ -31,7 +31,7 @@ let package = Package(
         .executableTarget(name: "FlyHighFixture", dependencies: ["Clocks", "FixtureWire"]),
         .executableTarget(
             name: "FlyHighBench",
-            dependencies: ["Clocks", "Capture", "Hands", "Model", "FixtureWire"]
+            dependencies: ["Clocks", "Capture", "Hands", "Model", "Safety", "FixtureWire"]
         ),
 
         .testTarget(name: "ClocksTests", dependencies: ["Clocks"]),
@@ -39,7 +39,7 @@ let package = Package(
         .testTarget(name: "HandsTests", dependencies: ["Hands"]),
         .testTarget(name: "HearingTests", dependencies: ["Hearing"]),
         .testTarget(name: "ModelTests", dependencies: ["Model"], resources: [.copy("Streams")]),
-        .testTarget(name: "SafetyTests", dependencies: ["Safety"]),
+        .testTarget(name: "SafetyTests", dependencies: ["Safety", "Clocks"]),
         .testTarget(name: "OverlayTests", dependencies: ["Overlay"]),
         .testTarget(name: "FlyHighBenchTests", dependencies: ["FlyHighBench", "Model"]),
     ],

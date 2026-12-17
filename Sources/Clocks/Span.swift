@@ -23,4 +23,6 @@ public enum Span: String, Sendable, CaseIterable, Codable {
     case textToAck = "text_to_ack_ms"
     /// The frame arrived → the target app acknowledged the last input.
     case total = "total_ms"
+    /// Safety was asked about an action → it gave its verdict.
+    case verdict = "verdict_ms"
 }
