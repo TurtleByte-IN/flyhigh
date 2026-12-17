@@ -25,6 +25,7 @@ only_in Sources/Capture "the Screen Recording permission" 'CG(Preflight|Request)
 only_in Sources/Hearing "audio and speech" "${import}(AVFoundation|AVFAudio|AVFAudio|Speech|SoundAnalysis)"
 only_in Sources/Hands "posting input and accessibility" "${import}ApplicationServices|CGEvent|AXUIElement|AXIsProcessTrusted|IOHIDPostEvent"
 only_in Sources/Model "talking to a model provider" "URLSession|${import}(Network|FoundationNetworking)"
+only_in Sources/Model "the Keychain" "${import}Security|SecItem(Add|Update|Delete|CopyMatching)"
 
 if grep -nE '\.package\(' Package.swift; then
 	echo "Package.swift gained a dependency. A provider SDK may only be a dependency of the Model target;"

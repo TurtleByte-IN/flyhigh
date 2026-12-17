@@ -38,7 +38,7 @@ let package = Package(
         .testTarget(name: "CaptureTests", dependencies: ["Capture", "Clocks"]),
         .testTarget(name: "HandsTests", dependencies: ["Hands"]),
         .testTarget(name: "HearingTests", dependencies: ["Hearing"]),
-        .testTarget(name: "ModelTests", dependencies: ["Model"]),
+        .testTarget(name: "ModelTests", dependencies: ["Model"], resources: [.copy("Streams")]),
         .testTarget(name: "SafetyTests", dependencies: ["Safety"]),
         .testTarget(name: "OverlayTests", dependencies: ["Overlay"]),
         .testTarget(name: "FlyHighBenchTests", dependencies: ["FlyHighBench", "Model"]),

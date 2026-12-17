@@ -1,0 +1,8 @@
+data: {"candidates":[{"content":{"parts":[{"text":"press cmd+"}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":5200,"totalTokenCount":5200},"modelVersion":"gemini-4-hydrogen","responseId":"r1"}
+
+data: {"candidates":[{"content":{"parts":[{"text":"considering","thought":true}],"role":"model"},"index":0}],"modelVersion":"gemini-4-hydrogen","responseId":"r1"}
+
+data: {"candidates":[{"content":{"parts":[{"text":"space\ntext Safari\n"}],"role":"model"},"index":0}],"modelVersion":"gemini-4-hydrogen","responseId":"r1"}
+
+data: {"candidates":[{"content":{"parts":[{"text":"press enter"}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":5200,"cachedContentTokenCount":4100,"candidatesTokenCount":16,"thoughtsTokenCount":8,"totalTokenCount":5224},"modelVersion":"gemini-4-hydrogen","responseId":"r1"}
+

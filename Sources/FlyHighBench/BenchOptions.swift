@@ -16,6 +16,7 @@ struct BenchOptions: Equatable, Codable {
 
     static let usage = """
         Usage: flyhigh-bench [options]
+               flyhigh-bench model [options]    times real model providers; see model --help
 
           --runs N              measured runs (default 20)
           --warmups N           unmeasured runs made first (default 1)

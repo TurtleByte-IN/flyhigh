@@ -50,6 +50,14 @@ and writes the raw runs to `bench-results/`. The terminal you run it from needs 
 Recording and Accessibility permissions. What each number means is in
 [AGENTS.md](AGENTS.md#the-speed-bench).
 
+```sh
+make bench ARGS='model'     # time real model providers; needs their keys in the environment
+```
+
+The model bench sends a screenshot and a request to each provider whose key it finds
+(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`) and prints how long the first command
+takes to come back. It clicks and types nothing, and every request is billed to your key.
+
 ## Contributing
 
 [AGENTS.md](AGENTS.md) describes how the code is organised and the rules it keeps.
