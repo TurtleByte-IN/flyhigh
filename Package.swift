@@ -31,6 +31,7 @@ let package = Package(
         .target(name: "Hands", dependencies: ["Clocks", "Commands"]),
         .target(name: "Safety", dependencies: ["Clocks"]),
         .target(name: "Overlay"),
+        .target(name: "ShellState", path: "App/State"),
 
         // What the fixture app writes and the bench reads. Bench tooling, never linked into the app.
         .target(name: "FixtureWire", dependencies: ["Clocks"]),
@@ -63,6 +64,7 @@ let package = Package(
         .testTarget(name: "SafetyTests", dependencies: ["Safety", "Clocks"]),
         .testTarget(name: "OverlayTests", dependencies: ["Overlay"]),
         .testTarget(name: "AppShortcutTests", dependencies: ["AppShortcut"]),
+        .testTarget(name: "ShellTests", dependencies: ["ShellState"]),
         .testTarget(name: "FlyHighBenchTests", dependencies: ["FlyHighBench", "Model", "FixtureWire", "FlyHighFixture"]),
         .testTarget(name: "VirtualMacKeysTests", dependencies: ["VirtualMacKeys"]),
     ],

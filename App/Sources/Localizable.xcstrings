@@ -1,0 +1,492 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%lld seconds remaining" : {
+
+    },
+    "%llds" : {
+
+    },
+    "About" : {
+
+    },
+    "Accessibility" : {
+
+    },
+    "Add a key" : {
+
+    },
+    "After allowing Screen Recording, restart FlyHigh to apply the change." : {
+
+    },
+    "Allow access" : {
+
+    },
+    "Allow an app…" : {
+
+    },
+    "Allow FlyHigh in Login Items & Extensions…" : {
+
+    },
+    "Allow FlyHigh in System Settings. You can type without a microphone." : {
+
+    },
+    "Allow microphone" : {
+
+    },
+    "Allowed" : {
+
+    },
+    "Allowed apps" : {
+
+    },
+    "Another app uses this shortcut. Choose another." : {
+
+    },
+    "Anthropic · Claude Haiku 5.5" : {
+
+    },
+    "API key saved in Keychain" : {
+
+    },
+    "Back" : {
+
+    },
+    "Balanced" : {
+
+    },
+    "Call the studio" : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Cancel recording" : {
+
+    },
+    "Check again" : {
+
+    },
+    "Checking…" : {
+
+    },
+    "Choose a model" : {
+
+    },
+    "Choose an app before starting a task." : {
+
+    },
+    "Choose app…" : {
+
+    },
+    "Command" : {
+
+    },
+    "Complete" : {
+
+    },
+    "Continue" : {
+
+    },
+    "Copy" : {
+
+    },
+    "Couldn’t access the login Keychain." : {
+
+    },
+    "Couldn’t save the model." : {
+
+    },
+    "Couldn’t verify the key. Check your connection." : {
+
+    },
+    "Cut" : {
+
+    },
+    "Delete permanently" : {
+
+    },
+    "Deliberate" : {
+
+    },
+    "Done in the sample app." : {
+
+    },
+    "Draft a thank-you" : {
+
+    },
+    "Drafts · To Mira" : {
+
+    },
+    "During a task, your request and pictures of the selected app only go directly to %@." : {
+
+    },
+    "During a task, your request and pictures of the whole screen go directly to %@." : {
+
+    },
+    "Edit" : {
+
+    },
+    "Empty draft" : {
+
+    },
+    "Expand" : {
+
+    },
+    "Fast" : {
+
+    },
+    "Finish" : {
+
+    },
+    "Finished" : {
+
+    },
+    "FlyHigh" : {
+
+    },
+    "FlyHigh command bar" : {
+
+    },
+    "FlyHigh is ready" : {
+
+    },
+    "FlyHigh menu" : {
+
+    },
+    "FlyHigh operates your Mac apps by voice or typing. Free software under the MIT license." : {
+
+    },
+    "FlyHigh Settings" : {
+
+    },
+    "FlyHigh Setup" : {
+
+    },
+    "Free · MIT license" : {
+
+    },
+    "Get started" : {
+
+    },
+    "Google · Gemini 4 Hydrogen" : {
+
+    },
+    "Hide command bar" : {
+
+    },
+    "Incomplete" : {
+
+    },
+    "Keep the shortcut after quitting FlyHigh" : {
+
+    },
+    "Keychain Access" : {
+
+    },
+    "Listen" : {
+
+    },
+    "Listening" : {
+
+    },
+    "Local · On this Mac" : {
+
+    },
+    "Local model name" : {
+
+    },
+    "macOS 26 · Apple silicon" : {
+
+    },
+    "Mail" : {
+
+    },
+    "Mark “Order prints” complete" : {
+
+    },
+    "Microphone · Optional" : {
+
+    },
+    "Models" : {
+
+    },
+    "Next" : {
+
+    },
+    "No FlyHigh server. FlyHigh charges nothing. Your provider may bill you separately." : {
+
+    },
+    "Not connected" : {
+
+    },
+    "Now" : {
+
+    },
+    "Off limits unless allowed" : {
+
+    },
+    "On-device dictation" : {
+
+    },
+    "On-screen notes" : {
+
+    },
+    "One app" : {
+
+    },
+    "Only the sample app changes." : {
+
+    },
+    "Open FlyHigh →" : {
+
+    },
+    "Open Microphone settings" : {
+
+    },
+    "Open settings for %@" : {
+
+    },
+    "Open Settings…" : {
+
+    },
+    "OpenAI · GPT-6.1 Terra" : {
+
+    },
+    "OpenAI stores requests to continue the task." : {
+
+    },
+    "Order prints" : {
+
+    },
+    "Password managers" : {
+
+    },
+    "Paste" : {
+
+    },
+    "Paste API key" : {
+
+    },
+    "Pause" : {
+
+    },
+    "Pause before" : {
+
+    },
+    "Pause: %lld seconds" : {
+
+    },
+    "Pay" : {
+
+    },
+    "Pointer movement" : {
+
+    },
+    "Pointer movement isn’t connected yet." : {
+
+    },
+    "Press %@ to open the command bar." : {
+
+    },
+    "Press a shortcut. Escape cancels." : {
+
+    },
+    "Privacy" : {
+
+    },
+    "Privacy & Security" : {
+
+    },
+    "Provider and model" : {
+
+    },
+    "Provider key missing." : {
+
+    },
+    "Quit FlyHigh" : {
+
+    },
+    "Quit or close with unsaved work" : {
+
+    },
+    "Record shortcut" : {
+
+    },
+    "Reminders" : {
+
+    },
+    "Remove" : {
+
+    },
+    "Remove %@" : {
+
+    },
+    "Remove key" : {
+
+    },
+    "Remove key…" : {
+
+    },
+    "Remove this provider’s key from Keychain?" : {
+
+    },
+    "Restart FlyHigh" : {
+
+    },
+    "Resume" : {
+
+    },
+    "Resume paused task" : {
+
+    },
+    "Run" : {
+
+    },
+    "Run setup again" : {
+
+    },
+    "Run setup…" : {
+
+    },
+    "Safety" : {
+
+    },
+    "Safety isn’t connected yet. These are the defaults." : {
+
+    },
+    "Sample app" : {
+
+    },
+    "Screen Recording" : {
+
+    },
+    "Select All" : {
+
+    },
+    "Send a message or email" : {
+
+    },
+    "Set your shortcut" : {
+
+    },
+    "Settings" : {
+
+    },
+    "Settings…" : {
+
+    },
+    "Share" : {
+
+    },
+    "Shortcut" : {
+
+    },
+    "Shortcut control isn’t connected yet." : {
+
+    },
+    "Shortcut: %@" : {
+
+    },
+    "Show or hide the command bar from any app." : {
+
+    },
+    "Show pointer" : {
+
+    },
+    "Shrink" : {
+
+    },
+    "Skip practice" : {
+
+    },
+    "Space" : {
+
+    },
+    "Speak or type to work in your Mac apps. Try a task safely in a sample app." : {
+
+    },
+    "Speed" : {
+
+    },
+    "Start FlyHigh at login" : {
+
+    },
+    "Start listening" : {
+
+    },
+    "Step %lld of 5" : {
+
+    },
+    "Task control isn’t connected yet." : {
+
+    },
+    "Terminal apps" : {
+
+    },
+    "Thanks for reviewing the layouts, Mira!" : {
+
+    },
+    "The provider rejected that key." : {
+
+    },
+    "This shortcut opens Spotlight. Choose another." : {
+
+    },
+    "This shortcut switches input sources. Choose another." : {
+
+    },
+    "Today · Studio" : {
+
+    },
+    "Try a task" : {
+
+    },
+    "Try again" : {
+
+    },
+    "Type" : {
+
+    },
+    "Type a command" : {
+
+    },
+    "Type a password" : {
+
+    },
+    "Use Control, Option or Command with a letter, number or Space." : {
+
+    },
+    "Use model" : {
+
+    },
+    "Verification sends only the key to the provider. Keys are saved in your login Keychain." : {
+
+    },
+    "Verify and save" : {
+
+    },
+    "Voice" : {
+
+    },
+    "Voice input isn’t connected yet." : {
+
+    },
+    "Voice requires a connected listener." : {
+
+    },
+    "Welcome to FlyHigh" : {
+
+    },
+    "Whole screen" : {
+
+    },
+    "Working" : {
+
+    },
+    "You took over" : {
+
+    }
+  },
+  "version" : "1.0"
+}
