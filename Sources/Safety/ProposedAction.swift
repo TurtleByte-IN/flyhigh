@@ -51,6 +51,11 @@ public struct ProposedAction: Sendable, Equatable {
     /// can know this, so an action that was never told counts as `none`; Hands itself answers
     /// `unknown`, never `none`, when it could not read the screen's windows.
     public var prompts: PromptsShowing
+    /// What the action lands on in Notification Center, as Hands reports it: for a pointer
+    /// action the notification under its point; for keys while Notification Center has the
+    /// keyboard, the most doubtful of the notifications showing. `nil` when it was never told:
+    /// an action in Notification Center is then refused.
+    public var notification: NotificationLanding?
 
     public init(
         kind: Kind,
@@ -66,7 +71,8 @@ public struct ProposedAction: Sendable, Equatable {
         targetPart: String? = nil,
         frontPart: String? = nil,
         opensPart: String? = nil,
-        prompts: PromptsShowing = .none
+        prompts: PromptsShowing = .none,
+        notification: NotificationLanding? = nil
     ) {
         self.kind = kind
         self.targetBundleIdentifier = targetBundleIdentifier
@@ -82,5 +88,6 @@ public struct ProposedAction: Sendable, Equatable {
         self.frontPart = frontPart
         self.opensPart = opensPart
         self.prompts = prompts
+        self.notification = notification
     }
 }

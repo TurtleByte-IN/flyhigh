@@ -96,6 +96,20 @@ enum SafetyBench {
             )
         ),
         (
+            "click, notification asks",
+            ProposedAction(
+                kind: .pointerClick, targetBundleIdentifier: "com.apple.notificationcenterui", targetRole: "AXGroup",
+                frontBundleIdentifier: "com.apple.Safari", notification: .mayAskPermission
+            )
+        ),
+        (
+            "click, notification",
+            ProposedAction(
+                kind: .pointerClick, targetBundleIdentifier: "com.apple.notificationcenterui", targetRole: "AXGroup",
+                frontBundleIdentifier: "com.apple.Safari", notification: .ordinary
+            )
+        ),
+        (
             "key chord",
             ProposedAction(
                 kind: .keyPress, windowHasUnsavedChanges: true, keys: ["right_cmd", "q"],

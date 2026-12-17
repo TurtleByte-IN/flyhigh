@@ -80,7 +80,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 | `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A stream of one display, scaled on the graphics chip to the picture a model is sent; what changed per frame; stills as JPEG or HEIC with masked rectangles; one-app mode; thumbnails of other displays |
 | `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis, the Microphone permission | Microphone capture with echo cancellation, speech to text on the Mac, open listening and push to talk, mute, the raw 16 kHz stream. The app does not use it yet |
 | `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security), starting another program (`Process`) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; Claude on a key or through the user's Claude Code; and the always-listening engine for OpenAI's Realtime models and Gemini Live 1, on a key only. The app uses neither engine yet: the loop is not built |
-| `Hands` | The live map of the front app, carrying out commands, watching the user's own input, telling which permission prompts are on screen | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
+| `Hands` | The live map of the front app, carrying out commands, watching the user's own input, telling which permission prompts are on screen and which notifications may ask for a permission | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
 | `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (macOS's permission prompts, off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
 | `Overlay` | FlyHigh's pointer and drawings | | Quill, drawing parser, marks and text answers over each display |
@@ -90,8 +90,12 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
   module. When a module starts using a new framework, add it to that script in the same change.
 - A module marked "interface only" has its public types and tests of them, and no behaviour.
   Never put fake behaviour in one to make something else work.
-- `FixtureWire`, `FlyHighFixture`, `FlyHighBench`, `FlyHighShortcutCheck`, `FixtureCheck` and
-  `VirtualMacKeys` are test tooling. Nothing in them is linked into the app.
+- `FixtureWire`, `FlyHighFixture`, `FlyHighBench`, `FlyHighShortcutCheck`, `FixtureCheck`,
+  `PromptCheck`, `PromptRaiser` and `VirtualMacKeys` are test tooling. Nothing in them is linked
+  into the app.
+- `PromptRaiser` is the one place the boundary script leaves out. It makes macOS ask for each
+  permission in the virtual Mac, so it uses the frameworks of every module on purpose. Never
+  take code from it into a module, and never run it outside the virtual Mac.
 - The app's shell (`App/Sources`) may use AppKit and Carbon's hot keys. It reaches the screen,
   input and permissions only through the modules.
 - `App/Sources/Shortcut` owns the keyboard shortcut and the login items. Only it and the helper
@@ -201,6 +205,18 @@ tells them apart before either parser runs.
   model. One read took 0.30 to 0.36 ms (p50) and 0.58 to 0.80 ms (p95) in three runs of
   `make bench ARGS='safety'` on a Mac17,8, macOS 27.2.1, 17 December 2026, with 22 windows on
   screen.
+- `NotificationWatch.showingNow(center:)` tells which notifications are on screen and of what
+  kind: `none`, `showing` (each with its frame and `ordinary` or `mayAskPermission`) or
+  `unknown`. Notification Center draws every notification and the desktop widgets, so the
+  process says nothing here; the kind is the notification's accessibility subrole, which is
+  not translated. `AXNotificationCenterBanner` is ordinary: it passes by itself. Everything
+  else that is a notification may ask: `AXNotificationCenterAlert`, which stays until it is
+  answered, and any subrole not seen yet. Which app is Notification Center is Safety's to name
+  (`PermissionPrompts.notificationCenter`). `landing(at:)` says what a point lands on, and
+  `mostDoubtful` what keys land on. A tree that does not answer, a notification without a
+  frame, or more than 600 elements is `unknown`, never `none`. One read is one accessibility
+  message per element above the notifications. It was not timed: it is asked only for an
+  action that lands in Notification Center.
 - `CommandRunner` carries out one line at a time and returns a `CommandOutcome`: success, or a
   `CommandFailure` with a name (`stale`, `elementGone`, `keysHeld`, …) and the text for the
   model. After a failed line the rest of the reply is skipped and everything held is let go;
@@ -268,6 +284,13 @@ tells them apart before either parser runs.
   snapshot and asks the model again, saying that a prompt was answered by the user. It never
   times the wait out into carrying on. Safety refuses every action meanwhile whatever the
   loop does, so a loop that forgets to stop still clicks nothing.
+- For notifications the loop piece has to, for every action whose target app or front app is
+  Notification Center (`PermissionPrompts.notificationCenter`): call
+  `NotificationWatch.showingNow(center:)` just before the action is judged and fill
+  `ProposedAction.notification`, with `landing(at:)` of the screen point for a pointer action
+  and `mostDoubtful` for keys. Safety refuses such an action when the field is left empty. It
+  does not stop the task for a notification, as it does for a prompt: a notification covers a
+  corner and takes no keyboard. It tells the model that the notification is the user's.
 
 ## The interface is designed before it is coded
 
@@ -1005,14 +1028,9 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   as none showing, and Hands answers `unknown`, which refuses, whenever it could not tell.
 - **Permission prompts** are never answered by FlyHigh, for itself or for another app (Tilak,
   17 December 2026). The processes that show them are data in
-  `Sources/Safety/PermissionPrompts.swift`, with where each was read: the system alerts
-  (`UserNotificationCenter`, which the privacy service uses for the camera, the microphone,
-  screen and audio recording, input monitoring, automation, files and folders, contacts,
-  calendars, reminders, photos and Bluetooth, and which system extensions use too), the
-  privacy service's own prompt window, accessibility, location, the administrator password
-  (`SecurityAgent`), Touch ID or password (`coreautha`) and the question before an app from
-  the internet is first opened. A prompt is told by the process that owns its window, never by
-  its words: the words are translated and any app can write them. An action is refused:
+  `Sources/Safety/PermissionPrompts.swift`, with where each was read and what the virtual Mac
+  showed. A prompt is told by the process that owns its window, never by its words: the words
+  are translated and any app can write them. An action is refused:
   - whatever it is (a click, a move, a scroll, keys, text, opening an app), while a prompt is
     showing (`ProposedAction.prompts`): nothing is clicked underneath it and no key reaches it;
   - while it cannot be told whether one is showing (`unknown`, or `showing` with a name that
@@ -1026,15 +1044,57 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   asks, because that is screen text. The loop shows the prompt's own words beside it
   (`Hands.PermissionPromptWatch.words(of:)`). `PermissionPrompts.reason(for:)` is the same
   sentence for the loop's own notice.
-- **What slips through the prompt rule.** No prompt was raised to see it: that takes the
-  keyboard, which is not done in Tilak's own session, and the check that raises each prompt
-  in the virtual Mac (`make vm-test`) is not written yet. Which window
-  belongs to which process is read from the system's programs on macOS 27.2.1 only, and a
-  prompt of a process that is not on the list is not refused (FLY-26). A question that comes
-  as a notification (an app asking to send notifications) is drawn by Notification Center,
-  which draws every notification and always has a window on screen, so it is not on the list
-  (FLY-27). The cost the other way: every alert of those processes counts as a prompt, also
-  one that only says a disk was not ejected, and FlyHigh waits for the user to close it.
+- **Which process asks what**, as raised and read in the virtual Mac, macOS 26.6.2,
+  18 December 2026 (`make vm-test ARGS='permission-prompts'`). No prompt belonged to a process
+  that is not on the list.
+
+  |Process|Asked for|
+  |---|---|
+  |`UserNotificationCenter`|The camera, the microphone, automation of another app, contacts, calendars, reminders, photos, Bluetooth, the local network|
+  |`universalAccessAuthWarn`|Accessibility, posting events, screen recording, input monitoring. Its window has no Allow: it opens System Settings|
+  |`CoreLocationAgent`|Location|
+  |`SecurityAgent`|An administrator's password|
+  |`coreautha`|The password in place of Touch ID|
+  |`CoreServicesUIAgent`|Opening an app from the internet the first time|
+
+  How macOS 26.6.2 differs from what was read on 27.2.1: screen recording and input
+  monitoring are asked by `universalAccessAuthWarn`, not by `UserNotificationCenter`; the
+  privacy service's own prompt window (`AuthorizationPromptService`) does not exist there.
+  Both processes are on the list, so nothing changed in it.
+- **What slips through the prompt rule.**
+  - A prompt of a process that is not on the list is not refused. Not seen, so not known to
+    be covered: files and folders (the app read Desktop, Documents and Downloads in the
+    virtual Mac and macOS asked nothing; why is not known, System Integrity Protection is off
+    there), system audio recording alone (the virtual Mac has no sound device), a system
+    extension (it needs an entitlement only Apple grants and a Developer ID), the Touch ID
+    sheet (no sensor), and `AuthorizationPromptService` on macOS 27 (FLY-40).
+  - No prompt was raised on macOS 27, and none in a language other than English. The process
+    that owns a window is not translated.
+  - The check shows that Safety refuses and that a refused line posts nothing. It does not
+    post a click at a prompt to see it bounce: there is no loop yet to post one.
+  - The cost the other way: every alert of those processes counts as a prompt, also one that
+    only says a disk was not ejected, and FlyHigh waits for the user to close it.
+- **Questions that come as a notification** are refused too (FLY-27): an app asking whether
+  it may send notifications, with Allow under Options, and the notice that an app can run in
+  the background, which leads to Login Items. Notification Center draws them, as it draws
+  every notification and the desktop widgets, so its process cannot go on the list. Read in
+  the virtual Mac (`make vm-test ARGS='permission-notifications'`), both had the accessibility
+  subrole `AXNotificationCenterAlert`, and a notification an app posted had
+  `AXNotificationCenterBanner`. Nothing else told them apart: the identifier is a random one
+  in both, and the names of the buttons are translated. So an action is refused
+  (`ProposedAction.notification`):
+  - when it lands on a notification that is not a plain banner (`mayAskPermission`);
+  - when Notification Center could not be read (`unknown`);
+  - when it is aimed at Notification Center, or made while it has the keyboard, and was never
+    told what it lands on.
+
+  A plain banner and a widget stay usable. No setting lifts this either.
+- **What slips through the notification rule, and what it costs.** An app whose notifications
+  the user set to stay ("Alerts" in System Settings > Notifications) looks the same as the
+  question, so FlyHigh leaves those to the user too. A permission question shown as a plain
+  banner would pass: none was seen. An action that lands on a notification but names another
+  app and carries no `notification` passes: filling the field is the loop's duty. Read on
+  macOS 26.6.2 in English only; the open Notification Center list was not read (FLY-40).
 - **Off-limits apps** are data in `Sources/Safety/OffLimitsApps.swift`, with where each bundle
   identifier was read. Add an app there, never in the rules.
 - **Off-limits parts of apps** are data in `Sources/Safety/OffLimitsParts.swift`. There is
@@ -1096,10 +1156,12 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   does; it holds back only what uses the real pointer.
 - **The safety bench** times one verdict per kind of action, and one read of which prompts
   are on screen, and touches nothing: `make bench ARGS='safety'`. It prints `verdict_ms` and
-  `prompt_read_ms`. On a Mac17,8 (M5 Pro, macOS 27.2.1, 17 December 2026) the p95 over all
-  kinds was 0.008 ms and the slowest kind, a click on a button with a Japanese name, 0.011 to
-  0.017 ms in three runs; a click in System Settings on an everyday page, 0.001 ms; a click
-  while a prompt shows, 0.0001 ms; text that changes permissions, 0.005 ms.
+  `prompt_read_ms`. On a Mac17,8 (M5 Pro, macOS 27.2.1, 18 December 2026) the p95 over all
+  kinds was 0.008 ms in three runs, as before the notification rule, and the slowest kind, a
+  click on a button with a Japanese name, 0.011 to 0.016 ms; a click in System Settings on an
+  everyday page, 0.002 ms; a click while a prompt shows, 0.0001 to 0.0002 ms; a click on a
+  notification that may ask, 0.0002 ms, and on an ordinary one, 0.0005 to 0.0007 ms; text
+  that changes permissions, 0.006 to 0.008 ms.
 
 ## CI
 
@@ -1201,7 +1263,15 @@ a pass. It runs on this Mac and reaches into the guest with the helpers of `Scri
   you opened.
 - The checks today: `fixture-typing` (click the fixture's field, type a sentence, click Submit,
   read back "Submitted: …" from its window), `global-shortcut` (Control+Space opens and closes
-  the command field), `permissions` (the new build holds Screen Recording and Accessibility).
+  the command field), `permissions` (the new build holds Screen Recording and Accessibility),
+  `permission-prompts` (raises sixteen permission prompts and the first opening of a
+  downloaded app, and for each: the watch names the expected process, its words are read,
+  every action is refused, it stays unanswered, and nothing is reported once it is gone) and
+  `permission-notifications` (a click is allowed on a posted notification and refused on the
+  question whether an app may notify and on the background-activity notice).
+- A check that raises a prompt never answers it. It puts the prompt away by ending the
+  process that draws it (`sudo kill -9`: `CoreLocationAgent` and `CoreServicesUIAgent` ignore
+  a plain `kill`).
 
 ### How the virtual Mac is made
 
@@ -1255,7 +1325,8 @@ a pass. It runs on this Mac and reaches into the guest with the helpers of `Scri
 - Measured: the build signed in the guest reports both permissions granted; the same build
   left ad hoc reports both missing. The `permissions` check holds this on every run.
 - The grants are part of the clean state, so every run has them.
-- Nothing here needed a person. The consent windows themselves are therefore not tested.
+- Nothing here needed a person. FlyHigh's own consent windows are therefore not tested. The
+  prompts of another app are raised and read, never answered (`permission-prompts`).
 
 ### What the virtual Mac cannot do
 
@@ -1268,7 +1339,8 @@ a pass. It runs on this Mac and reaches into the guest with the helpers of `Scri
 | More than one display | Tart gives a guest exactly one (`Sources/tart/Platform/Darwin.swift`) | None with Tart |
 | Real pointer feel: acceleration, gestures, Force Touch | A guest with no window has nobody at a trackpad; posted events carry exact positions | None needed for what FlyHigh posts |
 | macOS 27 | The guest is macOS 26.6.2; Tilak's Mac runs 27.2.1 | Cirrus Labs publishes macOS 27 images; the setup script would need their new place for the permission database |
-| The consent windows for permissions | The grants are written directly | A check could take a grant away with `tccutil reset` and click through the window: not tried |
+| FlyHigh's own consent windows | The grants are written directly | A check could take a grant away with `tccutil reset` and click through the window: not tried |
+| Some permission prompts: files and folders, system audio, a system extension, Touch ID | Asked nothing, no sound device, no entitlement, no sensor ("Safety", "What slips through the prompt rule") | A real Mac with a person at it |
 | macOS's protections | System Integrity Protection is off in the guest | None; do not conclude from the guest that something is allowed on a user's Mac |
 | More than two guests at once | macOS refuses a third ("The number of VMs exceeds the system limit") | The command queues |
 | The monthly "may it keep recording the screen" reminder for FlyHigh itself | Setup moves that reminder to 2099 for the guest agent only; FlyHigh.app does not record the screen yet, so macOS has no record of it to move | When the app records, add its record in `Scripts/vm-guest-setup` |
@@ -1477,9 +1549,31 @@ by git and must never be committed or published.
   `AuthorizationPromptServiceClient` that starts
   `/System/Library/CoreServices/AuthorizationPromptService.app`
   (`com.apple.tcc.AuthorizationPromptService`, a launch angel in `/System/Library/LaunchAngels`).
-  Which one a given service uses was not seen: no prompt was raised. `sysextd`, `bluetoothd`,
-  `replayd`, `locationd` and `syspolicyd` hold `CFUserNotification` calls too. Read with
-  `strings`, 17 December 2026.
+  `sysextd`, `bluetoothd`, `replayd`, `locationd` and `syspolicyd` hold `CFUserNotification`
+  calls too. Read with `strings`, 17 December 2026. Which one a service uses was seen only on
+  macOS 26.6.2, which has no `AuthorizationPromptService.app`: the table under "Safety".
+- A permission prompt is on the window server's list from its first frame, while it still
+  grows into place: the microphone's alert was listed 84 by 70 points and a third opaque
+  before it reached 260 by 218. A notification slides in the same way. Read a prompt's frame
+  or words only once two reads 200 ms apart agree. Virtual Mac, macOS 26.6.2, 18 December
+  2026, as are the next five.
+- `UserNotificationCenter`'s alerts sit on window layer 8 with the accessibility subrole
+  `AXSystemDialog`; their buttons have the identifiers `action-button-1` (Allow, also where
+  it reads "Allow Full Access") and `action-button-2` (Don't Allow). `SecurityAgent` and `coreautha` draw
+  on layer 1000, `CoreLocationAgent` on 25, `universalAccessAuthWarn` on 0 as an ordinary
+  window with a title.
+- The system alerts take the keyboard: while one of `UserNotificationCenter`, `SecurityAgent`
+  or `coreautha` showed, it was the front app. `universalAccessAuthWarn`, `CoreLocationAgent`
+  and `CoreServicesUIAgent` left the Finder in front.
+- The question whether an app may send notifications leaves the screen when the app that
+  asked ends. The notice of a background item came within seconds of a launch agent's file
+  appearing in `~/Library/LaunchAgents` when its program was a tool of ours. For an agent that
+  runs `/usr/bin/true` it had not come after four seconds and was there a minute later.
+- The first notification a new guest posts with AppleScript (`display notification`) is not
+  shown; the second, eight seconds later, was. It needs no permission: it is posted as Script
+  Editor.
+- `CoreLocationAgent` and `CoreServicesUIAgent` kept their prompt on screen after a plain
+  `kill`; `kill -9` ended them, and macOS starts them again when they are next needed.
 - The window server's list of windows on screen (`CGWindowListCopyWindowInfo`,
   `optionOnScreenOnly`) gives each window's owner process and frame to a tool without the
   Screen Recording permission. `NSRunningApplication` named the owner of 14 of 16 processes
