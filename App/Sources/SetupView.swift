@@ -30,7 +30,30 @@ struct SetupView: View {
         }
     }
 
+    @State private var forward = true
+
+    private func advance(_ direction: Int) {
+        forward = direction > 0
+        if shell.step == 1 { shell.permissionHelper.close() }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) { shell.step += direction }
+    }
+
     var body: some View {
+        ZStack {
+            page.id(shell.step)
+                .transition(reduceMotion ? .identity : .asymmetric(
+                    insertion: .opacity.combined(with: .offset(x: forward ? 42 : -42))
+                        .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.4).delay(0.16)),
+                    removal: .opacity.combined(with: .offset(x: forward ? -28 : 28))
+                        .animation(.easeIn(duration: 0.22))))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { SetupGlass() }
+        .clipped()
+        .onDisappear { shell.permissionHelper.close() }
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             if shell.step == 0 {
                 illustration
@@ -62,7 +85,7 @@ struct SetupView: View {
                     }
                 }.defaultScrollAnchor(shell.step == 2 ? .top : .center, for: .alignment)
                 HStack {
-                    Button("Back") { shell.step -= 1 }.keyboardShortcut(.cancelAction)
+                    Button("Back") { advance(-1) }.keyboardShortcut(.cancelAction)
                     Spacer()
                     next
                 }.overlay {
@@ -76,17 +99,21 @@ struct SetupView: View {
                 }.padding(.horizontal, 20).frame(height: 68)
             }
         }
-        .id(shell.step)
-        .transition(.opacity)
-        .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.24), value: shell.step)
     }
 
     // These are single-resolution illustrations, not named images in the app icon catalog.
     private static let day = NSImage(contentsOf: Bundle.main.url(forResource: "CurrentLight@2x", withExtension: "png")!)!
     private static let night = NSImage(contentsOf: Bundle.main.url(forResource: "CurrentDark@2x", withExtension: "png")!)!
+    private static let feather = NSImage(contentsOf: Bundle.main.url(forResource: "CurrentFeather@2x", withExtension: "png")!)!
 
     private var illustration: some View {
         Image(nsImage: scheme == .dark ? Self.night : Self.day).resizable().scaledToFill()
+            .overlay {
+                let feather = Image(nsImage: Self.feather).resizable().scaledToFit()
+                if shell.step == 0 && !reduceMotion {
+                    FloatingFeather(feather: feather)
+                } else { feather }
+            }
             .frame(maxWidth: .infinity).frame(height: shell.step == 0 ? 250 : 260).clipped()
             .overlay {
                 if shell.step == 2 {
@@ -117,7 +144,7 @@ struct SetupView: View {
 
     private var next: some View {
         Button {
-            if shell.step == 5 { shell.closeSetup?() } else { shell.step += 1 }
+            if shell.step == 5 { shell.closeSetup?() } else { advance(1) }
         } label: {
             if shell.step == 4 {
                 reserved(["Skip practice", "Finish"], index: completed.isEmpty ? 0 : 1)
@@ -140,6 +167,12 @@ struct SetupView: View {
         default:
             VStack(spacing: 15) {
                 AppMark()
+                    .overlay(alignment: .bottom) {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 32))
+                            .foregroundStyle(.white, Color.current).accessibilityHidden(true)
+                            .offset(x: 36).transition(.scale)
+                            .modifier(ReadySeal())
+                    }
                 Heading(title: "FlyHigh is ready")
                 Text("Press \(shell.shortcut.label) to open the command bar.")
                 Text("Task control isn’t connected yet.").foregroundStyle(.secondary)
@@ -157,7 +190,7 @@ struct SetupView: View {
                 permission("Accessibility", "Click and type on your behalf", report.accessibility)
                 Divider()
                 permission("Microphone", "Listen to commands · Optional", report.microphone)
-            }.padding(16).background(.background, in: RoundedRectangle(cornerRadius: 14))
+            }.padding(16).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
             if !report.screenRecording.granted || access.requiresRestart {
                 Text("After allowing Screen Recording, restart FlyHigh to apply the change.")
                 Button("Restart FlyHigh", action: restart)
@@ -166,6 +199,7 @@ struct SetupView: View {
         }.task {
             while !Task.isCancelled {
                 report = PermissionReport.current
+                shell.permissionHelper.refresh(report)
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -195,7 +229,7 @@ struct SetupView: View {
     private func permissionButton(_ name: LocalizedStringKey, granted: Bool, url: URL) -> some View {
         let action: LocalizedStringKey = granted ? "Revoke" : "Allow"
         let red = scheme == .dark ? Color(red: 1, green: 0.59, blue: 0.59) : Color(red: 0.706, green: 0.137, blue: 0.169)
-        return Button { NSWorkspace.shared.open(url) } label: {
+        return Button { shell.permissionHelper.open(url, granted: granted) } label: {
             Text(action).foregroundStyle(granted ? red : .primary)
         }.buttonStyle(.bordered).accessibilityLabel("\(Text(action)) \(Text(name)) in System Settings")
     }
@@ -237,8 +271,63 @@ struct SetupView: View {
                 Button { completed.insert(practice) } label: {
                     reserved(["Mark “Order prints” complete", "Draft a thank-you"], index: practice)
                 }.buttonStyle(.borderedProminent).disabled(done)
+                    .overlay(alignment: .trailing) {
+                        if done && !reduceMotion {
+                            Image("MenuBarQuill").resizable().frame(width: 24, height: 24)
+                                .foregroundStyle(Color.current).modifier(PracticePointer())
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                 reserved(["Only the sample app changes.", "Done in the sample app."], index: done ? 1 : 0).font(.callout)
             }.padding(20).frame(maxWidth: .infinity, alignment: .leading).background(.background, in: RoundedRectangle(cornerRadius: 14))
         }
+    }
+}
+
+struct SetupGlass: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    var body: some View {
+        let dark = scheme == .dark
+        let colors = dark
+            ? [Color(red: 0.086, green: 0.17, blue: 0.365), Color(red: 0.14, green: 0.137, blue: 0.33), Color(red: 0.225, green: 0.2, blue: 0.4)]
+            : [Color(red: 0.965, green: 0.99, blue: 1), Color(red: 0.914, green: 0.925, blue: 1), Color(red: 0.93, green: 0.9, blue: 1)]
+        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            .opacity(contrast == .increased ? 1 : 0.86).background(.ultraThinMaterial)
+    }
+}
+
+private struct FloatingFeather<Feather: View>: View {
+    let feather: Feather
+    @State private var arrived = false
+    @State private var drifting = false
+    var body: some View {
+        feather.rotationEffect(.degrees(drifting ? 6 : -4))
+            .offset(x: drifting ? 12 : -6, y: drifting ? -13 : 5)
+            .shadow(color: .indigo.opacity(0.35), radius: 10, y: 8)
+            .rotationEffect(.degrees(arrived ? 0 : -26)).scaleEffect(arrived ? 1 : 0.68)
+            .offset(x: arrived ? 24 : -144, y: arrived ? 0 : 72).opacity(arrived ? 1 : 0)
+            .onAppear {
+                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 1.2)) { arrived = true }
+                withAnimation(.easeInOut(duration: 2.2).repeatForever()) { drifting = true }
+            }
+    }
+}
+
+private struct ReadySeal: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var appeared = false
+    func body(content: Content) -> some View {
+        content.scaleEffect(appeared || reduced ? 1 : 0)
+            .onAppear { withAnimation(reduced ? nil : .spring(duration: 0.56).delay(0.36)) { appeared = true } }
+    }
+}
+
+private struct PracticePointer: ViewModifier {
+    @State private var arrived = false
+    func body(content: Content) -> some View {
+        content.offset(x: arrived ? 8 : 100, y: arrived ? 4 : -56)
+            .opacity(arrived ? 0 : 1)
+            .onAppear { withAnimation(.easeInOut(duration: 0.92)) { arrived = true } }
     }
 }

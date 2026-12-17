@@ -60,7 +60,10 @@ after each rebuild.
 ## Permissions
 
 Setup shows Screen Recording, Accessibility and optional Microphone access. Open each pane
-of System Settings from there. Restart FlyHigh after allowing Screen Recording.
+of System Settings from there. For Screen Recording and Accessibility, drag the FlyHigh
+icon from the floating card into the list, or copy the app path and use the + button.
+Turn on FlyHigh in the list. Dragging alone does not grant access. Restart FlyHigh after
+allowing Screen Recording.
 To check all three permissions from a terminal:
 
 ```sh

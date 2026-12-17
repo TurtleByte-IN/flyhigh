@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func windowWillClose(_ notification: Notification) {
         shell.shortcut.stop()
+        shell.permissionHelper.close()
         window?.stopMotion()
         shell.resize = nil
         window = nil

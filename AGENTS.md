@@ -280,6 +280,12 @@ tells them apart before either parser runs.
 - The panel uses [nonactivatingPanel](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/nonactivatingpanel)
   and [fullScreenAuxiliary](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct/fullscreenauxiliary).
   Capture's exclusion of this process, not the window's sharing setting, hides it from the model.
+- The bar keeps its hosting view across transitions. Only the completed hide removes it.
+- Setup uses [window bounds](https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:))
+  to place the permission card beside System Settings. The
+  [drag session](https://developer.apple.com/documentation/appkit/nsview/begindraggingsession(with:event:source:))
+  offers the app bundle URL, never a picture. A drop is not a grant. Read access from the
+  permission modules. The keyboard route copies the path for the system file picker.
 - Setup enlarges only between Welcome and the remaining steps. A
   [display link](https://developer.apple.com/documentation/appkit/nsview/displaylink(target:selector:))
   advances the centered window frame, not the text scale. Reversing starts from the current

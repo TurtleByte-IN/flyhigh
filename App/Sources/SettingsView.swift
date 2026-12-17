@@ -20,6 +20,7 @@ import UniformTypeIdentifiers
     let shortcut: ShortcutEditor
     let models = Models()
     let privacy = PrivacyChoice()
+    let permissionHelper = PermissionHelper()
     let recordingAtLaunch = PermissionReport.current.screenRecording.granted
     var voice: (any VoiceControls)?
     var hands = HandsSettings(defaults: .standard) {
@@ -35,6 +36,10 @@ import UniformTypeIdentifiers
     }
 
     init(shortcut: any ShortcutControlling) { self.shortcut = ShortcutEditor(shortcut) }
+}
+
+extension Color {
+    static let current = Color(red: 72 / 255, green: 65 / 255, blue: 187 / 255)
 }
 
 private struct NavigationItem {
