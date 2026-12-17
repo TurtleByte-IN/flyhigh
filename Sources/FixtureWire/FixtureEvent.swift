@@ -4,7 +4,7 @@ import CoreGraphics
 /// What the fixture app tells the bench, one JSON object per line on its standard output.
 /// Rectangles are in global display coordinates: origin at the top left of the main display.
 public enum FixtureEvent: Sendable, Equatable, Codable {
-    /// The window is on screen. Sent once.
+    /// The window server has put the window on screen: a click posted now reaches it. Sent once.
     case ready(field: CGRect, button: CGRect, label: CGRect)
     /// The fixture's window started taking the keyboard (`true`), or stopped (`false`).
     case active(Bool, at: Instant)

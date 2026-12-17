@@ -415,6 +415,13 @@ reaching the screen is what it measures, and puts it back after each run; and it
 keys, so it never runs in Tilak's session ("Checks that really click and type").
 `make bench ARGS='--help'` lists the options.
 
+The fixture reports that it is ready only once the window server lists its window as on screen
+(`WindowOnScreen` in `FixtureWire`), so the bench's first click cannot land on whatever is
+underneath. If the window is not listed within 5 seconds the fixture says so and exits with
+status 1. `flyhigh-fixture --behind` opens the window behind every other and takes no keyboard
+focus, and `--show-late MS` orders it in that many milliseconds late; a test uses both to watch
+the fixture start without touching the session.
+
 One run:
 
 1. The pointer is moved to a home position in the fixture window, which changes the screen.
@@ -867,7 +874,7 @@ a pass. It runs on this Mac and reaches into the guest with the helpers of `Scri
 | What | Why | A way round |
 |---|---|---|
 | Speed numbers | The guest has no hardware JPEG encoder: a still takes 13.5 ms there against 1.3 ms here (capture bench in the guest, 17 December 2026; it still captures 60 frames a second) | None. Quote speed only from a real Mac |
-| The speed bench itself | It clicks before the fixture's window is on screen and fails in the guest (FLY-24) | Fix FLY-24; its numbers would still not count |
+| The speed bench itself | Not run in the guest since the fixture began to wait for its window (FLY-24); before that it clicked too early and failed there | Run it there; its numbers would still not count |
 | The microphone | The guest is started with `--no-audio` and has an output that goes nowhere and no input. With audio on, Tart joins the guest to this Mac's own microphone and speakers (`Sources/tart/VM.swift`) | Feed `Hearing` recorded audio. A loopback sound driver in the guest: not tried |
 | A global shortcut pressed by posted keys | Posted keys do not fire global shortcuts on any Mac ("What we learnt") | `guest_keys`, which presses the virtual keyboard from outside |
 | More than one display | Tart gives a guest exactly one (`Sources/tart/Platform/Darwin.swift`) | None with Tart |
@@ -1052,7 +1059,7 @@ by git and must never be committed or published.
   posted in that gap goes to whatever is underneath. In the virtual Mac, clicking the fixture
   the moment it reported `ready` failed 2 runs of 4; waiting until
   `CGWindowListCopyWindowInfo` listed its window passed 12 of 12 (macOS 26.6.2, 17 December
-  2026). The bench still clicks at `ready` (FLY-24).
+  2026). The fixture now does that wait itself before it reports `ready` (FLY-24).
 - A key pressed on a virtual Mac's keyboard from outside does fire a global shortcut, where a
   posted key does not: Control+Space sent through Virtualization's VNC server opened FlyHigh's
   command field (`flyhigh-vm-keys`, the `global-shortcut` check). Tart starts that server with

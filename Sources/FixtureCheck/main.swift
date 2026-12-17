@@ -62,14 +62,6 @@ func run(_ tool: String, _ arguments: [String]) throws -> String {
     return printed
 }
 
-/// Whether the system shows a normal window of the process `pid`.
-func windowIsOnScreen(of pid: Int32) -> Bool {
-    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-    return (windows as? [[CFString: Any]] ?? []).contains {
-        $0[kCGWindowOwnerPID] as? Int32 == pid
-    }
-}
-
 @MainActor
 func perform(text: String, fixtureURL: URL, screenshot: String?, outcome: inout Outcome) async throws {
     guard AccessibilityPermission.canPostEvents else {
@@ -111,14 +103,8 @@ func perform(text: String, fixtureURL: URL, screenshot: String?, outcome: inout 
     let (field, button) = try await next("its window") {
         if case .ready(let field, let button, _) = $0 { (field, button) } else { nil }
     }
-    // The fixture says "ready" before the system has put its window on screen, and a click posted
-    // in that gap goes to whatever is underneath. Wait until the system lists the window.
-    var patience = 100
-    while !windowIsOnScreen(of: fixture.processIdentifier) {
-        patience -= 1
-        guard patience > 0 else { throw CheckError("the fixture's window did not come on screen within 5 seconds") }
-        try await Task.sleep(for: .milliseconds(50))
-    }
+    // The fixture says "ready" only once the window server has put its window on screen
+    // (`WindowOnScreen`), so a click posted now reaches it.
     let hands = try InputPoster()
 
     // The pointer goes to a place before it clicks there, as it does when FlyHigh works an app.
