@@ -21,7 +21,7 @@ struct LiveSessionLiveTests {
     }
 
     static let targets: [Target] = [
-        (ModelChoice.realtime, "OPENAI_API_KEY"), (.realtimeMini, "OPENAI_API_KEY"), (.geminiLive, "GEMINI_API_KEY"),
+        (ModelChoice.realtime, "OPENAI_API_KEY"), (.geminiLive, "GEMINI_API_KEY"),
     ].compactMap { choice, name in
         guard let key = ProcessInfo.processInfo.environment[name], !key.isEmpty else { return nil }
         return Target(choice: choice, key: key)

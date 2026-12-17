@@ -696,16 +696,22 @@ services it can drive, which it cannot and why, their prices and the cost of an 
   two requests (OpenAI's limit is 60).
 - **Keep-alive.** A WebSocket ping every 20 seconds. Neither service asks for more.
 - **Whose speech detection** is `LiveSettings.speechDetection`: `service` (the default) lets
-  the service find the pause; `onDevice` has the Mac say when speech ends. The engine bench
-  times both. It has not been run against the real services yet (no key existed on
-  17 December 2026), so the default is a first value, not a measured one.
+  the service find the pause; `onDevice` has the Mac say when speech ends. Measured on OpenAI
+  (the table under "The engine bench"): Hearing's open listening was no faster than the
+  service's own detection (1676 against 1638 ms to the first command), so the service's stays
+  the default: it needs nothing from the Mac. Push to talk is the fast way with either.
 - **What an idle hour costs** is `LiveSettings.streaming`. `whileAsking` (the default) sends
   audio and frames only from `speechStarted` or a typed turn until `lingerSeconds` (15) after
   the last speech, reply or result, and keeps the half second before `speechStarted`, so a
   request keeps its first word. The connection stays open meanwhile, which neither vendor
   charges for, so the default costs no speed. `always` sends everything.
 - **Settings** are `LiveSettings`, the `live` field of `ModelSettings`. The models offered
-  first are `ModelChoice.suggestedLive`.
+  first are `ModelChoice.suggestedLive`: GPT-Realtime-2.1 and Gemini Live 1. GPT-Realtime-2.1
+  mini is not offered: it did not keep to the grammar.
+- **Checked against the real services, 17 December 2026.** GPT-Realtime-2.1 passed the live
+  check three times running: a typed request with a frame, and a recorded spoken request with
+  each kind of speech detection. Gemini Live 1 has not run: Google refused the key's project
+  until billing is set up.
 - **Tests.** `LiveEngineTests` replays recorded sessions (`Streams/live-*.session`, format in
   `Streams/README.md`) through a scripted socket. The live check opens a real session per
   service whose key is present, with a typed request and with a recorded spoken one:
@@ -735,6 +741,28 @@ its options.
 - The names are defined in `Clocks.LiveSpan`. The first run of each way is a warm-up and is left
   out: it pays for the connection and the speech model.
 - The live connection is opened before the phrase plays, as the app keeps it open.
+
+On a Mac17,8, macOS 27.2.1, 17 December 2026, OpenAI only, three runs of each of four phrases
+(12 per way), a 1280 by 720 screenshot, Terra in Fast mode. Milliseconds from the last sound:
+
+| Way | Model | Valid replies | First command p50 / p95 | Reply end p50 / p95 |
+|---|---|---|---|---|
+| `turn/open` | GPT-6.1 Terra | 11/12 | 1677 / 4906 | 1777 / 4957 |
+| `turn/push` | GPT-6.1 Terra | 12/12 | 1108 / 1489 | 1251 / 1540 |
+| `live/service` | GPT-Realtime-2.1 | 12/12 | 1638 / 2118 | 1723 / 2250 |
+| `live/push` | GPT-Realtime-2.1 | 12/12 | 1090 / 1799 | 1136 / 1799 |
+| `live/hearing` | GPT-Realtime-2.1 | 12/12 | 1676 / 2423 | 1802 / 2423 |
+
+- **The two engines tie on OpenAI.** Push to talk: 1090 ms live against 1108 ms turn-based.
+  Open listening: 1638 against 1677. What decides the wait is how the end of speech is found
+  (about 550 ms more for any pause detection than for a key coming up), not the engine. So the
+  default stays the turn-based engine with Terra.
+- **The live engine cost about 2.7 times as much per request:** $0.312 for its 36 measured
+  requests ($0.0087 each) against $0.076 for the turn-based engine's 24 ($0.0032 each), by the
+  engines' own estimates.
+- With 12 runs a way, a p95 is the slowest run. A "valid" reply holds only lines that start
+  with a verb of the grammar; one Realtime reply clicked at 1400,860 in a 1280 by 720 frame,
+  which this count does not catch.
 
 ## Safety
 

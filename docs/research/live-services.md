@@ -11,8 +11,9 @@ map, the clock, what ran), and gives its answer in a form that holds command lin
 
 | Service | Can it drive the grammar? | How | Built |
 |---|---|---|---|
-| OpenAI GPT-Realtime-2.1 and 2.1 mini | Yes, fully | It can answer in text instead of speech, streamed, so lines run as they arrive | Yes |
-| Google Gemini Live 1 | Yes, with a limit | It can only speak, so the lines come as the argument of one function call, whole | Yes |
+| OpenAI GPT-Realtime-2.1 | Yes, fully | It can answer in text instead of speech, streamed, so lines run as they arrive | Yes, and checked against the service |
+| OpenAI GPT-Realtime-2.1 mini | The API allows it; the model does not manage | The same API, but it did not keep to the grammar | Works as a setting, not offered |
+| Google Gemini Live 1 | Yes, with a limit | It can only speak, so the lines come as the argument of one function call, whole | Yes, not yet run against the service |
 | OpenAI GPT-Live-1.1 | No | It takes no picture and hands every task to a second model | No |
 | Google Gemini Live Duplex 1 | No | It takes no text during a session, and Google says not to leave it on | No |
 
@@ -114,8 +115,21 @@ streamed and nobody stops talking, the worst case; prices as in the tables above
 
 Both services can find the end of a request themselves, and both can be told. The engine does
 either (`LiveSettings.speechDetection`), and the engine bench times both: `live/service`
-against `live/push` and `live/hearing`. The numbers and the default chosen from them are in
-`AGENTS.md`, "The always-listening engine".
+against `live/push` and `live/hearing`. On OpenAI, Hearing's open listening was no faster than
+the service's own detection, so the service's is the default. The numbers are in `AGENTS.md`,
+"The engine bench".
+
+## What the real services did, 17 December 2026
+
+- **GPT-Realtime-2.1** passed the live check three times running, typed and spoken, with both
+  kinds of speech detection, and gave valid command lines in all 36 bench runs. In one of them
+  it clicked at 1400,860 in a 1280 by 720 frame.
+- **GPT-Realtime-2.1 mini** failed the live check three times out of three. It clicked beside
+  the drawn button (600,230 and 382,218 for a button spanning 340 to 460 by 220 to 280) or
+  wrote no click, and twice it wrote lines that are not commands: `open NAME Safari` and
+  `doneopen NAME "Safari"`. It is left out of the models offered.
+- **Gemini Live 1** has not run. Google answered: "The Gemini API free tier is not available
+  for this project", and asks for billing to be set up for the key's project.
 
 ## Sign in with ChatGPT cannot use these models
 
@@ -128,8 +142,9 @@ on OpenAI therefore needs an API key; a ChatGPT plan can only drive the turn-bas
 
 ## Not checked
 
-- Every event shape was taken from the pages above. The recorded sessions the tests replay
-  (`Tests/ModelTests/Streams/live-*.session`) were written from them, not captured.
+- Gemini's event shapes were taken from the pages above, and its recorded sessions
+  (`Tests/ModelTests/Streams/live-gemini-*.session`) were written from them, not captured.
+  OpenAI's were written the same way and then held against the real service by the live check.
 - Gemini's `input` event is documented by its field (`content`) and not by an example; the
   engine sends the Interactions API's text content, `[{"type": "text", "text": …}]`.
 - How Gemini Live 1 counts silent audio that is streamed to it.

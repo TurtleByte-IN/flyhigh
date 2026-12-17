@@ -47,11 +47,12 @@ public struct LiveSettings: Sendable, Equatable, Codable {
 extension ModelChoice {
     /// OpenAI's Realtime model, asked for text.
     public static let realtime = ModelChoice(.openAI, model: "gpt-realtime-2.1", engine: .alwaysListening)
-    /// The smaller and cheaper Realtime model.
+    /// The smaller and cheaper Realtime model. Not offered: against the real service on
+    /// 17 December 2026 it did not keep to the command grammar (`docs/research/live-services.md`).
     public static let realtimeMini = ModelChoice(.openAI, model: "gpt-realtime-2.1-mini", engine: .alwaysListening)
     /// Google's Gemini Live 1.
     public static let geminiLive = ModelChoice(.google, model: "gemini-live-1", engine: .alwaysListening)
 
     /// The always-listening choices offered first.
-    public static let suggestedLive: [ModelChoice] = [.realtime, .realtimeMini, .geminiLive]
+    public static let suggestedLive: [ModelChoice] = [.realtime, .geminiLive]
 }
