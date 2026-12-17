@@ -60,7 +60,7 @@ final class Mark: NSView {
     private(set) var spoken: String?
     private var endpoint: CGPoint?
     var dismissCenter: CGPoint { endpoint ?? CGPoint(x: area.maxX, y: area.minY) }
-    private var material: (view: NSVisualEffectView, tint: NSColor?, solid: Bool)?
+    private var material: (view: NSView, tint: NSColor?, solid: Bool)?
 
     init(_ drawing: Drawing, display: CGRect, answer: Bool = false) {
         id = drawing.id
@@ -71,16 +71,17 @@ final class Mark: NSView {
             let content = style.attributed(text, answer: answer)
             let inset: CGFloat = answer ? 12 : 4
             let maxWidth = display.width * 0.6 - 24
-            let size = content.boundingRect(with: CGSize(width: maxWidth, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).integral.size
-            area = CGRect(origin: point, size: CGSize(width: size.width + 24, height: size.height + 2 * inset))
+            let field = NSTextField(wrappingLabelWithString: text)
+            field.attributedStringValue = content
+            field.preferredMaxLayoutWidth = maxWidth
+            let size = field.fittingSize
+            area = CGRect(origin: point, size: CGSize(width: ceil(size.width) + 24, height: ceil(size.height) + 2 * inset))
             if answer {
                 area.origin = CGPoint(x: display.maxX - display.width * 0.06 - area.width, y: display.minY + display.height * 0.16)
             }
             area.origin.x = max(display.minX, min(area.minX, display.maxX - area.width))
             area.origin.y = max(display.minY, min(area.minY, display.maxY - area.height))
             let background = panel(radius: answer ? 12 : 10, tint: answer ? nil : .current, solid: !answer)
-            let field = NSTextField(wrappingLabelWithString: text)
-            field.attributedStringValue = content
             field.frame = background.bounds.insetBy(dx: 12, dy: inset)
             field.setAccessibilityLabel(text)
             background.addSubview(field)
@@ -117,10 +118,18 @@ final class Mark: NSView {
     required init?(coder: NSCoder) { nil }
 
     private func panel(radius: CGFloat, tint: NSColor?, solid: Bool) -> NSView {
-        let view = NSVisualEffectView(frame: area)
-        view.blendingMode = .behindWindow
-        view.material = .popover
-        view.state = .active
+        if !solid {
+            let blur = NSVisualEffectView(frame: area)
+            blur.blendingMode = .behindWindow
+            blur.material = .popover
+            blur.state = .active
+            blur.wantsLayer = true
+            blur.layer?.cornerRadius = radius
+            blur.layer?.masksToBounds = true
+            addSubview(blur)
+        }
+        // AppKit owns the effect layer. Put the ink and text on a separate surface.
+        let view = NSView(frame: area)
         view.wantsLayer = true
         view.layer?.cornerRadius = radius
         view.layer?.masksToBounds = true
@@ -138,7 +147,8 @@ final class Mark: NSView {
     func updateMaterial() {
         guard let (view, tint, solid) = material else { return }
         let opaque = solid || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let color = tint ?? NSColor.windowBackgroundColor
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let color = tint ?? (dark ? NSColor(srgbRed: 36/255, green: 38/255, blue: 43/255, alpha: 1) : .white)
         view.layer?.backgroundColor = color.withAlphaComponent(opaque ? 1 : (glass ? color.alphaComponent * 0.8 : 0.94)).cgColor
         view.layer?.borderWidth = solid ? 0 : (NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1)
         view.layer?.borderColor = NSColor.separatorColor.cgColor

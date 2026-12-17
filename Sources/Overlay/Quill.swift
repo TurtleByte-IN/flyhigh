@@ -17,6 +17,8 @@ public struct OverlaySettings: Codable, Equatable, Sendable {
 
 public enum PointerEvent: Sendable {
     case moved(CGPoint), pressed(CGPoint), released(CGPoint), dragging(CGPoint)
+    /// Already interpolated by Hands at the user's chosen speed.
+    case sampledMove(CGPoint)
     case waiting, paused, hidden
 }
 
@@ -69,7 +71,7 @@ struct Motion {
             target = point
             state = .clicking
             duration = 1.1
-        case .dragging(let point): target = point; state = .rest
+        case .sampledMove(let point), .dragging(let point): target = point; state = .rest
         case .waiting: state = .waiting
         case .paused: target = origin; state = .paused
         case .hidden: state = .rest

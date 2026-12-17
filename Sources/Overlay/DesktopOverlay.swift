@@ -90,6 +90,7 @@ private final class Canvas: NSView {
 
     @objc private func arrange() {
         let old = panels
+        let previousBounds = old.mapValues { ($0.contentView as? Canvas)?.desktop }
         panels = [:]
         for screen in NSScreen.screens {
             guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 else { continue }
@@ -111,7 +112,9 @@ private final class Canvas: NSView {
             panel.orderFrontRegardless()
         }
         for (id, panel) in old where panels[id] == nil { panel.orderOut(nil) }
-        apply(.hidden)
+        if previousBounds != panels.mapValues({ ($0.contentView as? Canvas)?.desktop }) {
+            apply(.hidden)
+        }
         refresh()
     }
 
@@ -159,7 +162,7 @@ private final class Canvas: NSView {
         let time = now
         switch event {
         case .hidden: motion = nil
-        case .moved(let p), .pressed(let p), .released(let p), .dragging(let p):
+        case .moved(let p), .sampledMove(let p), .pressed(let p), .released(let p), .dragging(let p):
             if motion == nil { motion = Motion(origin: p, target: p, began: time) }
         default: break
         }

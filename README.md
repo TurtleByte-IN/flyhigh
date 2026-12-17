@@ -11,14 +11,11 @@ is the part that hears you: it turns speech into text on your Mac, with nothing 
 The app does not use them yet: it does not listen, understand or act. Do not install it
 expecting an assistant.
 
-`make bench ARGS='overlay'` tries FlyHigh's separate feather pointer and on-screen notes.
-It needs Screen Recording and Accessibility. Leave the keyboard alone: the bench types in
-its own window without moving your mouse. It compares input times with and without the
-pointer and measures when a new mark first appears in a display frame. The command bar
-is not connected to the overlay yet. Hover over a mark to reveal its ×. Right-click the ×
-for Clear all.
-Use `make bench ARGS='overlay preview'` to see every mark on a plain backdrop over the
-fixture app. Add `--dark` for dark mode. Press Return in the terminal to close the preview.
+`make vm-test ARGS=overlay` tries FlyHigh's separate feather pointer and on-screen notes
+inside a virtual Mac. It types only in the guest, compares input times with and without
+Quill, and saves light and dark previews. Guest timings are not real Mac speed measurements.
+The command bar is not connected to the overlay yet. Hover over a mark to reveal its ×.
+Right-click the × for Clear all.
 
 ## What you need
 

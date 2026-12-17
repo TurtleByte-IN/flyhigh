@@ -106,8 +106,12 @@ and its live-map centres in frame pixels to `DrawingParser`. Apply `.draw` with 
 with `removeAll`, and send `say` text to `say(_:on:)`. Reject a `DrawingError` like a failed action.
 Call `close()` at session end.
 
-Forward Hands events through `PointerSink.posted` after posting input. Set `systemCursor` from
-Hands and `OverlaySettings.speed` from the selected preset (`flyhigh.overlay.settings`).
+Forward `CommandRunner.pointer` through `PointerSink.posted`: map `.moved` to `.sampledMove`
+and the other phases by name with their `location`. Hands already interpolates the samples
+at `HandsSettings.cursorSpeed`; do not start another glide for each one. Set `systemCursor`
+from `takesOverPointer`. Standalone destination previews use `OverlaySettings.speed`
+(`flyhigh.overlay.settings`). Run `make vm-test ARGS=overlay` for the guest-only bench and
+light/dark screenshots. Guest times cannot be compared to a real Mac.
 Send `.paused` at takeover and `.waiting` while waiting. No producer awaits a frame.
 Window policy follows Apple's [nonactivating panels](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/nonactivatingpanel)
 and [collection behavior](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct).

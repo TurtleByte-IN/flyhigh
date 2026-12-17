@@ -36,6 +36,11 @@ enum OverlayBench {
         }
         guard case .ready(let field, let button, _) = ready else { throw BenchError("fixture not ready") }
         if !fixture.isActive {
+            guard let target = NSRunningApplication(processIdentifier: fixture.processID) else {
+                throw BenchError("fixture exited before activation")
+            }
+            NSApp.yieldActivation(to: target)
+            target.activate(options: [.activateAllWindows])
             _ = try await fixture.next(from: &events, within: .seconds(5), expecting: "keyboard focus") {
                 if case .active(true, _) = $0 { true } else { false }
             }
@@ -104,12 +109,39 @@ enum OverlayBench {
         guard hidden, try !Picture(clean.encoded()).isMagenta(at: spot), NSEvent.mouseLocation == before else {
             throw BenchError("capture exclusion or parked pointer check failed")
         }
+        try checkDismissal(overlay)
         if let output = options.output { try JSONEncoder().encode(samples).write(to: URL(fileURLWithPath: output)) }
         for name in ["line_to_display_ms", "baseline_execution_ms", "quill_execution_ms"] {
             guard let stats = Summary(of: samples.compactMap { $0[name] }) else { throw BenchError("missing samples") }
             print("\(name) n=\(stats.count) p50=\(stats.p50) p95=\(stats.p95)")
         }
         print("secure field hidden, capture excluded, mouse parked")
+    }
+
+    /// Place ink under the guest's stationary pointer, not the pointer over the ink.
+    private static func checkDismissal(_ overlay: DesktopOverlay) throws {
+        overlay.removeAll()
+        let mouse = InputPoster.pointerLocation
+        let panel = NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0.ignoresMouseEvents }
+        guard let panel, !panel.canBecomeKey, !panel.canBecomeMain, let canvas = panel.contentView else {
+            throw BenchError("expected a passive, non-key overlay panel")
+        }
+        let count = canvas.subviews.count
+        let dx: CGFloat = mouse.x > 40 ? -30 : 30
+        overlay.show(.line(id: "hover", from: mouse, to: CGPoint(x: mouse.x + dx, y: mouse.y)))
+        guard let button = NSApp.windows.first(where: { $0.isVisible && !$0.ignoresMouseEvents && $0 is NSPanel })?.contentView as? NSButton else {
+            throw BenchError("hover did not reveal a dismiss button")
+        }
+        button.performClick(nil)
+        guard canvas.subviews.count == count, button.window?.ignoresMouseEvents == true else {
+            throw BenchError("dismiss left the mark or its hit target behind")
+        }
+        overlay.say("Clear me")
+        overlay.show(.circle(id: "second", center: mouse, radius: 10))
+        guard let menu = button.menu, canvas.subviews.count == count + 2 else { throw BenchError("missing mark or answer") }
+        menu.performActionForItem(at: 0)
+        guard canvas.subviews.count == count else { throw BenchError("clear all left a mark behind") }
+        print("passive panel, hover, dismissal and clear all passed")
     }
 
     static func preview(dark: Bool) async throws {
@@ -139,7 +171,7 @@ enum OverlayBench {
             "box \(x-6),\(y-6),\(x+266),\(y+30)",
             "circle \(bx),\(by),59",
             "line \(x),\(y+94),\(x+170),\(y+94)",
-            "arc \(bx),\(by),77,190,345",
+            "arc \(bx),\(by),77,15,155",
             "polyline \(x-52),\(y-90) \(x-52),\(y+10) \(x-14),\(y+10)",
             "label \(x-90),\(y-115) emphasized : [[sf:pencil]] Type here",
             "platter \(x+80),\(y+133),\(x+380),\(y+213) tint #ABAaff99 radius 12",
@@ -150,7 +182,8 @@ enum OverlayBench {
         }
         overlay.say("The field is ready for your answer.")
         overlay.movePointer(to: CGPoint(x: button.midX, y: button.midY))
-        print("Overlay preview ready. Press Return in the terminal to close.")
+        for window in app.windows where window.isVisible { window.displayIfNeeded() }
+        FileHandle.standardOutput.write(Data("Overlay preview ready. Press Return in the terminal to close.\n".utf8))
         _ = await Task.detached { readLine() }.value
     }
 
