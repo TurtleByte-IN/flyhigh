@@ -1,5 +1,4 @@
 import Carbon.HIToolbox
-import ServiceManagement
 import SwiftUI
 
 extension Shortcut {
@@ -22,7 +21,7 @@ extension Shortcut {
 }
 
 @MainActor @Observable final class ShortcutEditor {
-    let controller: (any ShortcutControlling)?
+    let controller: any ShortcutControlling
     var label = ""
     var conflicts: [ShortcutConflict] = []
     var failure: String?
@@ -31,13 +30,12 @@ extension Shortcut {
     private var monitor: Any?
     var recording: Bool { monitor != nil }
 
-    init(_ controller: (any ShortcutControlling)?) {
+    init(_ controller: any ShortcutControlling) {
         self.controller = controller
         refresh()
     }
 
     func refresh() {
-        guard let controller else { return }
         helper = controller.helperState
         login = controller.startsAtLogin
         label = controller.shortcut.display
@@ -50,7 +48,6 @@ extension Shortcut {
     }
 
     func record() {
-        guard let controller else { return }
         failure = nil
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -69,7 +66,6 @@ extension Shortcut {
     }
 
     func change(_ action: (any ShortcutControlling) throws -> Void) {
-        guard let controller else { return }
         do { try action(controller); failure = nil } catch { failure = error.localizedDescription }
         refresh()
     }
@@ -86,10 +82,9 @@ struct ShortcutView: View {
                 if editor.recording {
                     Button("Cancel recording") { editor.stop(); editor.refresh() }
                 } else {
-                    Button("Record shortcut") { editor.record() }.disabled(editor.controller == nil)
+                    Button("Record shortcut") { editor.record() }
                 }
             }
-            if editor.controller == nil { Text("Shortcut control isn’t connected yet.") }
             if editor.recording { Text("Press a shortcut. Escape cancels.") }
             if editor.conflicts.contains(.spotlight) { Text("This shortcut opens Spotlight. Choose another.") }
             if editor.conflicts.contains(.inputSourceSwitch) { Text("This shortcut switches input sources. Choose another.") }
@@ -100,9 +95,9 @@ struct ShortcutView: View {
             )).disabled(editor.helper == .notFound)
             Toggle("Start FlyHigh at login", isOn: Binding(
                 get: { editor.login }, set: { on in editor.change { try $0.setStartsAtLogin(on) } }
-            )).disabled(editor.controller == nil)
+            ))
             if editor.helper == .requiresApproval {
-                Button("Allow FlyHigh in Login Items & Extensions…") { SMAppService.openSystemSettingsLoginItems() }
+                Button("Allow FlyHigh in Login Items & Extensions…") { LoginItems.openSettings() }
             }
             if let failure = editor.failure { Text(failure).foregroundStyle(.red) }
         }

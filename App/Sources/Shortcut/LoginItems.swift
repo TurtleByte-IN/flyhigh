@@ -7,6 +7,8 @@ enum LoginItems {
     static var helper: SMAppService { .agent(plistName: ShortcutHandoff.helperPlistName) }
     static var app: SMAppService { .mainApp }
 
+    static func openSettings() { SMAppService.openSystemSettingsLoginItems() }
+
     static func state(of service: SMAppService) -> HelperState {
         switch service.status {
         case .enabled: .enabled

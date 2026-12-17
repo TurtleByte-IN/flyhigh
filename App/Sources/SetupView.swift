@@ -1,3 +1,4 @@
+import Hearing
 import SwiftUI
 
 struct SetupView: View {
@@ -5,7 +6,6 @@ struct SetupView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @State private var report = PermissionReport.current
-    @State private var microphone: Bool?
     @State private var restartError: String?
     @State private var practice = 0
     @State private var completed: Set<Int> = []
@@ -17,7 +17,7 @@ struct SetupView: View {
         switch shell.step {
         case 1: access.ready
         case 2: shell.models.ready
-        case 3: !shell.shortcut.recording && shell.shortcut.conflicts.isEmpty && shell.shortcut.controller != nil
+        case 3: !shell.shortcut.recording && shell.shortcut.conflicts.isEmpty
         default: true
         }
     }
@@ -156,20 +156,7 @@ struct SetupView: View {
                 Divider()
                 permission("Accessibility", "Click and type on your behalf", report.accessibility)
                 Divider()
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Microphone").bold()
-                        Text("Listen to commands · Optional").foregroundStyle(.secondary)
-                        if microphone == nil { Text("Not connected").foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                    if microphone == false {
-                        Button("Allow") { shell.voice?.requestMicrophone() }.accessibilityLabel("Allow microphone")
-                    } else {
-                        permissionButton("Microphone", granted: microphone,
-                                         url: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
-                    }
-                }
+                permission("Microphone", "Listen to commands · Optional", report.microphone)
             }.padding(16).background(.background, in: RoundedRectangle(cornerRadius: 14))
             if !report.screenRecording.granted || access.requiresRestart {
                 Text("After allowing Screen Recording, restart FlyHigh to apply the change.")
@@ -179,7 +166,6 @@ struct SetupView: View {
         }.task {
             while !Task.isCancelled {
                 report = PermissionReport.current
-                microphone = shell.voice?.microphoneGranted
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -193,15 +179,24 @@ struct SetupView: View {
                 Text(entry.granted ? "Allowed" : "Not allowed").foregroundStyle(.secondary)
             }
             Spacer()
-            permissionButton(name, granted: entry.granted, url: entry.settingsUrl)
+            if entry.settingsUrl == MicrophonePermission.settingsURL, MicrophonePermission.state == .undecided {
+                Button("Allow") {
+                    Task {
+                        _ = await MicrophonePermission.request()
+                        report = PermissionReport.current
+                    }
+                }.accessibilityLabel("Allow microphone")
+            } else {
+                permissionButton(name, granted: entry.granted, url: entry.settingsUrl)
+            }
         }
     }
 
-    private func permissionButton(_ name: LocalizedStringKey, granted: Bool?, url: URL) -> some View {
-        let action: LocalizedStringKey = granted == nil ? "Settings…" : (granted == true ? "Revoke" : "Allow")
+    private func permissionButton(_ name: LocalizedStringKey, granted: Bool, url: URL) -> some View {
+        let action: LocalizedStringKey = granted ? "Revoke" : "Allow"
         let red = scheme == .dark ? Color(red: 1, green: 0.59, blue: 0.59) : Color(red: 0.706, green: 0.137, blue: 0.169)
         return Button { NSWorkspace.shared.open(url) } label: {
-            Text(action).foregroundStyle(granted == true ? red : .primary)
+            Text(action).foregroundStyle(granted ? red : .primary)
         }.buttonStyle(.bordered).accessibilityLabel("\(Text(action)) \(Text(name)) in System Settings")
     }
 

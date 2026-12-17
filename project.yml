@@ -40,6 +40,8 @@ targets:
         product: Model
       - package: FlyHighModules
         product: Hearing
+      - package: FlyHighModules
+        product: Safety
       - target: FlyHighHelper
         embed: true
         codeSign: true

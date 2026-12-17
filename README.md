@@ -36,8 +36,12 @@ Open FlyHigh from the menu bar. Choose **Run setup** to repeat setup, or **Setti
 change your model, shortcut or screen sharing. One-app sharing requires you to pick an app.
 Under **Models**, verify your key in **Account**. Verification sends it directly to its provider.
 FlyHigh saves it in your login Keychain. **Data sharing** says who receives your requests and pictures.
+**Speed** saves the pointer speed. **Safety** saves the pause length and individual app
+exceptions. Allowing System Settings covers the whole app, not just Privacy & Security.
+Payment, permanent deletion and password entry always pause.
 
-FlyHigh includes a small helper that keeps that shortcut working after you quit FlyHigh:
+Press Control+Space by default to show the command bar. FlyHigh includes a small helper
+that keeps that shortcut working after you quit FlyHigh:
 pressing it opens FlyHigh again. The helper is off until you switch it on, does nothing but
 listen for the shortcut while FlyHigh is not running, and needs no permission. macOS lists it
 under System Settings > General > Login Items & Extensions, as FlyHigh under App Background

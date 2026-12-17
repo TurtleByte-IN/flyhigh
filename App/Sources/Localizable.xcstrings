@@ -200,9 +200,6 @@
     "Keep the shortcut after quitting FlyHigh" : {
 
     },
-    "Keychain Access" : {
-
-    },
     "Listen" : {
 
     },
@@ -242,9 +239,6 @@
     "Not allowed" : {
 
     },
-    "Not connected" : {
-
-    },
     "Now" : {
 
     },
@@ -272,7 +266,7 @@
     "OpenAI stores requests to continue the task." : {
 
     },
-    "Password managers" : {
+    "Password managers, Keychain Access, all of System Settings and terminal apps." : {
 
     },
     "Paste" : {
@@ -296,9 +290,6 @@
     "Pointer movement" : {
 
     },
-    "Pointer movement isn’t connected yet." : {
-
-    },
     "Press %@ to open the command bar." : {
 
     },
@@ -306,9 +297,6 @@
 
     },
     "Privacy" : {
-
-    },
-    "Privacy & Security" : {
 
     },
     "Provider and model" : {
@@ -368,9 +356,6 @@
     "Safety" : {
 
     },
-    "Safety isn’t connected yet. These are the defaults." : {
-
-    },
     "Sample app" : {
 
     },
@@ -396,9 +381,6 @@
 
     },
     "Shortcut" : {
-
-    },
-    "Shortcut control isn’t connected yet." : {
 
     },
     "Shortcut: %@" : {
@@ -438,9 +420,6 @@
 
     },
     "Task control isn’t connected yet." : {
-
-    },
-    "Terminal apps" : {
 
     },
     "Thanks for reviewing the layouts, Mira!" : {

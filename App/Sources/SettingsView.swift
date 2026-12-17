@@ -1,25 +1,10 @@
+import Hands
+import Safety
 import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor protocol VoiceControls: AnyObject {
-    var microphoneGranted: Bool { get }
     var enabled: Bool { get set }
-    func requestMicrophone()
-}
-
-@MainActor protocol SpeedControls: AnyObject {
-    var speed: Movement { get set }
-}
-
-enum Movement { case deliberate, balanced, fast }
-enum Risk: CaseIterable { case send, delete, pay, password, unsaved }
-enum Restricted: CaseIterable { case passwords, keychain, privacy, terminals }
-
-@MainActor protocol SafetyControls: AnyObject {
-    var seconds: Int { get set }
-    var pauses: Set<Risk> { get set }
-    var allowed: Set<Restricted> { get set }
-    var allowedApps: Set<String> { get set }
 }
 
 @MainActor @Observable final class PrivacyChoice {
@@ -37,8 +22,9 @@ enum Restricted: CaseIterable { case passwords, keychain, privacy, terminals }
     let privacy = PrivacyChoice()
     let recordingAtLaunch = PermissionReport.current.screenRecording.granted
     var voice: (any VoiceControls)?
-    var movement: (any SpeedControls)?
-    var safety: (any SafetyControls)?
+    var hands = HandsSettings(defaults: .standard) {
+        didSet { hands.save(to: .standard) }
+    }
     var setup = false
     var tab = 0
     var step = 0
@@ -48,7 +34,7 @@ enum Restricted: CaseIterable { case passwords, keychain, privacy, terminals }
         setup ? (step == 0 ? ShellResize.welcome : ShellResize.steps) : ShellResize.settings
     }
 
-    init(shortcut: (any ShortcutControlling)?) { self.shortcut = ShortcutEditor(shortcut) }
+    init(shortcut: any ShortcutControlling) { self.shortcut = ShortcutEditor(shortcut) }
 }
 
 private struct NavigationItem {
@@ -131,12 +117,11 @@ struct ShellView: View {
         case 0: ModelsView(models: shell.models, privacy: shell.privacy)
         case 1: ShortcutView(editor: shell.shortcut)
         case 2:
-            Picker("Pointer movement", selection: Binding(get: { shell.movement?.speed ?? .balanced }, set: { shell.movement?.speed = $0 })) {
-                Text("Deliberate").tag(Movement.deliberate)
-                Text("Balanced").tag(Movement.balanced)
-                Text("Fast").tag(Movement.fast)
-            }.disabled(shell.movement == nil)
-            if shell.movement == nil { Text("Pointer movement isn’t connected yet.") }
+            Picker("Pointer movement", selection: $shell.hands.cursorSpeed) {
+                Text("Deliberate").tag(CursorSpeed.deliberate)
+                Text("Balanced").tag(CursorSpeed.balanced)
+                Text("Fast").tag(CursorSpeed.fast)
+            }
         case 3:
             Toggle("On-device dictation", isOn: Binding(get: { shell.voice?.enabled ?? false }, set: { shell.voice?.enabled = $0 }))
                 .disabled(shell.voice == nil)
@@ -156,7 +141,7 @@ struct ShellView: View {
                 }
             }
             Destination(models: shell.models, privacy: shell.privacy)
-        case 5: SafetyView(controls: shell.safety)
+        case 5: SafetyView()
         default:
             AppMark()
             Text("FlyHigh operates your Mac apps by voice or typing. Free software under the MIT license.")
@@ -189,40 +174,58 @@ struct Heading: View {
 }
 
 private struct SafetyView: View {
-    let controls: (any SafetyControls)?
-    private let actions: [LocalizedStringKey] = ["Send a message or email", "Delete permanently", "Pay", "Type a password", "Quit or close with unsaved work"]
-    private let restrictions: [LocalizedStringKey] = ["Password managers", "Keychain Access", "Privacy & Security", "Terminal apps"]
+    @State private var settings = SafetySettings.load()
+    @State private var failure: String?
+
+    private func update(_ change: (inout SafetySettings) -> Void) {
+        var next = settings
+        change(&next)
+        do {
+            try next.save()
+            settings = next
+            failure = nil
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func title(_ pause: SafetySettings.Pause) -> LocalizedStringKey {
+        switch pause {
+        case .sending: "Send a message or email"
+        case .deleting: "Delete permanently"
+        case .paying: "Pay"
+        case .passwordField: "Type a password"
+        case .closingUnsaved: "Quit or close with unsaved work"
+        }
+    }
 
     var body: some View {
-        if controls == nil { Text("Safety isn’t connected yet. These are the defaults.") }
         VStack(alignment: .leading, spacing: 12) {
-            Stepper("Pause: \(controls?.seconds ?? 3) seconds", value: Binding(
-                get: { controls?.seconds ?? 3 }, set: { controls?.seconds = $0 }
-            ), in: 1...Int.max)
+            Stepper("Pause: \(settings.pauseMilliseconds / 1000) seconds", value: Binding(
+                get: { settings.pauseMilliseconds / 1000 },
+                set: { seconds in update { $0.pauseMilliseconds = seconds * 1000 } }
+            ), in: (SafetySettings.shortestPauseMilliseconds / 1000)...(SafetySettings.longestPauseMilliseconds / 1000))
             Text("Pause before").bold()
-            ForEach(Risk.allCases.indices, id: \.self) { index in
-                let risk = Risk.allCases[index]
-                Toggle(actions[index], isOn: Binding(get: { controls?.pauses.contains(risk) ?? true }, set: { on in
-                    if on { controls?.pauses.insert(risk) } else { controls?.pauses.remove(risk) }
-                }))
+            ForEach(SafetySettings.Pause.allCases, id: \.self) { pause in
+                Toggle(title(pause), isOn: Binding(
+                    get: { settings.isOn(pause) },
+                    set: { on in update { $0.turn(pause, on: on) } }
+                )).disabled(!pause.canBeTurnedOff)
             }
             Divider()
             Text("Off limits unless allowed").bold()
-            ForEach(Restricted.allCases.indices, id: \.self) { index in
-                let category = Restricted.allCases[index]
-                Toggle(restrictions[index], isOn: Binding(get: { controls?.allowed.contains(category) ?? false }, set: { on in
-                    if on { controls?.allowed.insert(category) } else { controls?.allowed.remove(category) }
-                }))
-            }
+            Text("Password managers, Keychain Access, all of System Settings and terminal apps.")
+                .foregroundStyle(.secondary)
             Text("Allowed apps").bold()
-            ForEach(controls?.allowedApps.sorted() ?? [], id: \.self) { app in
+            ForEach(settings.allowedApps.sorted(), id: \.self) { app in
                 HStack {
                     Text(app)
                     Spacer()
-                    Button("Remove") { controls?.allowedApps.remove(app) }.accessibilityLabel("Remove \(app)")
+                    Button("Remove") { update { $0.forget(app: app) } }.accessibilityLabel("Remove \(app)")
                 }
             }
-            Button("Allow an app…") { if let app = chooseApp() { controls?.allowedApps.insert(app) } }
-        }.disabled(controls == nil)
+            Button("Allow an app…") {
+                if let app = chooseApp() { update { $0.allow(app: app) } }
+            }
+            if let failure { Text(failure).foregroundStyle(.red) }
+        }
     }
 }

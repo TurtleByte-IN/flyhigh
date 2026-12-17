@@ -4,7 +4,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let commandPanel = CommandPanel()
-    private let shell = Shell(shortcut: makeShortcutController())
+    private let shell = Shell(shortcut: ShortcutController())
     private var window: ShellWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             self?.window?.close()
             self?.commandPanel.show(.idle)
         }
-        shell.shortcut.controller?.onPressed = { [weak self] in self?.commandPanel.toggle() }
+        shell.shortcut.controller.onPressed = { [weak self] in self?.commandPanel.toggle() }
         if CommandLine.arguments.contains("--resume-permissions") {
             present(setup: true, step: 1)
         } else if !UserDefaults.standard.bool(forKey: "flyhigh.app.setupComplete"), commandPanel.state == .hidden {
