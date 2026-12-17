@@ -12,7 +12,8 @@ setup_done="flyhigh.app.setupComplete"
 log="/tmp/flyhigh-shortcut-check.log"
 
 trap 'guest_quit flyhigh-shortcut-check; guest_quit FlyHigh
-	guest /usr/bin/defaults delete in.turtlebyte.flyhigh "$setup_done" >/dev/null 2>&1 || true' EXIT
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh "$setup_done" >/dev/null 2>&1 || true
+	guest_close_notices' EXIT
 
 # $1: which user this is.
 pressing() {

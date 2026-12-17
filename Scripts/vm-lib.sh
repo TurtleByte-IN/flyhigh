@@ -179,6 +179,18 @@ guest_quit() {
 	guest /usr/bin/pkill -x "$1" || true
 }
 
+# Closes the notices that stay on screen until somebody closes them, as a person would with a
+# notice's own Close. Registering FlyHigh's helper brings one ("App Background Activity"), and
+# a check that leaves it up fails the checks after it that look at notifications.
+guest_close_notices() {
+	guest /usr/bin/osascript -e '
+		tell application "System Events" to tell process "NotificationCenter"
+			repeat with notice in (groups of scroll area 1 of group 1 of group 1 of window "Notification Center")
+				perform (first action of notice whose description is "Close")
+			end repeat
+		end tell' >/dev/null 2>&1 || true
+}
+
 # A step that fails today because FlyHigh is wrong, with the issue that says so. The check goes
 # on, and `make vm-test` lists the step as a known failure instead of failing. When the step
 # passes, the check fails until this mark is removed: a fixed defect is never left marked.

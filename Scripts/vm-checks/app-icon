@@ -41,8 +41,10 @@ in_finder() {
 	within 15 opened "$1" || fail "Finder did not open $1"
 	within 10 finder_shows "$1" || fail "Finder shows no window for $1"
 }
+# FlyHigh's item in the menu bar is the one item of its last menu bar; its first is the app's
+# own menus, which show while one of its windows is in front.
 menu_bar_item() {
-	guest /usr/bin/osascript -e 'tell application "System Events" to count menu bar items of menu bar 1 of application process "FlyHigh"'
+	guest /usr/bin/osascript -e 'tell application "System Events" to count menu bar items of last menu bar of application process "FlyHigh"'
 }
 
 for look in light dark; do
@@ -60,13 +62,11 @@ for look in light dark; do
 	# The right half of the menu bar, where the item is. The display is 1024 points wide.
 	guest /usr/sbin/screencapture -x -R512,0,512,32 "$GUEST_RESULTS/menu-bar-$look.png"
 	# What the item is made of: a title is text, the Quill glyph has none.
-	word="$(guest /usr/bin/osascript -e 'tell application "System Events" to get title of menu bar item 1 of menu bar 1 of application process "FlyHigh"' 2>/dev/null || true)"
+	word="$(guest /usr/bin/osascript -e 'tell application "System Events" to get title of menu bar item 1 of last menu bar of application process "FlyHigh"' 2>/dev/null || true)"
+	[ -z "$word" ] || [ "$word" = "missing value" ] \
+		|| fail "FlyHigh's menu bar item is the word \"$word\", not the Quill glyph ($look)"
 	guest_quit FlyHigh
 done
 
 echo "Pictures: finder-*-light.png, finder-*-dark.png, menu-bar-light.png, menu-bar-dark.png, icon-sizes/."
-if [ -n "$word" ] && [ "$word" != "missing value" ]; then
-	echo "The menu bar item of this build is the word \"$word\", not the Quill glyph: the glyph is bundled, and the shell that shows it comes with the command bar (FLY-10)."
-else
-	echo "The menu bar item of this build is a picture: see menu-bar-light.png and menu-bar-dark.png for the Quill glyph."
-fi
+echo "FlyHigh's menu bar item is a picture with no title: the Quill glyph, in menu-bar-light.png and menu-bar-dark.png."

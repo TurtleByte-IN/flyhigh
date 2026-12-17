@@ -539,10 +539,12 @@ not be running. It restores the saved shortcut and both switches when it ends.
 - `--press real` runs in the virtual Mac, where the check `shortcut-helper` presses the guest's
   keyboard each time the tool asks: 27 steps passed there on 18 December 2026. `--press
   simulated` has not been run.
-- The command bar is told from FlyHigh's other windows (its setup, its settings) by the
-  window's name, which the system gives only to a caller that may record the screen. Without
-  that permission every window of FlyHigh counts as the bar, and a first run, which opens
-  setup, fails the step "started without a press" (FLY-30).
+- The command bar is told by its window's name, "FlyHigh command bar", which the system gives
+  only to a caller that may record the screen. The bar floats at a level where FlyHigh's
+  menu-bar item also is, so nothing else tells it. Without that permission the tool counts
+  every ordinary window of FlyHigh as the bar and misses the real one: a first run, which
+  opens setup, then fails the step "started without a press" (FLY-30), and the pressing steps
+  fail too.
 - CI does not run it: the runner has no user session to register a login item in.
 
 ## The speed bench
@@ -1327,7 +1329,7 @@ was measured in the guest and is not a speed number.
 
 | Check | What it proves when it passes |
 |---|---|
-| `app-icon` | Finder draws FlyHigh's own icon, not the generic one, at 16 to 512 points, a white shape on a blue tile. Pictures: Finder with large icons, small icons and a list, and the menu bar item, each light and dark |
+| `app-icon` | Finder draws FlyHigh's own icon, not the generic one, at 16 to 512 points, a white shape on a blue tile, and FlyHigh's menu bar item is a picture, not a word. Pictures: Finder with large icons, small icons and a list, and the menu bar item, each light and dark |
 | `fixture-typing` | A click, a typed sentence and a second click, posted through Hands, arrive in the fixture app in that order |
 | `full-screen` | In a full-screen space FlyHigh maps the app whole, types by accessibility and by keys, clicks by picture coordinates and leaves the pointer where it was; an app whose window is in another space still takes accessibility actions |
 | `global-shortcut` | Control+Space, pressed on the keyboard, opens the command bar and closes it again, on a first run and for a returning user. FlyHigh's setup window is not taken for the bar |

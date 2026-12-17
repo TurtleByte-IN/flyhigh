@@ -29,7 +29,7 @@ helper_gone() {
 	! helper_runs
 }
 
-trap 'helper_says --shortcut-helper off >/dev/null 2>&1 || true; guest_quit "System Settings"' EXIT
+trap 'helper_says --shortcut-helper off >/dev/null 2>&1 || true; guest_quit "System Settings"; guest_close_notices' EXIT
 
 [ "$(helper_says --shortcut-helper on)" = enabled ] || fail "switching the helper on did not leave it enabled"
 within 10 helper_runs || fail "the system did not start the helper"
