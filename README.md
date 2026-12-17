@@ -1,7 +1,8 @@
 # FlyHigh
 
 Talk to your Mac, or type, and FlyHigh works your apps for you. An open-source macOS app that
-uses your own model key. No account, no server of ours, nothing to pay us.
+uses your own model key, or your ChatGPT plan through Sign in with ChatGPT. No account with us,
+no server of ours, nothing to pay us.
 
 **FlyHigh is early.** Today it is a foundation: a menu-bar app with a placeholder command field,
 the modules the real thing is built in, fast screen capture, and speed benches. The code that
@@ -79,6 +80,14 @@ make bench ARGS='model'     # time real model providers; needs their keys in the
 The model bench sends a screenshot and a request to each provider whose key it finds
 (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`) and prints how long the first command
 takes to come back. It clicks and types nothing, and every request is billed to your key.
+
+```sh
+make bench ARGS='model --plan'   # the same on a ChatGPT plan; signs in with ChatGPT in your browser
+```
+
+With `--plan` the bench asks OpenAI on your ChatGPT Plus or Pro plan instead of a key. The
+first run opens your browser to sign in with ChatGPT; requests then count against your plan.
+The app has no screen for this sign-in yet.
 
 ```sh
 make bench ARGS='safety'    # time the safety rules; touches nothing

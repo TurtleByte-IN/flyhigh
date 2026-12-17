@@ -23,6 +23,11 @@ final class ScriptedTransport: ModelTransport, Sendable {
 
     var requests: [URLRequest] { state.withLock { $0.requests } }
 
+    /// Replaces the next answer, for one that can only be written once the request is known.
+    func replaceFirst(with step: Step) {
+        state.withLock { $0.steps[0] = step }
+    }
+
     /// The JSON body of a request this transport saw.
     func body(_ index: Int) throws -> [String: Any] {
         let data = try #require(requests[index].httpBody)

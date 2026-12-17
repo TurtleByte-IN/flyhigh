@@ -16,3 +16,9 @@ captured from a real request differs from one of these, replace the file with th
 
 `openai-repeated-events.sse` is `openai-terra.sse` with every text event sent twice under the same
 sequence number.
+
+`openai-plan-limit.sse` is a reply on a ChatGPT plan that fails after it has begun: "A usage-limit
+error can arrive as `response.failed` with `subscription_sharing_usage_limit_exceeded`"
+(https://developers.openai.com/siwc, "Models and inference", step 3). The answers of the sign-in
+itself (token endpoint, signing keys, model list) are written in `ChatGPTPlanTests.swift`, from
+the shapes in the same documentation.

@@ -36,7 +36,7 @@ struct LiveProviderTests {
     }()
 
     /// A window with one blue button in the middle, 800 by 500 pixels.
-    private static func picture() throws -> EncodedFrame {
+    static func picture() throws -> EncodedFrame {
         let (width, height) = (800, 500)
         let context = try #require(CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
