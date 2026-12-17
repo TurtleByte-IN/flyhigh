@@ -22,12 +22,15 @@ struct Bench {
             await execute(arguments)
             exit(0)
         }
-        // AppKit must dispatch mouse events to the hover control. Other benches
-        // use the normal command-line asynchronous main queue.
+        // AppKit must dispatch mouse events to the hover control, so the overlay bench runs
+        // AppKit's own event loop. The other benches run the main thread's run loop, which
+        // drains the main queue on the main thread. Never `dispatchMain()` here: it ends the
+        // main thread and hands the main queue to another one, and AppKit then refuses to
+        // make the capture bench's window (FLY-48).
         if arguments.first == "overlay", !arguments.contains("--help") {
             OverlayBench.runEventLoop()
         } else {
-            dispatchMain()
+            CFRunLoopRun()
         }
     }
 

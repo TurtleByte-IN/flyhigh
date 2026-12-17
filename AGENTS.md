@@ -65,7 +65,7 @@ another program between seeing and acting. `Scripts/check-boundaries` enforces t
 | `make vm-test` | Runs the checks that really click and type, inside a virtual Mac; `ARGS` names checks or options |
 | `make vm-setup` | Makes that virtual Mac's clean state, once per Mac |
 | `make bench ARGS='live'` | Times both engines on the same spoken requests; needs model keys |
-| `make check` | Everything a pull request must pass: module boundaries, tests, app build |
+| `make check` | Everything a pull request must pass: module boundaries, the list of virtual Mac checks in this file, tests, app build |
 | `make project` | Generates `FlyHigh.xcodeproj`, to open in Xcode |
 
 Run `make check` before opening a pull request. CI runs the same command.
@@ -1181,7 +1181,7 @@ it imports anything but Foundation, Synchronization and `Clocks`.
 - FlyHigh's jobs run on GitHub's own macOS machines. Tilak decided this on 17 December 2026 as an
   exception for this one project: a Mac app builds only on a Mac, and TurtleByte's self-hosted
   runners are all Linux. Every other TurtleByte project stays on the self-hosted runners.
-- One job runs `make check SIGN_IDENTITY=-` on `macos-26`: module boundaries, tests, app build.
+- One job runs `make check SIGN_IDENTITY=-` on `macos-26`: module boundaries, the list of virtual Mac checks, tests, app build.
   That image is Apple silicon with Xcode 26; GitHub has no macOS 27 image yet (checked
   17 December 2026, https://github.com/actions/runner-images). So CI builds with an older Swift
   than this Mac's 6.4: code must compile from Swift 6.2 up.
@@ -1256,7 +1256,9 @@ deletes its guest.
 ### Adding a check
 
 A check is an executable file in `Scripts/vm-checks/`. Its name is the check's name; exit 0 is
-a pass. It runs on this Mac and reaches into the guest with the helpers of `Scripts/vm-lib.sh`:
+a pass. Give it its row in "The checks, and what each proves" in the same change:
+`Scripts/check-vm-checks-doc`, part of `make check`, fails while a check has no row or a row
+has no check. It runs on this Mac and reaches into the guest with the helpers of `Scripts/vm-lib.sh`:
 
 | Helper | What it does |
 |---|---|
@@ -1354,7 +1356,6 @@ Known failures on 18 December 2026, each marked in its check:
 | FLY-34 | `password-field` | A password typed for an app that is behind another lands in the front app |
 | FLY-35 | `settings-pages` | A click by id on a text area that holds a link fails as "changed after the picture was taken" |
 | FLY-37 | `hands-apps` | Text that follows a menu item click in the same reply arrives before the menu item has acted |
-| FLY-48 | `speed-bench` | The capture bench crashes: it makes its window off the main thread. It ran in the guest until the bench's start was changed on 18 December 2026 |
 
 One thing is printed and not judged, because it fails only some of the time: opening a menu of
 the menu bar with the pointer left alone (`hands-apps`, FLY-44). The check opens menus with the

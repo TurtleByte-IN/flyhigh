@@ -19,8 +19,6 @@ jq -e '(.runs | length) == 20' "$RESULTS/speed.json" >/dev/null || fail "the ben
 [ "$before" = "$after" ] || fail "the bench left the pointer at $after; it was at $before"
 echo "Measured in the guest. 20 runs completed; the pointer is back at $after."
 
-capture_bench_runs() {
-	guest "$GUEST_BUILD/flyhigh-bench" --capture --output "$GUEST_RESULTS/capture.json" >"$RESULTS/capture.txt" 2>&1
-}
-known_failure FLY-48 "the capture bench runs and its checks on real pictures hold" capture_bench_runs
+guest "$GUEST_BUILD/flyhigh-bench" --capture --output "$GUEST_RESULTS/capture.json" >"$RESULTS/capture.txt" 2>&1 \
+	|| { cat "$RESULTS/capture.txt"; fail "the capture bench did not run to its end, or one of its checks on real pictures does not hold"; }
 tail -n 3 "$RESULTS/capture.txt"

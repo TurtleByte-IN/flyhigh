@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Fails when AGENTS.md's table of the virtual Mac's checks and the checks themselves differ.
+# The checks are the executable files in Scripts/vm-checks; the table is the first one under
+# "### The checks, and what each proves". `make check` runs this, so a check added, renamed or
+# removed without its row, or a row without its check, stops the pull request (FLY-42).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+heading='### The checks, and what each proves'
+grep -qxF "$heading" AGENTS.md || { echo "AGENTS.md has no heading \"$heading\": the list of the virtual Mac's checks is gone."; exit 1; }
+
+# The rows of that section whose first cell is a name in backticks. The table of known
+# failures in the same section starts its rows with an issue, so it is left out.
+documented=$(awk -v heading="$heading" '
+	$0 == heading { inside = 1; next }
+	inside && /^### / { exit }
+	inside && match($0, /^\| *`[^`]+` *\|/) { split($0, cell, "`"); print cell[2] }
+' AGENTS.md)
+existing=$(Scripts/vm-test --list)
+
+duplicated=$(sort <<<"$documented" | uniq -d)
+undocumented=$(comm -13 <(sort -u <<<"$documented") <(sort -u <<<"$existing"))
+missing=$(comm -23 <(sort -u <<<"$documented") <(sort -u <<<"$existing"))
+
+status=0
+if [ -n "$undocumented" ]; then
+	echo "AGENTS.md, \"${heading#\#\#\# }\", has no row for:"
+	echo "$undocumented" | sed 's/^/  /'
+	status=1
+fi
+if [ -n "$missing" ]; then
+	echo "AGENTS.md, \"${heading#\#\#\# }\", has a row but Scripts/vm-checks has no executable file for:"
+	echo "$missing" | sed 's/^/  /'
+	status=1
+fi
+if [ -n "$duplicated" ]; then
+	echo "AGENTS.md, \"${heading#\#\#\# }\", has more than one row for:"
+	echo "$duplicated" | sed 's/^/  /'
+	status=1
+fi
+
+[ "$status" -eq 0 ] && echo "AGENTS.md lists every check of the virtual Mac: $(wc -l <<<"$existing" | tr -d ' ')."
+exit "$status"

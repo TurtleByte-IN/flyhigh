@@ -25,7 +25,7 @@ if [ -z "${FLYHIGH_VM_SLOT:-}" ]; then
 	FLYHIGH_VM_SLOT=1 exec lockf -k "$VM_STATE_DIR/slot-1.lock" "$0" "$@"
 fi
 
-if tart list --source local --quiet | grep -qx "$VM_CLEAN"; then
+if vm_exists "$VM_CLEAN"; then
 	[ "${1:-}" = "--force" ] || { echo "$VM_CLEAN exists already. Make it again with: make vm-setup ARGS=--force"; exit 0; }
 fi
 

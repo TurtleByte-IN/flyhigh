@@ -34,6 +34,16 @@ need_tart() {
 	command -v tart >/dev/null || die "Tart is missing. Install it: brew install openai/tools/tart"
 }
 
+# Whether the local virtual Mac $1 exists. Asks Tart about that one virtual Mac and prints
+# nothing; when the answer is no, VM_EXISTS_ANSWER holds what Tart said.
+# Not `tart list --quiet | grep -qx`: that once said no for a virtual Mac that existed, while two
+# other runs were using theirs (FLY-41). It did not happen again in about 6,800 tries, also while
+# other runs made, ran and deleted their copies, so why is not known. `tart get` reads only that
+# virtual Mac's own folder: no list of the others, no pipe, and Tart's own reason when it says no.
+vm_exists() {
+	VM_EXISTS_ANSWER="$(tart get "$1" 2>&1 >/dev/null)"
+}
+
 # Starts the virtual Mac $1 with no window, no sound, no shared clipboard and no Dock icon, and
 # leaves it running in the background. The rest of the arguments go to `tart run`.
 # Sets VM_PID and VM_LOG. The log holds the password of the guest's local VNC server: keep it
