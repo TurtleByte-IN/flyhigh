@@ -54,7 +54,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 
 | Module | Owns | Only it may use | State |
 |---|---|---|---|
-| `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A real stream of the main display, frame timing only; no pixels handed out, no encoding yet |
+| `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A stream of one display, scaled on the graphics chip to the picture a model is sent; what changed per frame; stills as JPEG or HEIC with masked rectangles; one-app mode; thumbnails of other displays |
 | `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis | Interface only |
 | `Model` | Talking to model providers, and the user's model keys | Any provider SDK or type, `URLSession`, Network, the Keychain (Security) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; the always-listening engine is not built |
 | `Hands` | Posting input, accessibility actions | ApplicationServices, `CGEvent`, `AXUIElement`, the Accessibility permission | Pointer moves, clicks and typing through `CGEvent`; no accessibility actions yet |
@@ -73,6 +73,45 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 - Coordinates that cross a module boundary are global display coordinates: origin at the top
   left of the main display, in points. AppKit's bottom-left coordinates stay inside the code that
   talks to AppKit.
+
+## Seeing the screen
+
+How `Capture` is used. The types are `ScreenStream`, `CapturedFrame`, `EncodedStill`,
+`FrameGeometry`, `CaptureSettings` and `Display`.
+
+- `ScreenStream.start` captures one display. ScreenCaptureKit scales each frame to the picture
+  a model is sent (long edge 1568 pixels by default), so a frame is ready to encode as it
+  arrives and nothing is copied to main memory.
+- A still screen sends no frames and costs nothing. `latestFrame` reads the newest frame without
+  waiting. `nextFrame(arrivingAfter:timeout:)` waits for the first frame after an instant: pass
+  the time an input was posted to see its effect without a fixed sleep.
+- A frame carries its capture time (`arrived`), the time the display shows it, where it changed
+  (`changed`), and a `FrameGeometry`. `change(since:)` tells a reader that skipped frames what
+  changed since the one it has.
+- `FrameGeometry` is the one place that turns picture pixels into screen points and back. A
+  model answers in the pixels of the picture it was sent; `Hands` clicks at
+  `geometry.screenPoint(x:y:)`. Keep the geometry of the picture that was sent, not the newest.
+- `frame.encoded(masking:)` makes the file to send. Rectangles to hide, such as password fields,
+  are given in screen points and painted black on a copy before encoding. The same picture is
+  encoded once and handed out again after that. Do not keep frames; keep the `EncodedStill`.
+- The stream leaves this process's own windows out. ScreenCaptureKit can leave out only an app
+  that has a window, so a stream started before FlyHigh's first window sets itself up again
+  when one appears, about half a second later. Open FlyHigh's windows before starting capture
+  where that half second matters.
+- One-app mode (`Scope.application`, `Scope.process`) shows one app's windows at their places on
+  the display and nothing else: no desktop, no Dock, no menu bar.
+- With several displays, one is the main view (`Configuration.displayID`;
+  `Display.containing(_:)` finds the one under the pointer) and `thumbnailsOfOtherDisplays()`
+  takes small pictures of the rest when asked.
+- Settings are `CaptureSettings`, stored in `UserDefaults` under `flyhigh.capture.`: long edge,
+  format, quality, most frames a second, whether the pointer is drawn, thumbnail size.
+- Stills are JPEG by default. Measured on the Mac below, a 1568 by 882 still takes 1.3 ms as
+  JPEG (VideoToolbox's hardware encoder) and 27 ms as HEIC (ImageIO), and is 156 KB against
+  86 KB. OpenAI and Anthropic accept JPEG, PNG, GIF and WebP; only Gemini accepts HEIC
+  (https://developers.openai.com/api/docs/guides/images-vision,
+  https://platform.claude.com/docs/en/build-with-claude/vision,
+  https://ai.google.dev/gemini-api/docs/image-understanding, read 17 December 2026). HEIC stays
+  a setting for a slow connection to a model that takes it.
 
 ## The interface is designed before it is coded
 
@@ -124,7 +163,7 @@ uptime clock (`Clocks.Instant`), which is the same in every process:
 |---|---|---|
 | `move_to_frame_ms` | The pointer move was posted → the next frame arrived | Real. A frame arriving within a millisecond or two may not show the move yet |
 | `frame_lead_ms` | The frame arrived → the time ScreenCaptureKit says the display shows it | Real |
-| `capture_to_ready_ms` | The frame arrived → it is ready to send to a model | Real, and tiny today: nothing is scaled or encoded yet |
+| `capture_to_ready_ms` | The frame arrived → its JPEG still is ready to send to a model | Real |
 | `first_token_ms` | The stand-in was asked → its first command | The stand-in's delay, not a model |
 | `ready_to_start_ms` | The frame was ready → the first input was posted | Real overhead plus the stand-in's delay |
 | `execution_ms` | The first input was posted → the fixture acknowledged the last | Real, plus the stand-in's gaps between commands |
@@ -143,6 +182,32 @@ uptime clock (`Clocks.Instant`), which is the same in every process:
 - Numbers depend on the Mac, the display's refresh rate and what else is running. Quote them
   with the machine and the date. A change that claims to be faster shows runs from before and
   after on the same Mac.
+
+### The capture bench
+
+`make bench ARGS='--capture'` measures seeing alone, with the settings of a fresh install. It
+moves the pointer and opens a small window of its own, so the same rule holds: hands off.
+
+| Name | What it is |
+|---|---|
+| `move_to_frame_ms` | The pointer move was posted → the next frame arrived |
+| `capture_to_ready_ms` | Changing screen: the frame arrived → its JPEG still is ready |
+| `capture_to_ready_still_ms` | Still screen: a still was asked for → it is ready. The picture made before is handed out again, so this is near zero |
+| `jpeg_encode_ms`, `heic_encode_ms` | Encoding one frame, each format |
+| `jpeg_bytes`, `heic_bytes` | The size of that still |
+| frames a second | Frames that arrived while the pointer was kept moving for 3 seconds |
+| still, whole display | Frames that arrived in 5 untouched seconds, and the processor time the bench used, as a share of one core. Other apps drawing make frames here |
+| still, one app only | The same in one-app mode on the fixture's window |
+| thumbnail | Asking for a small picture of a display → it is ready, and its size |
+
+It ends with checks on real pictures and fails if one does not hold: a masked rectangle is
+black, a thumbnail shows the display, the bench's own window is left out (and is in the picture
+when leaving out is switched off), one-app mode shows the fixture and nothing else.
+
+Measured on a Mac17,8 (M5 Pro), macOS 27.2.1, one 5120 by 2880 display at 60 Hz, 17 December
+2026, 20 runs, while other apps were drawing: `capture_to_ready_ms` p50 1.37, p95 1.49;
+`jpeg_encode_ms` p50 1.28; `heic_encode_ms` p50 26.6; JPEG 156 KB, HEIC 86 KB; 60.0 frames a
+second; untouched for 5 seconds with 265 frames arriving, 0.87 % of one core.
 
 ## The model connection
 
@@ -240,6 +305,27 @@ by git and must never be committed or published.
   displayed by the window server".
 - ScreenCaptureKit delivers a frame only when the screen changes (`SCFrameStatus.idle` frames
   carry no picture). A still screen yields no frames; code that waits for one needs a timeout.
+- A new ScreenCaptureKit stream's first frames are not the screen. The first says nothing
+  changed (one empty dirty rectangle) and is blank. The one after it sometimes has a surface
+  nothing was drawn on: all zeroes, which decodes as green. `ScreenStream` drops both. Seen on
+  macOS 27.2.1, 17 December 2026; a new stream also sends frames for about two seconds whatever
+  the screen does.
+- ScreenCaptureKit's dirty rectangles (`SCStreamFrameInfo.dirtyRects`) arrive as dictionaries,
+  not the `NSValue` its header promises, in pixels of the frame, with fractions when the frame
+  is scaled. They describe the display, not the filtered picture: a window that is left out, or
+  another app in one-app mode, still makes frames and dirty rectangles when it draws.
+- ScreenCaptureKit lists an app (`SCShareableContent.applications`) only once it has a window,
+  about 200 ms after the window appears. A filter can leave out only a listed app.
+- VideoToolbox has a hardware JPEG encoder on Apple silicon
+  (`com.apple.videotoolbox.videoencoder.jpeg.ajpeg`); its output is a complete JPEG file. It
+  takes `420f` frames as they are, a third faster than `420v`. JPEG files hold BT.601 colour, so
+  the stream is asked for that matrix.
+- ScreenCaptureKit scaling a 5K display to 1568 pixels leaves small text as readable as
+  capturing 5K and scaling with VideoToolbox, with a twelfth of the memory per frame. Compared
+  by eye on 17 December 2026.
+- AppKit reports a window appearing (`NSWindow.didChangeOcclusionStateNotification`) only while
+  its event loop runs. A command-line tool with an async `main` gets none, and calling
+  `NSApplication.nextEvent` there ends the process with status 0.
 - Keys posted with `CGEvent` reach the app that has the keyboard, but do not fire other apps'
   global shortcuts (Carbon `RegisterEventHotKey`), whatever the tap, the event source or the
   modifier events sent with them. Observed on macOS 27.2.1 from unsigned tools; described for

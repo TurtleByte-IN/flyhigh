@@ -28,7 +28,12 @@ struct Bench {
                 print(BenchOptions.usage)
                 return
             }
-            try await run(BenchOptions.parse(arguments))
+            let options = try BenchOptions.parse(arguments)
+            if options.capture {
+                try await CaptureBench.run(options)
+            } else {
+                try await run(options)
+            }
         } catch let error as BenchOptions.UsageError {
             fail("\(error)\n\n\(model ? ModelBench.Options.usage : BenchOptions.usage)", code: 64)
         } catch {
@@ -151,6 +156,8 @@ struct Turn {
 
         let home = try hands.move(to: layout.home)
         let frame = try await stream.nextFrame(arrivingAfter: home.first, timeout: Self.patience)
+        // The picture a model would be sent: the frame is ready when this exists.
+        let still = try frame.encoded()
 
         let asked = Instant.now
         var firstToken: Instant?
@@ -197,9 +204,9 @@ struct Turn {
         let ms: [Span: Double] = [
             .moveToFrame: frame.arrived.milliseconds(since: home.first),
             .frameLead: frame.displayTime.milliseconds(since: frame.arrived),
-            .captureToReady: frame.ready.milliseconds(since: frame.arrived),
+            .captureToReady: still.ready.milliseconds(since: frame.arrived),
             .firstToken: firstToken.milliseconds(since: asked),
-            .readyToStart: firstPost.milliseconds(since: frame.ready),
+            .readyToStart: firstPost.milliseconds(since: still.ready),
             .execution: buttonAck.milliseconds(since: firstPost),
             .clickToAck: (actions[0].postToAckMs + actions[2].postToAckMs) / 2,
             .textToAck: actions[1].postToAckMs,

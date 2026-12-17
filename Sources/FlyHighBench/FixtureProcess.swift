@@ -43,6 +43,8 @@ final class FixtureProcess {
     /// Whether the fixture's window takes the keyboard, as of the last event read.
     private(set) var isActive = false
 
+    var processID: Int32 { process.processIdentifier }
+
     /// The next event `matches` accepts, skipping the others. Throws when another app takes the
     /// keyboard from the fixture: what the bench types next would land in that app.
     func next(

@@ -13,6 +13,8 @@ struct BenchOptions: Equatable, Codable {
     var output: String?
     /// The fixture app's executable. `nil` means the one built beside the bench.
     var fixture: String?
+    /// Run the capture bench instead of the turn bench.
+    var capture = false
 
     static let usage = """
         Usage: flyhigh-bench [options]
@@ -22,6 +24,7 @@ struct BenchOptions: Equatable, Codable {
           --warmups N           unmeasured runs made first (default 1)
           --first-token-ms MS   stand-in model: delay before its first command (default 0)
           --command-gap-ms MS   stand-in model: delay between commands (default 0)
+          --capture             measure screen capture alone: frame rate, encoding, bytes, idle cost
           --output PATH         where to write the raw runs as JSON
                                 (default bench-results/flyhigh-bench-<time>.json)
           --fixture PATH        the fixture app's executable (default: beside this one)
@@ -66,6 +69,7 @@ struct BenchOptions: Equatable, Codable {
             case "--command-gap-ms": options.standInCommandGapMs = try milliseconds()
             case "--output": options.output = try value()
             case "--fixture": options.fixture = try value()
+            case "--capture": options.capture = true
             default: throw UsageError(description: "unknown option \(flag)")
             }
         }

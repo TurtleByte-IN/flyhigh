@@ -1,12 +1,31 @@
 import Clocks
 import Synchronization
 
+/// How much of the screen changed between two frames.
+public enum ScreenChange: Sendable, Equatable {
+    /// Nothing: the earlier picture still shows the screen as it is.
+    case nothing
+    /// Everything that changed lies inside this rectangle of frame pixels.
+    case within(PixelRect)
+    /// All of it, or more frames have passed than are remembered.
+    case everything
+}
+
 /// Holds the newest frame and hands it to whoever waits for a frame newer than some instant.
+/// Also remembers where the last frames changed, so a reader that skipped frames can ask what
+/// changed since the one it has.
 final class FrameMailbox: Sendable {
     private struct Waiter {
         let id: UInt64
         let after: Instant
         let continuation: CheckedContinuation<CapturedFrame, any Error>
+    }
+
+    private struct Change {
+        let sequence: UInt64
+        /// `nil` when the frame changed nothing visible.
+        let bounds: PixelRect?
+        let everything: Bool
     }
 
     private struct State {
@@ -16,7 +35,14 @@ final class FrameMailbox: Sendable {
         var lastID: UInt64 = 0
         /// Waits whose time ran out before they were registered.
         var expired: Set<UInt64> = []
+        /// Oldest first.
+        var changes: [Change] = []
+        /// The sequence up to which everything counts as changed: the stream was set up anew.
+        var resetAt: UInt64 = 0
     }
+
+    /// How many frames' changes are remembered: four seconds at 60 frames a second.
+    static let remembered = 240
 
     private let state = Mutex(State())
 
@@ -27,12 +53,45 @@ final class FrameMailbox: Sendable {
     func deliver(_ frame: CapturedFrame) {
         let served = state.withLock { state -> [Waiter] in
             state.latest = frame
+            let whole = frame.changedBounds == PixelRect(x: 0, y: 0, width: frame.pixelWidth, height: frame.pixelHeight)
+            state.changes.append(Change(sequence: frame.sequence, bounds: frame.changedBounds, everything: whole))
+            if state.changes.count > Self.remembered {
+                state.changes.removeFirst(state.changes.count - Self.remembered)
+            }
             let served = state.waiters.filter { frame.arrived > $0.after }
             state.waiters.removeAll { frame.arrived > $0.after }
             return served
         }
         for waiter in served {
             waiter.continuation.resume(returning: frame)
+        }
+    }
+
+    /// What changed on screen after `frame` was captured.
+    func change(since frame: CapturedFrame) -> ScreenChange {
+        state.withLock { state in
+            guard let latest = state.latest else { return .everything }
+            if frame.sequence < state.resetAt || frame.geometry != latest.geometry { return .everything }
+            if latest.sequence <= frame.sequence { return .nothing }
+            guard let oldest = state.changes.first, oldest.sequence <= frame.sequence + 1 else { return .everything }
+            var bounds: PixelRect?
+            for change in state.changes where change.sequence > frame.sequence {
+                if change.everything { return .everything }
+                if let changed = change.bounds {
+                    bounds = bounds?.union(changed) ?? changed
+                }
+            }
+            return bounds.map { .within($0) } ?? .nothing
+        }
+    }
+
+    /// Forgets the newest frame: capture was set up anew and frames from before describe another
+    /// picture. `sequence` is the last frame of the old setup.
+    func reset(after sequence: UInt64) {
+        state.withLock { state in
+            state.latest = nil
+            state.changes = []
+            state.resetAt = sequence + 1
         }
     }
 
