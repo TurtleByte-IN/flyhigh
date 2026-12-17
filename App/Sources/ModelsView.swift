@@ -212,7 +212,7 @@ struct Destination: View {
         switch models.settings.choice.providerID {
         case .openAI: "OpenAI"
         case .google: "Google"
-        case .anthropic: "Anthropic"
+        case .anthropic, .claudeCode: "Anthropic"
         case .local: models.settings.localBaseURL
         case nil: models.settings.choice.provider
         }
