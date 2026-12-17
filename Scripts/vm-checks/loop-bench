@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# In the guest: the loop bench with its stand-in model. Twenty tasks on the fixture app, each
+# carried out by the same loop and parts the app uses, timed from inside the loop. The numbers
+# are the guest's and are not quoted as FlyHigh's speed (AGENTS.md, "What the virtual Mac
+# cannot do"); the check is that every task finishes and every span is measured.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+trap 'guest /usr/bin/pkill -f flyhigh-fixture || true' EXIT
+guest "$GUEST_BUILD/flyhigh-bench" loop --runs 20 --output "$GUEST_RESULTS/loop-bench.json" | tee "$RESULTS/table.txt"

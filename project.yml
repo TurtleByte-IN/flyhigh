@@ -42,6 +42,8 @@ targets:
         product: Hearing
       - package: FlyHighModules
         product: Safety
+      - package: FlyHighModules
+        product: Loop
       - target: FlyHighHelper
         embed: true
         codeSign: true

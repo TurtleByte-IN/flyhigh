@@ -1,0 +1,136 @@
+// A stand-in model for the virtual Mac's checks: a tiny server that speaks the streaming Chat
+// Completions API on 127.0.0.1, which FlyHigh's `local` provider talks to. Test tooling only;
+// nothing links it into the app.
+//
+// It answers like a model that needed no time to think, from the text of the last turn:
+//
+// - A turn that holds "Request: Type <text> into the field" clicks the first text field of the
+//   live map, types <text> and clicks the button named Submit.
+// - Any other turn ends the task: "done".
+//
+// It uses plain sockets, so it needs no network framework and no key.
+
+import Foundation
+
+let usage = """
+    usage: flyhigh-scripted-model [--port N]
+
+    Serves http://127.0.0.1:<port>/v1/chat/completions (default port 18080) until it is ended.
+    Prints one line per request: what it answered.
+    """
+
+var port: UInt16 = 18080
+var arguments = CommandLine.arguments.dropFirst()
+while let flag = arguments.popFirst() {
+    switch flag {
+    case "--port":
+        guard let value = arguments.popFirst().flatMap(UInt16.init) else { fail(usage) }
+        port = value
+    case "--help":
+        print(usage)
+        exit(0)
+    default:
+        fail(usage)
+    }
+}
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data("flyhigh-scripted-model: \(message)\n".utf8))
+    exit(64)
+}
+
+/// The command lines to answer one request with.
+func reply(to body: Data) -> [String] {
+    guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+          let messages = json["messages"] as? [[String: Any]],
+          let last = messages.last(where: { $0["role"] as? String == "user" })
+    else { return ["done"] }
+    let parts = last["content"] as? [[String: Any]] ?? []
+    let text = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+    let lines = text.split(separator: "\n").map(String.init)
+
+    guard let request = lines.first(where: { $0.hasPrefix("Request: ") }),
+          let typed = request.range(of: "Request: Type "),
+          let into = request.range(of: " into the field", range: typed.upperBound..<request.endIndex)
+    else { return ["done"] }
+    let words = String(request[typed.upperBound..<into.lowerBound])
+
+    func id(_ matches: (String) -> Bool) -> String? {
+        lines.first(where: { $0.hasPrefix("#") && matches($0) })?.split(separator: " ").first.map(String.init)
+    }
+    guard let field = id({ $0.contains(" field ") && !$0.contains(" secure") }),
+          let button = id({ $0.contains(" button \"Submit\"") })
+    else { return ["say The field and the Submit button are not in the live map.", "done"] }
+    return ["click \(field)", "text \(words)", "click \(button)"]
+}
+
+func chunk(_ object: [String: Any]) -> String {
+    let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+    return "data: \(String(decoding: data, as: UTF8.self))\n\n"
+}
+
+func answer(_ connection: Int32) {
+    var received = Data()
+    var buffer = [UInt8](repeating: 0, count: 65536)
+    var headerEnd: Range<Data.Index>?
+    while headerEnd == nil {
+        let count = read(connection, &buffer, buffer.count)
+        guard count > 0 else { return }
+        received.append(contentsOf: buffer[0..<count])
+        headerEnd = received.range(of: Data("\r\n\r\n".utf8))
+    }
+    guard let headerEnd else { return }
+    let head = String(decoding: received[..<headerEnd.lowerBound], as: UTF8.self)
+    let length = head.split(separator: "\r\n")
+        .first { $0.lowercased().hasPrefix("content-length:") }
+        .flatMap { Int($0.split(separator: ":")[1].trimmingCharacters(in: .whitespaces)) } ?? 0
+    var body = Data(received[headerEnd.upperBound...])
+    while body.count < length {
+        let count = read(connection, &buffer, buffer.count)
+        guard count > 0 else { return }
+        body.append(contentsOf: buffer[0..<count])
+    }
+
+    var response: String
+    if head.hasPrefix("GET ") {
+        let models = #"{"object":"list","data":[{"id":"scripted","object":"model"}]}"#
+        response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(models.utf8.count)\r\nConnection: close\r\n\r\n\(models)"
+    } else {
+        let lines = reply(to: body)
+        print("answered: \(lines.joined(separator: " | "))")
+        response = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+        for line in lines {
+            response += chunk(["choices": [["index": 0, "delta": ["content": line + "\n"]]]])
+        }
+        response += chunk(["choices": [["index": 0, "delta": [String: Any](), "finish_reason": "stop"]]])
+        response += "data: [DONE]\n\n"
+    }
+    let bytes = Array(response.utf8)
+    var sent = 0
+    while sent < bytes.count {
+        let count = bytes[sent...].withUnsafeBufferPointer { write(connection, $0.baseAddress, $0.count) }
+        guard count > 0 else { return }
+        sent += count
+    }
+}
+
+setvbuf(stdout, nil, _IOLBF, 0)
+let listener = socket(AF_INET, SOCK_STREAM, 0)
+guard listener >= 0 else { fail("could not open a socket") }
+var reuse: Int32 = 1
+setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+var address = sockaddr_in()
+address.sin_family = sa_family_t(AF_INET)
+address.sin_port = port.bigEndian
+address.sin_addr.s_addr = inet_addr("127.0.0.1")
+let bound = withUnsafePointer(to: &address) {
+    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+}
+guard bound == 0, listen(listener, 8) == 0 else { fail("could not listen on 127.0.0.1:\(port)") }
+print("listening on http://127.0.0.1:\(port)/v1")
+while true {
+    let connection = accept(listener, nil, nil)
+    guard connection >= 0 else { continue }
+    answer(connection)
+    close(connection)
+}

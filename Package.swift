@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "Hands", targets: ["Hands"]),
         .library(name: "Safety", targets: ["Safety"]),
         .library(name: "Overlay", targets: ["Overlay"]),
+        .library(name: "Loop", targets: ["Loop"]),
         .executable(name: "flyhigh-fixture", targets: ["FlyHighFixture"]),
         .executable(name: "flyhigh-bench", targets: ["FlyHighBench"]),
         .executable(name: "flyhigh-shortcut-check", targets: ["FlyHighShortcutCheck"]),
@@ -23,6 +24,7 @@ let package = Package(
         .executable(name: "flyhigh-prompt-check", targets: ["PromptCheck"]),
         .executable(name: "flyhigh-prompt-raiser", targets: ["PromptRaiser"]),
         .executable(name: "flyhigh-vm-drive", targets: ["VirtualMacDrive"]),
+        .executable(name: "flyhigh-scripted-model", targets: ["ScriptedModel"]),
     ],
     targets: [
         .target(name: "Clocks"),
@@ -34,6 +36,9 @@ let package = Package(
         .target(name: "Hands", dependencies: ["Clocks", "Commands"]),
         .target(name: "Safety", dependencies: ["Clocks"]),
         .target(name: "Overlay"),
+        // The task loop: joins the modules through their public interfaces. It owns no system
+        // framework of its own.
+        .target(name: "Loop", dependencies: ["Clocks", "Commands", "Capture", "Hands", "Model", "Safety", "Overlay"]),
         .target(name: "ShellState", dependencies: ["Model"], path: "App/State"),
 
         // What the fixture app writes and the bench reads. Bench tooling, never linked into the app.
@@ -41,7 +46,7 @@ let package = Package(
         .executableTarget(name: "FlyHighFixture", dependencies: ["Clocks", "FixtureWire"]),
         .executableTarget(
             name: "FlyHighBench",
-            dependencies: ["Clocks", "Commands", "Capture", "Hands", "Hearing", "Model", "Overlay", "Safety", "FixtureWire"]
+            dependencies: ["Clocks", "Commands", "Capture", "Hands", "Hearing", "Loop", "Model", "Overlay", "Safety", "FixtureWire"]
         ),
         // The virtual Mac's checks (`make vm-test`). Test tooling, never linked into the app.
         .executableTarget(name: "FixtureCheck", dependencies: ["Hands", "FixtureWire"]),
@@ -50,6 +55,8 @@ let package = Package(
         .executableTarget(name: "PromptRaiser"),
         .executableTarget(name: "PromptCheck", dependencies: ["Hands", "Safety"]),
         .executableTarget(name: "VirtualMacDrive", dependencies: ["Clocks", "Commands", "Hands", "Safety"]),
+        // A stand-in model server for the virtual Mac's checks of the whole app.
+        .executableTarget(name: "ScriptedModel"),
 
         // The app's shortcut code, built a second time here so `swift test` can reach it. The app
         // and its helper compile these same files in their own Xcode targets (project.yml);
@@ -72,6 +79,7 @@ let package = Package(
         .testTarget(name: "OverlayTests", dependencies: ["Overlay"]),
         .testTarget(name: "AppShortcutTests", dependencies: ["AppShortcut"]),
         .testTarget(name: "ShellTests", dependencies: ["ShellState", "Model"]),
+        .testTarget(name: "LoopTests", dependencies: ["Loop", "Clocks", "Commands", "Hands", "Model", "Safety"]),
         .testTarget(name: "FlyHighBenchTests", dependencies: ["FlyHighBench", "Model", "FixtureWire", "FlyHighFixture"]),
         .testTarget(name: "VirtualMacKeysTests", dependencies: ["VirtualMacKeys"]),
     ],

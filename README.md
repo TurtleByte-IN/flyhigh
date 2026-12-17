@@ -4,9 +4,10 @@ Talk to your Mac, or type, and FlyHigh works your apps for you. An open-source m
 uses your own model key, your ChatGPT plan or your installed Claude Code. No account with us,
 no server of ours, nothing to pay us.
 
-**FlyHigh is early.** Setup includes practice tasks that change only the sample app. You can
-choose a model and connect a plan or verify a provider key. The command bar is not connected to task execution
-or speech yet. It will not act on your commands.
+**FlyHigh is early.** Type a task into the command bar and FlyHigh carries it out in the app in
+front, with its own pointer, pausing before anything risky and stopping when you take over.
+It does not listen to speech yet. You can choose a model and connect a plan or verify a
+provider key. Setup includes practice tasks that change only the sample app.
 
 `make vm-test ARGS=overlay` tries FlyHigh's separate feather pointer and on-screen notes
 inside a virtual Mac. It types only in the guest, compares input times with and without
@@ -16,7 +17,7 @@ Guest timings are not real Mac speed measurements.
 The shaft points at the action. The feather leans slightly in flight and flexes and
 darkens on click. Reduce Motion keeps it still. Dashes inside the edge show waiting.
 A pause badge appears when you take over.
-The command bar is not connected to the overlay yet. Hover over a mark to reveal its ×.
+Show pointer and On-screen notes in the feather menu switch both off and on. Hover over a mark to reveal its ×.
 Right-click the × for Clear all.
 
 ## What you need
@@ -52,8 +53,11 @@ Payment, permanent deletion and password entry always pause.
 
 Press Control+Space by default to show the command bar. Click the field to type. It widens
 as you type, wraps longer requests and scrolls after eight lines. Shift+Return inserts a line
-break. Return submits the request. FlyHigh includes a small helper that keeps the shortcut
-working after you quit FlyHigh:
+break. Return submits the request, and FlyHigh starts on it at once in the app in front. The
+bar shows what it does, counts down before a risky step (press Now to go ahead, Cancel to
+stop), and says why when it stops. Moving or typing yourself hands the task back to you;
+**Resume** in the bar or the feather menu carries on. Escape twice stops everything.
+FlyHigh includes a small helper that keeps the shortcut working after you quit FlyHigh:
 pressing it opens FlyHigh again. The helper is off until you switch it on, does nothing but
 listen for the shortcut while FlyHigh is not running, and needs no permission. macOS lists it
 under System Settings > General > Login Items & Extensions, as FlyHigh under App Background
@@ -97,6 +101,7 @@ make bench ARGS='--capture'      # screen capture alone: frame rate, encoding, i
 make bench ARGS='--help'         # its options
 make bench ARGS='hands'          # every command FlyHigh can carry out, timed, 20 runs
 make bench ARGS='hands --help'   # its options
+make bench ARGS='loop --dry'     # one task turn end to end, without acting; safe while you work
 make bench-hearing               # times speech to text on recorded phrases
 make shortcut-check              # try the shortcut helper on this Mac; posts no input
 ```

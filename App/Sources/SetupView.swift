@@ -178,7 +178,7 @@ struct SetupView: View {
                     }
                 Heading(title: "FlyHigh is ready")
                 Text("Press \(shell.shortcut.label) to open the command bar.")
-                Text("Task control isn’t connected yet.").foregroundStyle(.secondary)
+                Text("Type what you want done and press Return.").foregroundStyle(.secondary)
             }.multilineTextAlignment(.center)
         }
     }

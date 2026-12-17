@@ -3,6 +3,10 @@ import QuartzCore
 
 /// The loop owns authorization, expiry, and execution. The panel only presents its deadline.
 @MainActor protocol CommandDriver: AnyObject {
+    /// The command field opened: get ready, so the first turn does not wait for it.
+    func warmUp()
+    /// The bar was hidden with no task running.
+    func standDown()
     func submit(_ text: String)
     func listen()
     func pause()
@@ -53,6 +57,8 @@ private final class FloatingPanel: NSPanel {
     var driver: (any CommandDriver)?
     var models: Models?
     var openModels: (() -> Void)?
+    /// Whether a listener is connected: the microphone button does nothing without one.
+    var canListen = false
     var draft = ""
     private(set) var state: CommandState = .hidden
     private(set) var displayed: CommandState = .idle
@@ -136,6 +142,7 @@ private final class FloatingPanel: NSPanel {
             state = .hidden
             panel.ignoresMouseEvents = true
             move(duration: 0.24)
+            driver?.standDown()
             return
         }
         let appearing = state == .hidden
@@ -146,6 +153,7 @@ private final class FloatingPanel: NSPanel {
             anchor = CGPoint(x: frame.midX, y: top + 10)
         }
         state = next
+        if next == .typing { driver?.warmUp() }
         panel.ignoresMouseEvents = false
         if panel.contentView == nil || !panel.isVisible {
             displayed = next
@@ -417,7 +425,7 @@ private struct Pill: View {
 
     private var mic: some View {
         Button("Listen", systemImage: "mic") { bar.driver?.listen() }
-            .labelStyle(.iconOnly).font(.system(size: 14)).disabled(bar.driver == nil)
+            .labelStyle(.iconOnly).font(.system(size: 14)).disabled(!bar.canListen)
             .help("Voice requires a connected listener.")
     }
 

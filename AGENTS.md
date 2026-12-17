@@ -60,6 +60,7 @@ another program between seeing and acting. `Scripts/check-boundaries` enforces t
 | `make test` | Runs the tests (`swift test`) |
 | `make bench` | Runs the speed bench; options go in `ARGS`, for example `make bench ARGS='--runs 50'` |
 | `make bench ARGS='hands'` | Runs the Hands bench: every command of the grammar, and the live map |
+| `make bench ARGS='loop --dry'` | Times one turn of the task loop on this Mac without acting; without `--dry` it acts and belongs in the virtual Mac |
 | `make bench-hearing` | Times speech to text on the recorded phrases; options go in `ARGS` |
 | `make shortcut-check` | Builds the app and tries the shortcut helper on this Mac; options go in `ARGS` |
 | `make vm-test` | Runs the checks that really click and type, inside a virtual Mac; `ARGS` names checks or options |
@@ -79,11 +80,12 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 |---|---|---|---|
 | `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A stream of one display, scaled on the graphics chip to the picture a model is sent; what changed per frame; stills as JPEG or HEIC with masked rectangles; one-app mode; thumbnails of other displays |
 | `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis, the Microphone permission | Microphone capture with echo cancellation, speech to text on the Mac, open listening and push to talk, mute, the raw 16 kHz stream. The app does not use it yet |
-| `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security), starting another program (`Process`) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; Claude on a key or through the user's Claude Code; and the always-listening engine for OpenAI's Realtime models and Gemini Live 1, on a key only. The app uses neither engine yet: the loop is not built |
+| `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security), starting another program (`Process`) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; Claude on a key or through the user's Claude Code; and the always-listening engine for OpenAI's Realtime models and Gemini Live 1, on a key only. The app runs whichever engine the settings name through `Loop`, for typed tasks; the always-listening engine is not yet fed voice (FLY-50) |
 | `Hands` | The live map of the front app, carrying out commands, watching the user's own input, telling which permission prompts are on screen and which notifications may ask for a permission | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
-| `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (macOS's permission prompts, off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. Nothing calls them yet: the loop is not built |
+| `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (macOS's permission prompts, off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. `Loop` asks them before every action |
 | `Overlay` | FlyHigh's pointer and drawings | | Quill, drawing parser, marks and text answers over each display |
+| `Loop` | The task loop: one task from the request to its end | Nothing of its own: only FlyHigh's modules, Foundation, Synchronization, CoreGraphics and AppKit | Built for typed tasks: see "The task loop" below |
 | `Clocks` | Timing | | The uptime clock, the names of what is measured, percentiles |
 
 - `Scripts/check-boundaries` fails when a framework in the third column is used outside its
@@ -91,8 +93,8 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 - A module marked "interface only" has its public types and tests of them, and no behaviour.
   Never put fake behaviour in one to make something else work.
 - `FixtureWire`, `FlyHighFixture`, `FlyHighBench`, `FlyHighShortcutCheck`, `FixtureCheck`,
-  `PromptCheck`, `PromptRaiser`, `VirtualMacKeys` and `VirtualMacDrive` are test tooling.
-  Nothing in them is linked into the app.
+  `PromptCheck`, `PromptRaiser`, `ScriptedModel`, `VirtualMacKeys` and `VirtualMacDrive` are
+  test tooling. Nothing in them is linked into the app.
 - `PromptRaiser` is the one place the boundary script leaves out. It makes macOS ask for each
   permission in the virtual Mac, so it uses the frameworks of every module on purpose. Never
   take code from it into a module, and never run it outside the virtual Mac.
@@ -108,7 +110,8 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 
 ## Showing the agent
 
-Open `DesktopOverlay` before `ScreenStream.start`. The loop must require `ownWindowsHidden`
+`Loop/Live/OverlayShowing.swift` does what this section asks; the loop calls it ("The task
+loop"). Open `DesktopOverlay` before `ScreenStream.start`. The loop must require `ownWindowsHidden`
 before sending a frame to a model. Supply `SecureRegions` in global points and call `refresh()`
 on every change (nil suppresses all content). Pass the sent `FrameGeometry` as `DrawingFrame`
 and its live-map centres in frame pixels to `DrawingParser`. Apply `.draw` with `show`, `.clear`
@@ -304,33 +307,162 @@ tells them apart before either parser runs.
   points); quiet periods of 250 ms after the user moves the pointer, 600 ms after a key, 500 ms
   after a click or scroll. The 500 ms is the system's double-click interval; the other two are
   first values and were not tested on people.
-- The loop piece still has to: build a `FrameMapping` from each frame, in the size the model's
-  coordinates lie in ("The scale a model writes in"), call `beginReply` with it
-  and the map snapshot it sent, route each line (`run(line:)`, or `refuse` when Safety says no),
-  send `finishReply().feedback` back to the model, hand `InputMonitor.inputs` to Safety, hand
-  `CommandRunner.pointer` and `confirmations` to Overlay, and call `stop()` when Safety stops
-  FlyHigh. For Safety's off-limits parts it fills three fields of every `ProposedAction`:
+- What the loop does with Hands (`Sources/Loop`, "The task loop"): it builds a `FrameMapping`
+  from each frame, in the size the model's coordinates lie in ("The scale a model writes in"),
+  calls `beginReply` with it and the map snapshot it sent, routes each line (`run(line:)`, or
+  `refuse` when Safety says no), sends what ran back to the model with the next frame, hands
+  `InputMonitor.inputs` to Safety's takeover detector and stop switch, hands
+  `CommandRunner.pointer` to Overlay, and calls `stop()` when Safety stops FlyHigh. The model's
+  `confirm` lines are kept by the loop, which owns every pause; Hands's own `confirmations`
+  are not used. For Safety's off-limits parts it fills three fields of every `ProposedAction`:
   `targetPart` and `frontPart` from `showingPartNow().identifier`, read just before the action
   is judged and not taken from the snapshot the model was sent (the last action may have
   opened another page since), and `opensPart` from the target element. For a target app that
   is not the mapped one it asks `AppParts.showing(processIdentifier:bundleIdentifier:)`.
-- For permission prompts the loop piece has to, before every action: call
-  `PermissionPromptWatch.showingNow(hosts: PermissionPrompts.hostNames)` and put the answer
-  into `ProposedAction.prompts` (`none`; `showing` with each window's `host`; `unknown`). When
-  the answer is not `none` it does not go on with the task: it skips the rest of the reply,
-  lets go of everything held (`finishReply()`), tells the user with
-  `PermissionPrompts.reason(for:)` and, where it wants the prompt's own text beside it,
-  `words(of:)`; it waits on `whenClear(hosts:)`; then it takes a new frame and a new map
-  snapshot and asks the model again, saying that a prompt was answered by the user. It never
-  times the wait out into carrying on. Safety refuses every action meanwhile whatever the
-  loop does, so a loop that forgets to stop still clicks nothing.
-- For notifications the loop piece has to, for every action whose target app or front app is
-  Notification Center (`PermissionPrompts.notificationCenter`): call
-  `NotificationWatch.showingNow(center:)` just before the action is judged and fill
+- For permission prompts the loop, at every turn while the frame is taken and again before
+  every action: calls `PermissionPromptWatch.showingNow(hosts: PermissionPrompts.hostNames)`
+  and puts the answer into `ProposedAction.prompts` (`none`; `showing` with each window's
+  `host`; `unknown`). When the answer is not `none` it does not go on with the task: it skips
+  the rest of the reply, lets go of everything held (`finishReply()`), tells the user with
+  `PermissionPrompts.reason(for:)` and the prompt's own text beside it (`words(of:)`); it
+  waits on `whenClear(hosts:)`; then it takes a new frame and a new map snapshot and asks the
+  model again, saying that a prompt was answered by the user. It never times the wait out
+  into carrying on. Safety refuses every action meanwhile whatever the loop does.
+- For notifications the loop, for every action whose target app or front app is
+  Notification Center (`PermissionPrompts.notificationCenter`): calls
+  `NotificationWatch.showingNow(center:)` just before the action is judged and fills
   `ProposedAction.notification`, with `landing(at:)` of the screen point for a pointer action
   and `mostDoubtful` for keys. Safety refuses such an action when the field is left empty. It
   does not stop the task for a notification, as it does for a prompt: a notification covers a
   corner and takes no keyboard. It tells the model that the notification is the user's.
+
+## The task loop
+
+`Loop` (`Sources/Loop`) carries out one task from the request to its end. It is the only place
+that turns a parsed command into an action. `TaskLoop` talks only to the plain protocols in
+`Ports.swift` (`Eyes`, `HandsPort`, `Surroundings`, `Showing`), the rules and a `ModelEngine`,
+handed in as `LoopParts`; so it runs in a test with a scripted model, scripted hands and a
+scripted screen (`Tests/LoopTests`). The real parts are thin adapters under `Loop/Live/`:
+`ScreenEyes` (Capture), `RealHands` (the live map, the command runner, the user's input),
+`RealSurroundings` (front app, parts, prompts, notifications, permissions) and
+`OverlayShowing` (Overlay). `LoopParts.live(eyes:hands:showing:)` joins them with the user's
+rules and model settings.
+
+- **One turn.** Unless stopped or handed to the user, the loop reads the live map, tells the
+  overlay where password fields are, and takes a frame with those fields painted black. No
+  frame is sent while FlyHigh's own windows could be in it (`ownWindowsHidden`). Meanwhile
+  it checks Accessibility and the permission prompts on screen. It builds one `FrameMapping`
+  in the scale the model writes in, and sends the request, frame, map lines, held keys,
+  clock and what ran last turn. Each line runs as its line break arrives, while the model
+  still writes the next. A line is parsed by `Commands`; drawing lines go to the overlay.
+  An action is described to Safety by `Proposal` with what is true at that moment, then
+  refused, paused or handed to Hands. A failed or refused line ends the reply: the rest is
+  skipped, held keys are let go, and the model is told why with the next frame.
+- **A task ends** when the model writes `done`, when the user stops it (Cancel, or Escape
+  twice within a second), when a permission is gone, or on one of the errors below. Whatever
+  ends it, everything held is let go, FlyHigh's pointer is hidden and the screen stream
+  closes.
+- **The engine** is read from the settings when a task starts: one engine per task, the one
+  `ModelChoice.engine` names. `prepare()` (the command field opened) opens the overlay and the
+  screen stream for the model's picture size, and starts the engine ahead: Claude Code's
+  program, or the always-listening connection. `standDown()` (the bar hid with no task)
+  undoes it. Frames are captured no larger than the provider takes without shrinking them
+  (`FrameLimits`, with the vendors' pages it was read from): a shrunk picture would move
+  every click.
+- **Safety.** A refusal is told to the model and shown in the command bar, and three
+  refusals in a row end the task. A pause shows its reason and deadline in the command bar,
+  with FlyHigh's pointer waiting where the click will land. The loop alone runs the action
+  at the deadline, or sooner on Now; Cancel ends the task. A model's `confirm` line can only
+  lengthen a pause. Input of the user's own that needs what the next action uses (a click,
+  a key, the pointer moved more than 12 points while FlyHigh uses the real pointer) hands the
+  task to the user, as Pause does. Nothing happens until Resume, from the bar or the feather
+  menu. Then the model gets a new frame and a note that the user had the Mac. A permission prompt
+  halts the task with its reason and the prompt's own words, until the user has answered it.
+  An `open` is judged by the app it leads to (FLY-52): the loop asks
+  `AppOpener.application(opening:)` which app macOS would open the name, link or file in, and
+  puts that app's bundle identifier into `ProposedAction.targetBundleIdentifier`, beside
+  `targetAppName` as the model wrote it. A `.command` file is therefore judged as Terminal.
+- **Errors a person meets** end the task with a sentence in the command bar
+  (`TaskFailure`): no key (the bar's own Add key state), a ChatGPT plan signed out or used up,
+  Claude Code missing, outdated or signed out, no network or a broken connection, a refused
+  key or a reached limit, three replies in a row with no command in them, the model
+  declining, the app FlyHigh worked in quitting, a lost permission, the screen that can no
+  longer be seen, and more than 120 turns.
+- **The app** (`App/Sources/TaskController.swift`) makes the loop the first time a task needs
+  it, since watching input needs Accessibility. It passes the bar's Return, Pause, Resume,
+  Cancel and Now to the loop and shows its states: working, with a refusal's reason as the
+  status; a pause with its deadline; working, with the reason, while a prompt waits; paused
+  when taken over; done with the model's summary; failed with the reason; Add key. The feather
+  menu's Show pointer and On-screen notes switch the overlay's pointer and notes
+  (`flyhigh.app.showPointer`, `flyhigh.app.showNotes`). One-app sharing with no app chosen
+  shares nothing, so the bar says so and no task starts.
+
+### What a second engine and a second way in must implement
+
+Voice and the always-listening engine (FLY-50), and the practice tasks in setup (FLY-51),
+join the loop here. Nothing in `TaskLoop` assumes typed input or the turn-based engine.
+
+- **A way in** calls `start(_ instruction:)` with the request's text, after `prepare()` when
+  it can open early. A spoken request is its final phrase from Hearing. The spoken "stop"
+  calls `stop(.stopButton)` (or a new `StopReason`), never `start`.
+- **The always-listening engine** already works for typed tasks: `LiveEngine.respond(to:)`
+  takes the turn. For voice the voice piece must also feed `LiveEngine.send(_:)` with
+  Hearing's audio and speech marks ("What the loop wires from Hearing"). It must also carry
+  out a reply that arrives on `LiveEngine.events()` as `.reply`: run its lines through the
+  same `handle` path as a turn's, inside the same gate, frame and Safety checks. Taking that
+  reply as a turn whose request came by voice keeps one path for both.
+- **The practice tasks** draw their sample app inside FlyHigh's setup window, which the
+  screen stream leaves out. They need `Eyes` that capture that window alone, and `HandsPort`
+  over a live map of that window, handed in as their own `LoopParts`; the loop itself needs
+  no change.
+
+### How fast a turn is
+
+`make bench ARGS='loop'` runs tasks on the fixture through the same `TaskLoop` and parts the
+app uses, and times each turn from inside the loop (`TurnTiming`; the names are
+`Clocks.LoopSpan`). Its stand-in model answers at once from the live map it is sent, so the
+numbers are FlyHigh's own. Before each task it calls `prepare()` and waits a second, as the
+command field does while a person types. `--dry` acts on nothing, shows nothing and opens the
+fixture behind every window: it is the run for a real Mac somebody uses. It stops at the
+hand-over to Hands, which acts in about 0.002 ms. Without `--dry`, and with `--model`, it acts
+and runs only in the virtual Mac (`loop-bench`, `loop-real-model`).
+
+On a Mac17,8, macOS 27.2.1, 18 December 2026, `--dry`, 20 tasks, milliseconds:
+
+|Span|p50|p95|
+|---|---|---|
+|`gate_ms`, stopped or taken over|0.000|0.001|
+|`map_ms`, the live map read (kept current by notifications, so no walk)|0.006|0.008|
+|`frame_take_ms`, the newest frame encoded and masked, checks alongside|6.1|11.2|
+|`frame_to_ask_ms`, map lines written and the reply begun|0.016|0.023|
+|`line_to_hand_over_ms`, parsed, described to Safety, judged|0.79|4.5|
+|`turn_to_first_action_ms`, the stand-in's own time included|7.0|15.5|
+|`next_frame_ms`, the next turn waits for the screen to show the action|24|64|
+
+- Before, the turn first asked macOS whether Screen Recording was granted and which prompts
+  were on screen, and only then took its frame: `gate_ms` was 16.5 (p50, same Mac, same day),
+  13 ms of it the Screen Recording question alone. Its loss is now read from the stream,
+  which stops, and the prompt check runs beside the frame. The bench without `prepare()`
+  measured `turn_to_first_action_ms` 35.5 before that change, and 34.0 and 36.8 in two runs
+  after it: there the first frame of a new stream (about 30 ms) is the larger cost, and
+  `prepare()` takes it off the turn.
+- `line_to_hand_over_ms` is the reads made at the moment of judging: front app, the window
+  list for prompts (about 3 ms at its slowest), the part of an app that shows.
+- `next_frame_ms` is the screen's own: a still screen sends no frame, so a turn waits up to
+  `LoopSettings.framePatience` (250 ms) for one.
+
+In the virtual Mac (macOS 26.6.2, 18 December 2026), where the hands act for real, the same
+bench gave `hand_over_to_action_ms` 0.36 (p50) and `frame_to_last_action_ms` 130 for the three
+lines (click the field, type the words, click Submit), 20 tasks. Its frame and timing numbers
+are the guest's, not FlyHigh's speed. With real models through the turn-based engine, three
+tasks each (`loop-real-model`), the model's own wait was nearly all of the turn:
+
+|Model|`first_line_ms` p50|`frame_to_first_action_ms` p50|`frame_to_last_action_ms` p50|
+|---|---|---|---|
+|GPT-6.1 Terra|1772|1773|3075|
+|Gemini 4 Hydrogen|2770|2772|2930|
+
+Every one of those six tasks finished, with the fixture reporting the words submitted.
 
 ## The interface is designed before it is coded
 
@@ -1087,7 +1219,7 @@ it imports anything but Foundation, Synchronization and `Clocks`.
 - **The rules** are `LocalRules(settings:).verdict(for:)`, which takes a `ProposedAction` and
   answers `allow`, `confirm` (a reason and a length) or `refuse` (a reason). They run in this
   order: macOS's permission prompts, off-limits app or part of an app, dangerous typed text,
-  the five pauses. The loop, when it is built, is the only place that turns a parsed command
+  the five pauses. `Loop` (`Proposal.swift`) is the only place that turns a parsed command
   into a `ProposedAction`.
 - **A missing field never makes an action safer.** An action with no known target lands in the
   front app. Keys always land in the front app too, whatever the action is aimed at. Unsaved
@@ -1396,6 +1528,9 @@ was measured in the guest and is not a speed number.
 | `hands-apps` | Every kind of line of the grammar does what it says in TextEdit and Calculator, read back from outside; the pointer is back after every reply. A menu of the menu bar opens with the pointer left alone, also with it resting on the bar, and no other menu opens; clicked with the borrowed pointer after keys, the menu keeps the pointer until a menu item closes it; a live map started while a menu is open lists its items. Prints which lines borrowed the pointer |
 | `hands-bench` | The Hands bench, 20 runs with the pointer left alone and 20 with it taken over: every command ran, the pointer was back after every step, none of FlyHigh's events was taken for the user's; the maps of Finder and TextEdit were walked whole |
 | `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
+| `loop-bench` | The loop bench with its stand-in model: 20 tasks on the fixture, each carried out by the app's own loop and parts, finish with the words submitted, and every span of a turn is measured |
+| `loop-real-model` | The same with GPT-6.1 Terra and with Gemini 4 Hydrogen, three tasks each, all finished. Only with `FLYHIGH_LIVE=1`: it bills our keys, which reach the guest from Doppler on standard input |
+| `loop-typed-task` | A task typed into FlyHigh's command bar on the guest's keyboard is carried out on the fixture: the fixture reports Submit pressed with the task's words, and the bar says done. The model is `flyhigh-scripted-model`, a stand-in Chat Completions server. The task is recorded as `task.mov` |
 | `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
 | `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back. With the fixture behind TextEdit, a password and a shortcut with text typed for it arrive in the fixture and never show in TextEdit |
 | `permission-notifications` | A click is allowed on a posted notification and refused on the question whether an app may notify and on the background-activity notice |
@@ -1497,11 +1632,18 @@ No step is marked as a known failure since 18 December 2026.
 | Some permission prompts: files and folders, system audio, a system extension, Touch ID | Asked nothing, no sound device, no entitlement, no sensor ("Safety", "What slips through the prompt rule") | A real Mac with a person at it |
 | macOS's protections | System Integrity Protection is off in the guest | None; do not conclude from the guest that something is allowed on a user's Mac |
 | More than two guests at once | macOS refuses a third ("The number of VMs exceeds the system limit") | The command queues |
-| The monthly "may it keep recording the screen" reminder for FlyHigh itself | Setup moves that reminder to 2099 for the guest agent only; FlyHigh.app does not record the screen yet, so macOS has no record of it to move | When the app records, add its record in `Scripts/vm-guest-setup` |
 
 Tried on 18 December 2026, and they work in the guest: typing into a password field
 (`password-field`), a full-screen space (`full-screen`), the approval of a login item in System
 Settings (`login-item-approval`).
+
+FlyHigh.app records the screen once it carries out a task, and macOS asks whether it may go
+on the first time it does, opening System Settings at Screen & System Audio Recording over
+everything, although the grant is in place: in the guest that took the keyboard from the
+command bar in the middle of typing. `Scripts/vm-test` therefore writes FlyHigh's record into
+`ScreenCaptureApprovals.plist` with the reminder in 2099 every run, as setup does for the guest
+agent. The record's key is the app's file URL (`file:///Users/admin/flyhigh/FlyHigh.app/`),
+read from the guest on 18 December 2026; the agent's is its executable's path.
 
 ## Private material
 

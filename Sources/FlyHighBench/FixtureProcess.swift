@@ -11,10 +11,11 @@ final class FixtureProcess {
     private let process = Process()
     private let standardInput = Pipe()
 
-    init(executable: URL, focusField: Bool = false) throws {
+    /// - Parameter behind: open the window behind every other, without taking the keyboard.
+    init(executable: URL, focusField: Bool = false, behind: Bool = false) throws {
         let output = Pipe()
         process.executableURL = executable
-        process.arguments = ["--exit-with-parent"] + (focusField ? ["--focus-field"] : [])
+        process.arguments = ["--exit-with-parent"] + (focusField ? ["--focus-field"] : []) + (behind ? ["--behind"] : [])
         process.standardOutput = output
         process.standardInput = standardInput
         (events, continuation) = Events.makeStream()
