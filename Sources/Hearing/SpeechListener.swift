@@ -226,6 +226,7 @@ private actor Core {
     func audio() -> AsyncStream<AudioChunk> {
         let (stream, continuation) = AsyncStream.makeStream(of: AudioChunk.self)
         audioOuts[watch(continuation)] = continuation
+        restartIfRunOut()
         reconcileCapture()
         return stream
     }
@@ -233,11 +234,18 @@ private actor Core {
     func speech() -> AsyncStream<SpeechMoment> {
         let (stream, continuation) = AsyncStream.makeStream(of: SpeechMoment.self)
         speechOuts[watch(continuation)] = continuation
+        restartIfRunOut()
         if let speechOpen {
             continuation.yield(.started(speechOpen))
         }
         reconcileCapture()
         return stream
+    }
+
+    /// A source that ran out (a file) is started again for a reader that arrives once nothing
+    /// captures any more, as `phrases()` does: a new listening, not the end of the old one.
+    private func restartIfRunOut() {
+        if captureTask == nil { exhausted = false }
     }
 
     func muteStates() -> AsyncStream<Bool> {

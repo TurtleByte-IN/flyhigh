@@ -27,5 +27,5 @@ echo "== GPT-Realtime-2.1, spoken"
 # shellcheck disable=SC2016
 doppler run --project flyhigh --config prd -- /bin/bash -c 'printf "%s\n" "$OPENAI_API_KEY"' |
 	tart exec -i "$VM" /bin/bash -c "read -r OPENAI_API_KEY; export OPENAI_API_KEY; \
-		exec '$GUEST_BUILD/flyhigh-bench' loop --voice --sound-only --model realtime --runs 3 --output '$GUEST_RESULTS/loop-voice-realtime.json'" |
+		exec '$GUEST_BUILD/flyhigh-bench' loop --voice --sound-only --model realtime --runs 3 --warmups 0 --trace --output '$GUEST_RESULTS/loop-voice-realtime.json'" |
 	tee "$RESULTS/table-realtime.txt"

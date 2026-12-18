@@ -167,4 +167,23 @@ import Testing
         #expect(await moments.next() == .ended(speech.end))
         #expect(await late.next() == .ended(speech.end))
     }
+
+    @Test func aRecordingThatRanOutIsHeardAgainByTheNextListening() async throws {
+        let url = Samples.folder.appending(path: Samples.phrases.keys.sorted()[0])
+        let source = AudioFileSource(url: url, realTime: false, leadingSilence: 0.3, trailingSilence: 1)
+        let listener = SpeechListener(source: source, settings: .open) { _ in SilentTranscribing() }
+        // One listening hears the recording to its end, and the recording runs out.
+        do {
+            var moments = await listener.speech().makeAsyncIterator()
+            #expect(await moments.next().map { if case .started = $0 { true } else { false } } == true)
+            #expect(await moments.next().map { if case .ended = $0 { true } else { false } } == true)
+            // Not played in real time: the rest of the file is read at once.
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+
+        // The next listening, with nobody reading phrases, hears it again from the start.
+        var again = await listener.speech().makeAsyncIterator()
+        #expect(await again.next().map { if case .started = $0 { true } else { false } } == true)
+    }
 }

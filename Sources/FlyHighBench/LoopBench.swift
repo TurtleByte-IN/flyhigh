@@ -44,6 +44,8 @@ enum LoopBench {
         /// Sound and speech marks only, no speech to text: the always-listening engine on a
         /// Mac without a speech model.
         var soundOnly = false
+        /// Prints every line the model wrote, what came of it, and every state of the task.
+        var trace = false
     }
 
     static let spokenRequest = "Type hello into the text field, then press the Submit button."
@@ -73,6 +75,7 @@ enum LoopBench {
           --live-stand-in       the stand-in model is the always-listening engine (with --voice)
           --sound-only          no speech to text, only the sound and when speech starts and ends:
                                 for the always-listening engine on a Mac with no speech model
+          --trace               print every line run or refused and every state of the task
           --output PATH         where to write the raw turns as JSON
           --fixture PATH        the fixture app's executable (default: beside this one)
 
@@ -101,6 +104,7 @@ enum LoopBench {
                 }
             case "--live-stand-in": options.liveStandIn = true
             case "--sound-only": options.soundOnly = true
+            case "--trace": options.trace = true
             case "--first-token-ms": options.firstTokenMs = Double(try value()) ?? 0
             case "--model":
                 let name = try value()
@@ -191,6 +195,26 @@ enum LoopBench {
         func respond(to turn: TurnInput) -> AsyncThrowingStream<ModelEvent, any Error> {
             StandIn(text: text, firstTokenDelay: firstTokenDelay).respond(to: TurnInput(instruction: ""))
         }
+    }
+
+    /// Hands that print what they are handed, for `--trace`.
+    struct TracingHands: HandsPort {
+        let inner: any HandsPort
+
+        func map() async -> SeenMap { await inner.map() }
+        func lines(of map: SeenMap, in mapping: FrameMapping) async -> [String] { await inner.lines(of: map, in: mapping) }
+        func beginReply(mapping: FrameMapping, shown: SeenMap) async { await inner.beginReply(mapping: mapping, shown: shown) }
+        func run(line: String, command: Command?) async -> ActionResult {
+            let result = await inner.run(line: line, command: command)
+            print("  ran: \(line) → \(result.failure.map { "failed: \($0.message)" } ?? "ok")")
+            return result
+        }
+        func refuse(line: String, reason: String) async {
+            print("  refused: \(line) → \(reason)")
+            await inner.refuse(line: line, reason: reason)
+        }
+        func finishReply() async -> [String] { await inner.finishReply() }
+        func stop() async { await inner.stop() }
     }
 
     /// Hands that see for real and act on nothing.
@@ -318,7 +342,10 @@ enum LoopBench {
         if !options.dry { try await bringForward(fixture.processIdentifier) }
 
         let real = try RealHands(settings: HandsSettings(), following: options.dry ? fixture.processIdentifier : nil)
-        let hands: any HandsPort = options.dry ? DryHands(real: real) : real
+        let acting: any HandsPort = options.dry ? DryHands(real: real) : real
+        let hands: any HandsPort = options.trace ? TracingHands(inner: acting) : acting
+        // Printed lines reach a pipe at once, so a run that is stopped still shows how far it got.
+        if options.trace { setvbuf(stdout, nil, _IOLBF, 0) }
         // Dry, nothing is shown either: the run puts no window over the Mac's own.
         let overlay = options.dry ? nil : OverlayShowing(hands: real)
         let showing: any Showing = overlay ?? NoShowing()
@@ -387,6 +414,7 @@ enum LoopBench {
             }
             var end: TaskState?
             while let state = await states.next() {
+                if options.trace { print("  state: \(state)") }
                 if state.isFinal {
                     end = state
                     break

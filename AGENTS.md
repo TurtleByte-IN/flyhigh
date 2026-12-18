@@ -560,6 +560,13 @@ moment Hearing says speech ended. On the same Mac and day, `--dry`, 20 tasks eac
   started, so the turn starts with it in hand.
 - The typed turn was 7.0 ms (p50) before this change and 6.7 after it.
 
+In the virtual Mac (macOS 26.6.2, 18 December 2026, `loop-spoken-bench` with
+`FLYHIGH_LIVE=1`), GPT-Realtime-2.1 heard the recording itself, with the service's own
+detection of the pause and no speech to text on the Mac (the guest has none), and carried out
+three spoken tasks of three on the fixture: `speech_end_to_first_action_ms` 1726 (p50) and
+1961 (the slowest). The engine bench measured 1638 ms to the first command the same way on a
+real Mac ("The engine bench"). `--trace` prints every line run and every state of the task.
+
 ## The interface is designed before it is coded
 
 - Visual work is designed in Open Design first, by its GPT Astra 6.3 agent, and approved by
@@ -2212,3 +2219,16 @@ by git and must never be committed or published.
 - `flyhigh-bench`'s first click, which brings the fixture forward when it opened behind
   another app, used to leave the pointer on the fixture: every run puts the pointer back to
   where it was at the run's start, which was then the fixture. The click now puts it back too.
+- In the guest (macOS 26.6.2, 18 December 2026) a command-line tool could neither ask about
+  nor fetch the English speech model: `AssetInventory.assetInstallationRequest(supporting:)`
+  threw "Cannot check the download status, flyhigh-bench is not subscribed to
+  transcription.en", also after `AssetInventory.reserve(locale:)` returned. Apple's page says
+  the reservation is made by itself when needed
+  (https://developer.apple.com/documentation/speech/assetinventory, read 18 December 2026).
+- A recording played to Hearing runs out, and Hearing used to start it again only for a new
+  reader of `phrases()`. A listening that reads only the sound and the speech marks (the
+  always-listening engine with `--sound-only`) heard nothing the second time. A new reader of
+  `audio()` or `speech()` now starts a run-out source again too.
+- GPT-Realtime-2.1 carried out a spoken task through the loop on the first try, with the live
+  map and a frame sent as the user began to speak, and its reply to the speech run as the
+  task's first turn (guest, 18 December 2026, three of three).
