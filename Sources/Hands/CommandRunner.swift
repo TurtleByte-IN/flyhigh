@@ -430,8 +430,9 @@ public actor CommandRunner {
             secretField = nil
             progress.started = .now
             progress.route = .system
+            let opened: pid_t
             do {
-                keysGoTo = (try await AppOpener.open(name), true)
+                opened = try await AppOpener.open(name)
             } catch {
                 switch error {
                 case .notFound:
@@ -449,6 +450,15 @@ public actor CommandRunner {
                 case .didNotOpen(let reason):
                     throw CommandFailure(.appDidNotOpen, "Could not open \"\(name)\": \(reason)")
                 }
+            }
+            keysGoTo = (opened, true)
+            // The next turn sees the app that was opened, once it answers (FLY-68). Stop ends
+            // the wait at once.
+            if let map {
+                let wait = Task { await map.followOpened(processIdentifier: opened) }
+                sleeper = wait
+                await wait.value
+                sleeper = nil
             }
 
         case .say:

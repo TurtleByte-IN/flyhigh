@@ -18,6 +18,11 @@
 //   pressing Command-Q), to show that the practice does nothing with it.
 // - A turn of a task whose request is "Keep waiting" waits a second; the task never ends by
 //   itself, so a check can change something while it runs.
+// - A turn that holds "Request: Open <App>" opens <App>. The turns after it act in the app the
+//   live map is of: they click the menu of the menu bar named <App>, then press escape and end
+//   the task. While no such menu is in the live map they wait and look again, five times at
+//   most, then end the task saying so (Scripts/vm-checks/loop-open-app). Each turn prints
+//   which app the live map is of, as its menu bar names it.
 // - Any other turn ends the task: "done".
 // - A task whose request starts with "chatter" is answered in plain words, never commands, on
 //   every turn: FlyHigh gives up on it as a model that does not answer in commands.
@@ -120,6 +125,8 @@ struct Answer {
 }
 
 var requests = 0
+/// The app a task "Open <App>" opened, and how far the task is in it.
+var opened: (app: String, step: Int, looks: Int)?
 /// A permission prompt was answered and Submit has not been clicked since.
 var lookingForSubmit = false
 
@@ -156,7 +163,44 @@ var lookingForSubmit = false
     let button = id({ $0.contains(" button \"Submit\"") })
     let request = lines.first(where: { $0.hasPrefix("Request: ") })
 
-    if request != nil { lookingForSubmit = false }
+    // The app the live map is of: the first menu of its menu bar after the Apple menu.
+    let menus = lines.filter { $0.hasPrefix("#") && $0.contains(" menu \"") }
+    if menus.count > 1, let name = menus[1].split(separator: "\"").dropFirst().first {
+        print("live map of: \(name)")
+    } else {
+        print("live map of: no app with a menu bar")
+    }
+
+    if request != nil {
+        lookingForSubmit = false
+        opened = nil
+    }
+    if let request, request.hasPrefix("Request: Open ") {
+        let app = String(request.dropFirst("Request: Open ".count))
+        opened = (app, 1, 0)
+        answer.lines = ["open \(app)"]
+        return answer
+    }
+    if let task = opened {
+        if task.step == 1 {
+            guard let menu = id({ $0.contains(" menu \"\(task.app)\"") }) else {
+                guard task.looks < 5 else {
+                    opened = nil
+                    answer.lines = ["say \(task.app) is not the app in the live map.", "done"]
+                    return answer
+                }
+                opened = (task.app, 1, task.looks + 1)
+                answer.lines = ["sleep 300"]
+                return answer
+            }
+            opened = (task.app, 2, task.looks)
+            answer.lines = ["click \(menu)"]
+        } else {
+            opened = nil
+            answer.lines = ["press escape", "done Worked in \(task.app)"]
+        }
+        return answer
+    }
     if let request, request.contains("mark “Order prints” complete"),
        let box = id({ $0.contains(" checkbox \"Order prints\"") }) {
         answer.lines = ["move \(box)", "click \(box)", "open TextEdit", "done"]
