@@ -18,13 +18,16 @@ final class ScriptedEars: Ears {
     }
 
     let push: Bool
+    let transcribes: Bool
     let state = Mutex(State())
 
-    init(pushToTalk: Bool = false) {
+    init(pushToTalk: Bool = false, transcribes: Bool = true) {
         push = pushToTalk
+        self.transcribes = transcribes
     }
 
     var pushToTalk: Bool { get async { push } }
+    var carryOnSeconds: Double { 2 }
 
     func hear(audio: Bool) -> AsyncThrowingStream<Heard, any Error> {
         let (stream, continuation) = AsyncThrowingStream<Heard, any Error>.makeStream()
@@ -113,6 +116,10 @@ final class TimingLog: Sendable {
     let items = Mutex<[TurnTiming]>([])
 }
 
+final class CommandLog: Sendable {
+    let lists = Mutex<[[SpokenCommand]]>([])
+}
+
 /// A loop with scripted ears, and either engine.
 struct VoiceHarness {
     let hands = ScriptedHands()
@@ -122,6 +129,7 @@ struct VoiceHarness {
     let loop: TaskLoop
     private let seen = StateLog()
     private let timed = TimingLog()
+    private let listed = CommandLog()
     private let collectors: [Task<Void, Never>]
 
     init(engine: any ModelEngine, ears: ScriptedEars = ScriptedEars(), safety: SafetySettings = SafetySettings()) {
@@ -133,15 +141,18 @@ struct VoiceHarness {
             ears: ears
         ))
         self.loop = loop
-        let seen = seen, timed = timed
+        let seen = seen, timed = timed, listed = listed
         collectors = [
             Task { for await state in loop.states { seen.states.withLock { $0.append(state) } } },
             Task { for await timing in loop.timings { timed.items.withLock { $0.append(timing) } } },
+            Task { for await list in loop.commands { listed.lists.withLock { $0.append(list) } } },
         ]
     }
 
     var states: [TaskState] { seen.states.withLock { $0 } }
     var timings: [TurnTiming] { timed.items.withLock { $0 } }
+    /// The newest list of this listening's commands.
+    var commands: [SpokenCommand] { listed.lists.withLock { $0.last ?? [] } }
     var failure: TaskFailure? {
         if case .failed(let failure) = states.last { return failure }
         return nil
@@ -152,7 +163,7 @@ struct VoiceHarness {
             if holds() { return }
             try await Task.sleep(for: .milliseconds(2))
         }
-        throw Harness.Missing(what: "\(what); states were \(states)")
+        throw Harness.Missing(what: "\(what); states were \(states); commands were \(commands)")
     }
 
     func listening() async throws {
@@ -164,10 +175,16 @@ struct VoiceHarness {
         try await until("the task to end") { states.contains(where: \.isFinal) }
         return states.last
     }
+
+    /// How many tasks ended with each state, in order.
+    var ends: [TaskState] { states.filter(\.isFinal) }
+
+    /// The commands' texts and how each stands.
+    var standing: [String] { commands.map { "\($0.text): \($0.status)" } }
 }
 
 @Suite struct SpokenTaskTests {
-    @Test func aSpokenRequestStartsTheTaskAndTheMicrophoneGoesOffAfterIt() async throws {
+    @Test func aSpokenRequestStartsTheTaskAtOnceAndListeningGoesOnAfterIt() async throws {
         let engine = ScriptedEngine(lines: [["click #1"], ["done Pressed"]])
         let harness = VoiceHarness(engine: engine)
         harness.hands.state.withLock { $0.map = SeenMap(version: 1, app: ScriptedSurroundings.notes, elements: [.button(1, "OK")]) }
@@ -185,10 +202,18 @@ struct VoiceHarness {
         try await harness.until("the turns") { harness.timings.count == 2 }
         #expect(harness.timings[0].heard == spoken)
         #expect(harness.timings[1].heard == nil)
-        // Only the turn-based engine: no sound is asked for, and the microphone goes off.
+        // Only the turn-based engine: no sound is asked for.
         #expect(harness.ears.state.withLock { $0.withAudio } == false)
+        #expect(harness.standing == ["Press OK: done"])
+        // The microphone stays on for the next command, and the screen stays open for it.
+        #expect(harness.ears.isOpen)
+        #expect(await harness.loop.isListening)
+        #expect(harness.eyes.state.withLock { $0.closed } == 0)
+
+        await harness.loop.stop(.stopButton)
         try await harness.until("the microphone to close") { !harness.ears.isOpen }
         #expect(await !harness.loop.isListening)
+        try await harness.until("the commands to be cleared") { harness.commands.isEmpty }
     }
 
     @Test func pushToTalkRunsUntilTheKeyComesUpAndListensOpenlyDuringTheTask() async throws {
@@ -221,7 +246,9 @@ struct VoiceHarness {
         rest.open()
         #expect(!harness.hands.ran.contains("click 6,6"))
         #expect(harness.hands.state.withLock { $0.stops } >= 1)
-        try await harness.until("the microphone to close") { !harness.ears.isOpen }
+        // Said aloud, stop leaves listening on for the next command.
+        #expect(harness.ears.isOpen)
+        #expect(await harness.loop.isListening)
     }
 
     @Test func theTasksOwnWordsDoNotStopItButStopSaidAfterItsPauseDoes() async throws {
@@ -257,23 +284,32 @@ struct VoiceHarness {
         try await harness.until("the microphone to close") { !harness.ears.isOpen }
     }
 
-    @Test func aRequestCarriedOnAfterItsPauseIsSentAgainInFull() async throws {
+    @Test func theRunningCommandCarriedOnAfterItsPauseChangesTheTaskInPlace() async throws {
         let rest = Latch()
-        let engine = ScriptedEngine([[.hold(rest), .line("done")], [.line("done Both")]])
+        let engine = ScriptedEngine([[.line("move 5,5"), .hold(rest), .line("done Half")], [.line("done Both")]])
         let harness = VoiceHarness(engine: engine)
         try await harness.listening()
         let began = Instant.now
         harness.ears.hears(.phrase(text: "Open notes", isFinal: true, request: 1, speechStart: began, speechEnd: .now))
-        try await harness.until("the first turn") { engine.turns.withLock { $0.count } == 1 }
+        try await harness.until("the first line") { harness.hands.ran == ["move 5,5"] }
 
-        harness.ears.hears(.phrase(text: "Open notes and the calendar", isFinal: true, request: 1, speechStart: began, speechEnd: .now))
+        // A pause inside the sentence ended the request early; the rest comes as the same request.
+        let end = Instant.now
+        harness.ears.hears(.phrase(text: "Open notes and the calendar", isFinal: true, request: 1, speechStart: began, speechEnd: end))
 
-        try await harness.until("the second task") { engine.turns.withLock { $0.count } == 2 }
-        #expect(engine.turns.withLock { $0[1].instruction } == "Open notes and the calendar")
         #expect(try await harness.ended() == .finished(summary: "Both"))
-        // The first task was replaced, not shown as stopped.
-        #expect(!harness.states.contains(.stopped))
         rest.open()
+        // The same task, told the whole request with the next turn; the reply it cut short is
+        // not carried out, and nothing was done twice.
+        let turns = engine.turns.withLock { $0 }
+        #expect(turns.count == 2)
+        #expect(turns[1].instruction == "Open notes and the calendar")
+        #expect(turns[1].confirmed.contains(ConfirmedCommand(line: "note", result: TaskLoop.correctedNote)))
+        #expect(harness.hands.ran == ["move 5,5", "done Both"])
+        #expect(harness.ends == [.finished(summary: "Both")])
+        #expect(harness.commands == [SpokenCommand(id: 1, text: "Open notes and the calendar", status: .done, corrections: 1)])
+        try await harness.until("the turns") { harness.timings.count == 2 }
+        #expect(harness.timings[1].heard == end)
     }
 
     /// A spoken task that drafts a message and asks before sending it.
@@ -409,7 +445,11 @@ struct VoiceHarness {
         #expect(second.count == 1)
         #expect(second[0].instruction.isEmpty)
         #expect(second[0].confirmed == [ConfirmedCommand(line: "click #1", result: "ok")])
-        // One engine for the task, closed with the microphone once it is over.
+        // One engine for every command of the listening: open while it listens on, closed
+        // with the microphone once it ends.
+        #expect(engine.state.withLock { $0.stops } == 0)
+        #expect(harness.ears.isOpen)
+        await harness.loop.stop(.stopButton)
         try await harness.until("the session to close") { engine.state.withLock { $0.stops } == 1 }
         #expect(!harness.ears.isOpen)
     }
@@ -451,7 +491,7 @@ struct VoiceHarness {
         #expect(harness.hands.ran == ["done"])
     }
 
-    @Test func saidStopStopsALiveTaskAndClosesTheSession() async throws {
+    @Test func saidStopStopsALiveTaskAndListeningGoesOn() async throws {
         let engine = ScriptedListeningEngine(ScriptedEngine([[.hold(Latch())]]))
         let harness = VoiceHarness(engine: engine)
         try await speak(harness, engine)
@@ -462,7 +502,11 @@ struct VoiceHarness {
 
         #expect(try await harness.ended() == .stopped)
         #expect(engine.state.withLock { $0.cancels } >= 1)
+        #expect(engine.state.withLock { $0.stops } == 0)
+        // "Stop" again, with nothing running, ends listening and closes the session.
+        harness.ears.says("Stop", request: 3, startedAt: .now)
         try await harness.until("the session to close") { engine.state.withLock { $0.stops } == 1 }
+        #expect(!harness.ears.isOpen)
     }
 
     @Test func theConnectionDroppingMidTaskEndsItAndSaysWhy() async throws {
@@ -480,10 +524,11 @@ struct VoiceHarness {
         #expect(!harness.ears.isOpen)
     }
 
-    @Test func whatTheUserSaysDuringATaskBecomesItsNextTurn() async throws {
+    @Test func withoutWordsWhatTheUserSaysDuringATaskBecomesItsNextTurn() async throws {
         let first = Latch()
         let engine = ScriptedListeningEngine(ScriptedEngine([[.hold(first)], [.line("done")]]))
-        let harness = VoiceHarness(engine: engine)
+        // Ears that give sound and speech marks only, as on a Mac with no speech model.
+        let harness = VoiceHarness(engine: engine, ears: ScriptedEars(transcribes: false))
         try await speak(harness, engine)
         engine.replies(["move 5,5"])
         // Turn two asks the engine and waits on it.
@@ -501,5 +546,446 @@ struct VoiceHarness {
         #expect(harness.hands.ran == ["move 5,5", "click 7,7", "done"])
         // What ran before the speech reached the engine with it.
         #expect(engine.sentKinds.contains("confirmed") || engine.turns.turns.withLock { $0.count } == 2)
+    }
+}
+
+@Suite struct SpokenQueueTests {
+    private func notes(_ elements: [SeenElement] = []) -> SeenMap {
+        SeenMap(version: 1, app: ScriptedSurroundings.notes, elements: elements)
+    }
+
+    /// The user says a final request, with its speech ending now.
+    @discardableResult
+    private func say(_ harness: VoiceHarness, _ text: String, request: Int) -> Instant {
+        let end = Instant.now
+        harness.ears.hears(.phrase(text: text, isFinal: true, request: request, speechStart: end, speechEnd: end))
+        return end
+    }
+
+    private func instructions(_ engine: ScriptedEngine) -> [String] {
+        engine.turns.withLock { $0.map(\.instruction).filter { !$0.isEmpty } }
+    }
+
+    @Test func twoCommandsInARowRunOneAfterTheOtherWithNoClick() async throws {
+        let first = Latch()
+        let engine = ScriptedEngine([[.line("move 5,5"), .hold(first)], [.line("done One")], [.line("done Two")]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        say(harness, "Open notes", request: 1)
+        try await harness.until("the first line") { harness.hands.ran == ["move 5,5"] }
+
+        let second = say(harness, "Open the calendar", request: 2)
+        try await harness.until("the second to wait") { harness.standing == ["Open notes: running", "Open the calendar: queued"] }
+        // It waits: nothing of it is asked while the first runs.
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(engine.turns.withLock { $0.count } == 1)
+
+        first.open()
+        try await harness.until("both to end") { harness.ends.count == 2 }
+        #expect(harness.ends == [.finished(summary: "One"), .finished(summary: "Two")])
+        #expect(instructions(engine) == ["Open notes", "Open the calendar"])
+        #expect(harness.standing == ["Open notes: done", "Open the calendar: done"])
+        // The second command's first turn is timed from the end of its own speech.
+        try await harness.until("the turns") { harness.timings.count == 3 }
+        #expect(harness.timings[2].heard == second)
+        #expect(harness.ears.isOpen)
+    }
+
+    @Test func threeCommandsRunInTheOrderSaid() async throws {
+        let first = Latch()
+        let engine = ScriptedEngine([[.hold(first), .line("done 1")], [.line("done 2")], [.line("done 3")]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        say(harness, "Open notes", request: 1)
+        try await harness.until("the first turn") { engine.turns.withLock { $0.count } == 1 }
+
+        say(harness, "Open the calendar", request: 2)
+        say(harness, "Open mail", request: 3)
+        try await harness.until("both to wait") { harness.commands.count == 3 }
+        #expect(harness.standing == ["Open notes: running", "Open the calendar: queued", "Open mail: queued"])
+
+        first.open()
+        try await harness.until("all three to end") { harness.ends.count == 3 }
+        #expect(harness.ends == [.finished(summary: "1"), .finished(summary: "2"), .finished(summary: "3")])
+        #expect(instructions(engine) == ["Open notes", "Open the calendar", "Open mail"])
+    }
+
+    @Test func aCorrectionChangesTheRunningTaskInsteadOfWaiting() async throws {
+        let first = Latch()
+        let engine = ScriptedEngine([[.line("move 5,5"), .hold(first), .line("done Safari")], [.line("done Mail")]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        say(harness, "Open Safari", request: 1)
+        try await harness.until("the first line") { harness.hands.ran == ["move 5,5"] }
+
+        say(harness, "No, open Mail instead", request: 2)
+
+        #expect(try await harness.ended() == .finished(summary: "Mail"))
+        first.open()
+        let turns = engine.turns.withLock { $0 }
+        #expect(turns.count == 2)
+        #expect(turns[1].instruction == "No, open Mail instead")
+        #expect(turns[1].confirmed == [
+            ConfirmedCommand(line: "move 5,5", result: "ok"), ConfirmedCommand(line: "note", result: TaskLoop.correctedNote),
+        ])
+        #expect(!harness.hands.ran.contains("done Safari"))
+        #expect(harness.commands == [SpokenCommand(id: 1, text: "Open Safari", status: .done, corrections: 1)])
+    }
+
+    @Test func aCorrectionDuringASafetyPauseCancelsThePausedStep() async throws {
+        var safety = SafetySettings()
+        safety.pauseMilliseconds = 60_000
+        let engine = ScriptedEngine([["click #1"], ["done Kept"]].map { $0.map(ScriptedEngine.Step.line) })
+        let harness = VoiceHarness(engine: engine, safety: safety)
+        harness.hands.state.withLock { $0.map = notes([.button(1, "Send")]) }
+        try await harness.listening()
+        say(harness, "Send the message", request: 1)
+        try await harness.until("the pause") { harness.states.contains { if case .pausing = $0 { true } else { false } } }
+
+        say(harness, "No, don't send it", request: 2)
+
+        #expect(try await harness.ended() == .finished(summary: "Kept"))
+        #expect(!harness.hands.ran.contains("click #1"))
+        #expect(engine.turns.withLock { $0[1].instruction } == "No, don't send it")
+    }
+
+    @Test func stopStopsTheRunningTaskAndEmptiesTheQueue() async throws {
+        let first = Latch()
+        let engine = ScriptedEngine([[.line("move 5,5"), .hold(first), .line("click 6,6")]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        say(harness, "Open notes", request: 1)
+        try await harness.until("the first line") { harness.hands.ran == ["move 5,5"] }
+        say(harness, "Open the calendar", request: 2)
+        say(harness, "Open mail", request: 3)
+        try await harness.until("both to wait") { harness.commands.count == 3 }
+
+        harness.ears.says("stop", final: false, request: 4, startedAt: .now)
+
+        #expect(try await harness.ended() == .stopped)
+        first.open()
+        #expect(harness.standing == ["Open notes: stopped", "Open the calendar: stopped", "Open mail: stopped"])
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(engine.turns.withLock { $0.count } == 1)
+        #expect(!harness.hands.ran.contains("click 6,6"))
+        // Listening goes on: the next command is heard.
+        #expect(harness.ears.isOpen)
+        say(harness, "Open notes again", request: 5)
+        try await harness.until("the next command") { harness.ends.count == 2 }
+        #expect(instructions(engine).last == "Open notes again")
+    }
+
+    @Test func aTakeoverHoldsTheQueueUntilResume() async throws {
+        let first = Latch()
+        let engine = ScriptedEngine([[.line("move 5,5"), .hold(first)], [.line("done One")], [.line("done Two")]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        say(harness, "Open notes", request: 1)
+        try await harness.until("the first line") { harness.hands.ran == ["move 5,5"] }
+        say(harness, "Open the calendar", request: 2)
+        try await harness.until("the second to wait") { harness.commands.count == 2 }
+
+        await harness.loop.pause()
+        try await harness.until("the takeover") { harness.states.contains(.takenOver) }
+        first.open()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(engine.turns.withLock { $0.count } == 1)
+        #expect(harness.standing == ["Open notes: running", "Open the calendar: queued"])
+
+        await harness.loop.resume()
+        try await harness.until("both to end") { harness.ends.count == 2 }
+        #expect(instructions(engine) == ["Open notes", "Open the calendar"])
+    }
+
+    @Test func aSafetyPauseHoldsTheQueue() async throws {
+        var safety = SafetySettings()
+        safety.pauseMilliseconds = 60_000
+        let engine = ScriptedEngine(lines: [["click #1"], ["done One"], ["done Two"]])
+        let harness = VoiceHarness(engine: engine, safety: safety)
+        harness.hands.state.withLock { $0.map = notes([.button(1, "Send")]) }
+        try await harness.listening()
+        say(harness, "Send the message", request: 1)
+        try await harness.until("the pause") { harness.states.contains { if case .pausing = $0 { true } else { false } } }
+        say(harness, "Open the calendar", request: 2)
+        try await harness.until("the second to wait") { harness.commands.count == 2 }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(engine.turns.withLock { $0.count } == 1)
+
+        await harness.loop.confirmNow()
+        try await harness.until("both to end") { harness.ends.count == 2 }
+        #expect(harness.hands.ran.contains("click #1"))
+        #expect(instructions(engine) == ["Send the message", "Open the calendar"])
+    }
+
+    @Test func aRefusedCommandIsRefusedWhereverItStandsInTheQueue() async throws {
+        let first = Latch()
+        let engine = ScriptedEngine([[.hold(first), .line("done One")], [.line("click 50,50")]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        say(harness, "Open notes", request: 1)
+        try await harness.until("the first turn") { engine.turns.withLock { $0.count } == 1 }
+        say(harness, "Open the keychain", request: 2)
+        try await harness.until("the second to wait") { harness.commands.count == 2 }
+        harness.around.state.withLock {
+            $0.under = SeenApp(processIdentifier: 7, bundleIdentifier: "com.apple.keychainaccess", name: "Keychain Access")
+        }
+
+        first.open()
+        try await harness.until("the refusal") { !harness.hands.refused.isEmpty }
+        #expect(harness.hands.refused[0].reason.contains("Keychain Access is off limits"))
+        await harness.loop.stop(.stopButton)
+    }
+
+    @Test func aFailedCommandDropsTheQueueAndEndsListening() async throws {
+        let first = Latch()
+        let engine = ScriptedEngine([[.hold(first), .fail(ModelError.rejected(status: 401, message: "bad key"))]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        say(harness, "Open notes", request: 1)
+        try await harness.until("the first turn") { engine.turns.withLock { $0.count } == 1 }
+        say(harness, "Open the calendar", request: 2)
+        try await harness.until("the second to wait") { harness.commands.count == 2 }
+
+        first.open()
+
+        _ = try await harness.ended()
+        #expect(harness.failure != nil)
+        try await harness.until("the microphone to close") { !harness.ears.isOpen }
+        #expect(engine.turns.withLock { $0.count } == 1)
+    }
+
+    @Test func escapeTwiceWhileListeningBetweenCommandsEndsListening() async throws {
+        let harness = VoiceHarness(engine: ScriptedEngine(lines: [["done"]]))
+        try await harness.listening()
+        let now = Instant.now
+        await harness.loop.noteUser(UserEvent(.escape, at: now))
+        await harness.loop.noteUser(UserEvent(.escape, at: Instant(nanoseconds: now.nanoseconds + 300_000_000)))
+        #expect(try await harness.ended() == .stopped)
+        try await harness.until("the microphone to close") { !harness.ears.isOpen }
+    }
+
+    @Test func aPauseInsideASentenceActsOnNothingSaidAfterIt() async throws {
+        let first = Latch()
+        let engine = ScriptedEngine([[.hold(first), .line("click 6,6"), .line("done Half")], [.line("done Whole")]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        let began = Instant.now
+        harness.ears.hears(.phrase(text: "Create a folder", isFinal: true, request: 1, speechStart: began, speechEnd: .now))
+        try await harness.until("the first turn") { engine.turns.withLock { $0.count } == 1 }
+
+        // The person goes on after the pause; the model's reply to the first half arrives meanwhile.
+        harness.ears.hears(.speechStarted(.now))
+        first.open()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(harness.hands.ran.isEmpty)
+        harness.ears.hears(.speechEnded(.now))
+        harness.ears.hears(.phrase(
+            text: "Create a folder called invoices", isFinal: true, request: 1, speechStart: began, speechEnd: .now
+        ))
+
+        #expect(try await harness.ended() == .finished(summary: "Whole"))
+        #expect(harness.hands.ran == ["done Whole"])
+        #expect(engine.turns.withLock { $0[1].instruction } == "Create a folder called invoices")
+    }
+
+    @Test func aCommandSaidDuringATaskHoldsItOnlyUntilItsWordsAreKnown() async throws {
+        let first = Latch()
+        let engine = ScriptedEngine([[.hold(first), .line("move 5,5"), .line("done One")], [.line("done Two")]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        say(harness, "Open notes", request: 1)
+        try await harness.until("the first turn") { engine.turns.withLock { $0.count } == 1 }
+
+        harness.ears.hears(.speechStarted(.now))
+        first.open()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(harness.hands.ran.isEmpty)
+        harness.ears.hears(.speechEnded(.now))
+        say(harness, "Open the calendar", request: 2)
+
+        // A command of its own: the running reply goes on where it waited, nothing dropped.
+        try await harness.until("both to end") { harness.ends.count == 2 }
+        #expect(harness.hands.ran == ["move 5,5", "done One", "done Two"])
+        #expect(engine.turns.withLock { $0.count } == 2)
+    }
+
+    @Test func speechWithNoWordsLetsTheReplyGoOn() async throws {
+        let first = Latch()
+        let engine = ScriptedEngine([[.hold(first), .line("move 5,5"), .line("done")]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        say(harness, "Open notes", request: 1)
+        try await harness.until("the first turn") { engine.turns.withLock { $0.count } == 1 }
+
+        // A cough: speech starts and ends, and Hearing finds no words in it.
+        harness.ears.hears(.speechStarted(.now))
+        first.open()
+        harness.ears.hears(.speechEnded(.now))
+
+        #expect(try await harness.ended() == .finished(summary: ""))
+        #expect(harness.hands.ran == ["move 5,5", "done"])
+    }
+
+    @Test func aCommandSaidLongAfterTheRunningOneEndedDoesNotHoldIt() async throws {
+        let first = Latch()
+        let next = Latch()
+        let engine = ScriptedEngine([[.hold(first), .line("move 5,5"), .hold(next), .line("done One")], [.line("done Two")]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        // The running command ended three seconds ago, longer than Hearing carries a request on.
+        let long = Instant(nanoseconds: Instant.now.nanoseconds - 3_000_000_000)
+        harness.ears.hears(.phrase(text: "Open notes", isFinal: true, request: 1, speechStart: long, speechEnd: long))
+        try await harness.until("the first turn") { engine.turns.withLock { $0.count } == 1 }
+
+        harness.ears.hears(.speechStarted(.now))
+        first.open()
+        // A new request: the task goes on acting while it is said.
+        try await harness.until("the line to run") { harness.hands.ran == ["move 5,5"] }
+        harness.ears.hears(.speechEnded(.now))
+        say(harness, "Open the calendar", request: 2)
+        try await harness.until("it to wait") { harness.commands.count == 2 }
+        next.open()
+        try await harness.until("both to end") { harness.ends.count == 2 }
+    }
+
+    // MARK: The always-listening engine
+
+    /// The first command is begun by the engine from the sound; the task's next turn holds.
+    private func liveTask(_ engine: ScriptedListeningEngine, _ harness: VoiceHarness) async throws {
+        try await harness.listening()
+        harness.ears.hears(.speechStarted(.now))
+        try await harness.until("the screen to be sent") { engine.sentKinds.contains("frame") }
+        harness.ears.hears(.speechEnded(.now))
+        engine.replies(["move 5,5"])
+        try await harness.until("the next turn") { engine.turns.turns.withLock { $0.count } == 1 }
+    }
+
+    /// The user speaks during the task and the engine begins a reply to it. Returns when the
+    /// speech started and ended, as the ears said.
+    @discardableResult
+    private func speaksDuring(
+        _ engine: ScriptedListeningEngine, _ harness: VoiceHarness, replying lines: [String]
+    ) async throws -> (start: Instant, end: Instant) {
+        let frames = engine.sentKinds.filter { $0 == "frame" }.count
+        let start = Instant.now
+        harness.ears.hears(.speechStarted(start))
+        try await harness.until("the new screen") { engine.sentKinds.filter { $0 == "frame" }.count == frames + 1 }
+        let end = Instant.now
+        harness.ears.hears(.speechEnded(end))
+        engine.replies(lines, ending: nil)
+        return (start, end)
+    }
+
+    private func words(_ harness: VoiceHarness, _ text: String, request: Int, of speech: (start: Instant, end: Instant)) {
+        harness.ears.hears(.phrase(text: text, isFinal: true, request: request, speechStart: speech.start, speechEnd: speech.end))
+    }
+
+    /// The always-listening engine hears every command, also one said during a task, and works
+    /// through them itself in the order said: queued as well, each was carried out twice
+    /// (GPT-Realtime-2.1, virtual Mac, 18 December 2026). So a command said during a task joins it.
+    @Test func onTheLiveEngineACommandSaidDuringATaskJoinsIt() async throws {
+        let first = Latch()
+        let engine = ScriptedListeningEngine(ScriptedEngine([[.hold(first)], [.line("done Both")]]))
+        let harness = VoiceHarness(engine: engine)
+        try await liveTask(engine, harness)
+
+        let speech = try await speaksDuring(engine, harness, replying: ["click 9,9"])
+        words(harness, "Open the calendar", request: 2, of: speech)
+        try await harness.until("it to join") { harness.commands.count == 2 }
+        first.open()
+        try await harness.until("its line") { harness.hands.ran.contains("click 9,9") }
+        engine.emits(.reply(.replyEnded(.completed)))
+
+        #expect(try await harness.ended() == .finished(summary: "Both"))
+        #expect(harness.ends.count == 1)
+        #expect(harness.hands.ran == ["move 5,5", "click 9,9", "done Both"])
+        #expect(harness.standing == [": done", "Open the calendar: done"])
+        // Its first turn is timed from the end of its own speech.
+        try await harness.until("the turns") { harness.timings.contains { $0.heard == speech.end } }
+    }
+
+    @Test func onTheLiveEngineACorrectionIsTheEnginesNextTurn() async throws {
+        let first = Latch()
+        let engine = ScriptedListeningEngine(ScriptedEngine([[.hold(first)], [.line("done")]]))
+        let harness = VoiceHarness(engine: engine)
+        try await liveTask(engine, harness)
+
+        let speech = try await speaksDuring(engine, harness, replying: ["click 7,7"])
+        words(harness, "No, the other one", request: 2, of: speech)
+        first.open()
+
+        try await harness.until("the spoken line") { harness.hands.ran.contains("click 7,7") }
+        engine.emits(.reply(.replyEnded(.completed)))
+        #expect(try await harness.ended() == .finished(summary: ""))
+        #expect(harness.hands.ran == ["move 5,5", "click 7,7", "done"])
+        #expect(harness.commands.count == 1)
+        #expect(harness.commands.first?.corrections == 1)
+    }
+
+    @Test func onTheLiveEngineACommandWhoseReplyComesAfterTheTaskStartsATaskOfItsOwn() async throws {
+        let first = Latch()
+        let engine = ScriptedListeningEngine(ScriptedEngine([[.hold(first), .line("done One")], [.line("done Two")]]))
+        let harness = VoiceHarness(engine: engine)
+        try await liveTask(engine, harness)
+
+        // Said during the task; the engine has not replied to it when the task ends.
+        let speech = (start: Instant.now, end: Instant.now)
+        harness.ears.hears(.speechStarted(speech.start))
+        harness.ears.hears(.speechEnded(speech.end))
+        words(harness, "Open the calendar", request: 2, of: speech)
+        try await harness.until("it to join") { harness.commands.count == 2 }
+        first.open()
+        try await harness.until("the first to end") { harness.ends.count == 1 }
+        try await harness.until("it to wait") { harness.standing == [": done", "Open the calendar: queued"] }
+
+        engine.replies(["click 9,9"])
+
+        try await harness.until("its task to end") { harness.ends.count == 2 }
+        #expect(harness.hands.ran == ["move 5,5", "done One", "click 9,9", "done Two"])
+        #expect(harness.standing == [": done", "Open the calendar: done"])
+    }
+
+    @Test func onTheLiveEngineStopDropsAReplyToWhatWasSaidBeforeIt() async throws {
+        let engine = ScriptedListeningEngine(ScriptedEngine([[.hold(Latch())]]))
+        let harness = VoiceHarness(engine: engine)
+        try await liveTask(engine, harness)
+        let speech = (start: Instant.now, end: Instant.now)
+        harness.ears.hears(.speechStarted(speech.start))
+        harness.ears.hears(.speechEnded(speech.end))
+        words(harness, "Open the calendar", request: 2, of: speech)
+        try await harness.until("it to join") { harness.commands.count == 2 }
+
+        harness.ears.says("stop", final: false, request: 3, startedAt: .now)
+        #expect(try await harness.ended() == .stopped)
+        // The engine's reply to the command said before "stop" comes only now.
+        engine.replies(["click 9,9"])
+        try await Task.sleep(for: .milliseconds(30))
+
+        #expect(harness.ends == [.stopped])
+        #expect(!harness.hands.ran.contains("click 9,9"))
+        #expect(harness.standing == [": stopped", "Open the calendar: stopped"])
+        #expect(harness.ears.isOpen)
+    }
+
+    /// The real service may answer speech again after the task that took it in is over:
+    /// GPT-Realtime-2.1 then did the same commands a second time (virtual Mac, 18 December 2026).
+    @Test func onTheLiveEngineAReplyToSpeechATaskTookInStartsNothingAfterIt() async throws {
+        let first = Latch()
+        let engine = ScriptedListeningEngine(ScriptedEngine([[.hold(first)], [.line("done Both")]]))
+        let harness = VoiceHarness(engine: engine)
+        try await liveTask(engine, harness)
+        let speech = try await speaksDuring(engine, harness, replying: ["click 9,9"])
+        words(harness, "Open the calendar", request: 2, of: speech)
+        first.open()
+        try await harness.until("its line") { harness.hands.ran.contains("click 9,9") }
+        engine.emits(.reply(.replyEnded(.completed)))
+        try await harness.until("the task to end") { harness.ends.count == 1 }
+
+        engine.replies(["click 8,8"])
+        try await Task.sleep(for: .milliseconds(30))
+
+        #expect(harness.ends.count == 1)
+        #expect(!harness.hands.ran.contains("click 8,8"))
+        #expect(harness.standing == [": done", "Open the calendar: done"])
     }
 }

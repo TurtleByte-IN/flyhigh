@@ -110,7 +110,7 @@ import Testing
 
     @Test func pushToTalkHearsOnlyWhileTheKeyIsHeld() async throws {
         let source = ScriptedSource()
-        let listener = SpeechListener.scripted(source, HearingSettings())
+        let listener = SpeechListener.scripted(source, .pushToTalk)
         var phrases = listener.phrases().makeAsyncIterator()
         await source.waitUntilHeard()
         var audio = await listener.audio().makeAsyncIterator()
@@ -146,7 +146,7 @@ import Testing
 
     @Test func aHoldTooQuietToBeFoundStillReachesTheTranscriber() async throws {
         let source = ScriptedSource()
-        let listener = SpeechListener.scripted(source, HearingSettings(), replies: ["whispered"])
+        let listener = SpeechListener.scripted(source, .pushToTalk, replies: ["whispered"])
         var phrases = listener.phrases().makeAsyncIterator()
         await source.waitUntilHeard()
 
@@ -161,7 +161,7 @@ import Testing
     }
 
     @Test func pushToTalkCanLeaveTheMicrophoneOffBetweenHolds() async throws {
-        var settings = HearingSettings()
+        var settings = HearingSettings.pushToTalk
         settings.keepsMicrophoneOpen = false
         let source = ScriptedSource()
         let listener = SpeechListener.scripted(source, settings)
