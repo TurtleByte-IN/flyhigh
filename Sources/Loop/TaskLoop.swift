@@ -380,7 +380,11 @@ public actor TaskLoop {
             }
             switch await settle(checking.value, &task.confirmed) {
             case .end(let state): return state
-            case .again: continue
+            case .again:
+                // The model is sent the screen as it is now that the prompt is gone: the newest
+                // frame may still show it.
+                task.lastAction = .now
+                continue
             case .goOn: break
             }
             let frameTaken = Instant.now

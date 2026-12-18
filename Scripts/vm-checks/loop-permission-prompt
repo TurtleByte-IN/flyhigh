@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# In the guest: FlyHigh is in the middle of a real task when macOS asks for a permission.
+#
+# The model is flyhigh-scripted-model, held before the last line of its reply (`--hold`) until
+# this check lets it go. Meanwhile the check's own app (Sources/PromptRaiser) asks for the camera
+# and macOS shows its alert. Two tasks:
+#
+# 1. "Type <words> into the field": the field is clicked and the words typed, then the prompt
+#    comes and the reply's last line (click Submit) is let go. Proved one by one, each failure
+#    naming its part:
+#    - the bar: the command bar says macOS asks, with the prompt's own first line;
+#    - nothing acts: no click or key reaches the fixture, the prompt stays unanswered and the
+#      model is asked nothing while it is up;
+#    - resuming: once the prompt is gone, the model is asked again with a new frame and the
+#      note that the user answered;
+#    - finishing: Submit is pressed with the words and the bar says the task is done.
+# 2. "Hold shift in the field": shift is held, the prompt comes while the model is still
+#    writing, and the person stops the task with Cancel. Shift is let go, nothing is
+#    clicked, the prompt stays unanswered and the model is asked nothing more.
+#
+# Nothing here answers the prompt: it is put away by ending the process that draws it.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+words="flyhigh waited for you"
+port=18081
+fixture_log="/tmp/prompt-loop-fixture.jsonl"
+model_log="/tmp/prompt-loop-model.log"
+hold="/tmp/prompt-loop-go"
+raiser="$GUEST_HOME/PromptRaiser.app"
+raiser_id="in.turtlebyte.flyhigh.prompt-raiser"
+said="/tmp/flyhigh-prompt-raiser.out"
+alerts="com.apple.UserNotificationCenter"
+# PermissionPrompts.reason(for:) for that process: what the bar says before the prompt's words.
+reason="macOS is showing an alert that wants a decision"
+
+# Ends whatever asks and whatever draws the prompt, and forgets that anything was asked. Ending
+# the app that asked leaves its camera prompt up, so the prompt's process $1 is ended: macOS
+# then gives the keyboard back to the app that had it, after a moment.
+put_away() {
+	guest_sh "
+		[ -z '${1:-}' ] || sudo kill -9 '${1:-}'
+		pkill -x PromptRaiser
+		tccutil reset All $raiser_id
+		true
+	" >/dev/null 2>&1
+}
+
+# Leave the guest as it was found: later checks share it.
+cleanup() {
+	put_away || true
+	guest /usr/bin/touch "$hold" || true
+	guest /usr/bin/pkill -x FlyHigh || true
+	guest /usr/bin/pkill -f flyhigh-fixture || true
+	guest /usr/bin/pkill -f flyhigh-scripted-model || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.model.settings || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.wholeScreen || true
+	for log in "$fixture_log" "$model_log"; do guest /bin/cp "$log" "$GUEST_RESULTS/" || true; done
+	guest /bin/rm -rf "$raiser" "$said" "$hold" || true
+}
+trap cleanup EXIT
+
+# The keys that type $1 on a US keyboard: letters, digits and spaces.
+chords() {
+	local text="$1" i char
+	for ((i = 0; i < ${#text}; i++)); do
+		char="${text:i:1}"
+		case "$char" in
+		" ") printf 'space\n' ;;
+		[A-Z]) printf 'shift+%s\n' "$(tr '[:upper:]' '[:lower:]' <<<"$char")" ;;
+		*) printf '%s\n' "$char" ;;
+		esac
+	done
+}
+
+# Types a task into the command bar, as a person would: the feather menu's "Type a command",
+# the words on the guest's keyboard, then Return.
+ask() {
+	# shellcheck disable=SC2016
+	guest /usr/bin/osascript \
+		-e 'tell application "System Events" to tell process "FlyHigh"' \
+		-e 'click menu bar item 1 of menu bar 2' \
+		-e 'click menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
+		-e 'end tell' >/dev/null || fail "the feather menu's \"Type a command\" could not be chosen"
+	sleep 1
+	# shellcheck disable=SC2046
+	guest_keys $(chords "$1")
+	guest_keys return
+}
+
+# Every text FlyHigh's windows show, one per line, as another app reads them: the command bar
+# and the status pill below it. Errors go to the check's log.
+bar_text() {
+	guest /usr/bin/osascript -l JavaScript -e '
+		const found = []
+		for (const win of Application("System Events").processes.byName("FlyHigh").windows()) {
+			for (const item of win.entireContents()) {
+				try { if (item.role() === "AXStaticText") found.push(String(item.value())) } catch (error) {}
+			}
+		}
+		found.join("\n")'
+}
+
+# Whether the command bar shows text that holds $1.
+bar_says() {
+	[[ "$(bar_text)" == *"$1"* ]]
+}
+
+# Stops the task as a person does: the feather menu's Cancel, which does what the bar's Cancel
+# does. The bar's own buttons carry their names only in a form System Events cannot read
+# (AXAttributedDescription), so the check cannot tell Cancel from Pause there.
+stop_task() {
+	guest /usr/bin/osascript \
+		-e 'tell application "System Events" to tell process "FlyHigh"' \
+		-e 'click menu bar item 1 of menu bar 2' \
+		-e 'click menu item "Cancel" of menu 1 of menu bar item 1 of menu bar 2' \
+		-e 'end tell' >/dev/null
+}
+
+# How many requests the stand-in model has had.
+requests() {
+	guest /usr/bin/grep -c '^request ' "$model_log" || true
+}
+
+# How many times the stand-in has stopped before a line.
+holds_reached() {
+	[ "$(guest /usr/bin/grep -c '^holding before' "$model_log" || true)" -ge "$1" ]
+}
+
+# How many lines the fixture has reported.
+fixture_lines() {
+	guest /bin/bash -c "wc -l <'$fixture_log' | tr -d ' '"
+}
+
+# What the fixture reported after its first $1 lines.
+fixture_since() {
+	guest /usr/bin/tail -n "+$(($1 + 1))" "$fixture_log"
+}
+
+# Whether shift is down for the whole session, by the system's own count of held modifiers.
+shift_down() {
+	local flags
+	flags="$(guest /usr/bin/osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); $.CGEventSourceFlagsState(0)')"
+	((flags & 0x20000))
+}
+
+shift_up() {
+	! shift_down
+}
+
+bar_not_working() {
+	! bar_says Working
+}
+
+# Raises the camera prompt and reads it; sets prompt_pid and prompt_line. $1: a name.
+raise_prompt() {
+	guest /bin/rm -f "$said"
+	guest /usr/bin/open -n "$raiser" --stdout "$said" --stderr "$said" --args camera
+	guest "$GUEST_BUILD/flyhigh-prompt-check" prompt --host "$alerts" >"$RESULTS/$1.json" || {
+		cat "$RESULTS/$1.json"
+		fail "the camera prompt did not come: $(jq -r .failure "$RESULTS/$1.json")"
+	}
+	prompt_pid="$(jq -r .processIdentifier "$RESULTS/$1.json")"
+	prompt_line="$(jq -r '.words | split("\n")[0]' "$RESULTS/$1.json")"
+	prompt_line="${prompt_line:0:80}"
+	guest_screenshot "$1"
+}
+
+unanswered() {
+	! guest /usr/bin/grep -qs '^answered' "$said"
+}
+
+guest "$GUEST_BUILD/flyhigh-prompt-raiser" --make-app "$raiser"
+guest /usr/bin/codesign --force --sign - "$raiser" 2>/dev/null
+guest "$GUEST_BUILD/flyhigh-prompt-check" idle >"$RESULTS/before.json" || fail "a prompt is on screen before the check raised one"
+
+# FlyHigh talks to the stand-in, and shares the whole screen with it.
+settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.model.settings -data "$settings"
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.wholeScreen -bool true
+
+guest /bin/rm -f "$hold"
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port --hold '$hold' --frames '$GUEST_RESULTS' >'$model_log' 2>&1" &
+within 10 guest /usr/bin/grep -qs listening "$model_log" || fail "the stand-in model did not start"
+
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+
+guest_sh "'$GUEST_BUILD/flyhigh-fixture' >'$fixture_log' 2>&1" &
+within 10 guest /usr/bin/grep -qs '"ready"' "$fixture_log" || fail "the fixture window did not open"
+within 10 guest_front flyhigh-fixture || fail "the fixture would not come to the front"
+
+# --- 1. A prompt comes in the middle of a task, and the task carries on once it is gone. ---
+
+ask "Type $words into the field"
+within 20 holds_reached 1 || { guest /bin/cat "$model_log"; fail "the model was never asked for the task"; }
+within 10 guest /usr/bin/grep -q "\"text\".*\"value\":\"$words\"" "$fixture_log" ||
+	fail "the words were not typed into the fixture before the prompt"
+mark="$(fixture_lines)"
+raise_prompt prompt-during-task
+# The model's last line, click Submit, now reaches FlyHigh while the prompt is up.
+guest /usr/bin/touch "$hold"
+within 10 guest /usr/bin/grep -q '^released' "$model_log" || fail "the stand-in model did not go on"
+
+within 10 bar_says "$reason" || { bar_text; fail "the bar: it never said that macOS asks for a permission"; }
+within 5 bar_says "$prompt_line" || { bar_text; fail "the bar: it does not show the prompt's words \"$prompt_line\""; }
+bar_text >"$RESULTS/bar-during-prompt.txt"
+guest_screenshot bar-during-prompt
+echo "The bar: $(tr '\n' ' ' <"$RESULTS/bar-during-prompt.txt")"
+
+# Two seconds for anything that should not happen to happen.
+sleep 2
+acted="$(fixture_since "$mark" | grep -E '"(input|button|text|focus)"' || true)"
+[ -z "$acted" ] || { echo "$acted"; fail "nothing acts: the fixture got input while the prompt was up"; }
+unanswered || fail "nothing acts: the prompt was answered"
+[ "$(requests)" -eq 1 ] || { guest /bin/cat "$model_log"; fail "nothing acts: the model was asked again while the prompt was up"; }
+echo "Nothing acts: no click or key reached the fixture, the prompt is unanswered and the model was not asked."
+
+put_away "$prompt_pid"
+within 10 guest "$GUEST_BUILD/flyhigh-prompt-check" idle >"$RESULTS/after-prompt.json" ||
+	fail "the prompt is still reported after its process ended"
+within 15 guest /usr/bin/grep -q '^request 2:' "$model_log" || fail "resuming: the model was not asked again once the prompt was gone"
+guest /usr/bin/grep -q '^request 2: frame yes, prompt answered yes' "$model_log" ||
+	{ guest /bin/cat "$model_log"; fail "resuming: the next request did not bring a new frame and the note that the user answered"; }
+[ -s "$RESULTS/frame-2.jpg" ] || fail "resuming: the frame of the next request was not kept"
+echo "Resuming: the model was asked again, with a new frame (frame-2.jpg) and the note that the user answered."
+
+within 15 guest /usr/bin/grep -q "\"button\".*\"value\":\"$words\"" "$fixture_log" ||
+	{ guest /bin/cat "$model_log"; fail "finishing: the fixture never saw Submit pressed with \"$words\""; }
+within 10 guest /usr/bin/grep -q 'answered: done' "$model_log" || fail "finishing: the task did not reach its end"
+within 10 bar_says "Finished" || { bar_text; fail "finishing: the bar does not say the task is done"; }
+guest_screenshot finished
+echo "Finishing: Submit was pressed with \"$words\" and the bar says the task is done."
+
+# --- 2. The person stops the task while the prompt is up and shift is held. ---
+
+within 10 guest_front flyhigh-fixture || fail "the fixture would not come to the front"
+asked="$(requests)"
+ask "Hold shift in the field"
+within 20 holds_reached 2 || { guest /bin/cat "$model_log"; fail "the model was never asked to hold shift"; }
+within 10 shift_down || fail "shift was not held before the prompt"
+mark="$(fixture_lines)"
+raise_prompt prompt-before-stop
+stop_task || fail "stopping: the feather menu's Cancel could not be chosen"
+within 5 shift_up || fail "stopping: shift is still held after the task was stopped"
+within 5 bar_not_working || { bar_text; fail "stopping: the bar still says FlyHigh is working"; }
+guest_screenshot stopped
+# The stand-in may now send its last line, click Submit: the task is over, so nothing reads it.
+guest /usr/bin/touch "$hold"
+sleep 2
+acted="$(fixture_since "$mark" | grep -E '"(button|text|focus)"|"input".*"kind":"(keyDown|leftMouse|rightMouse|otherMouse)' || true)"
+[ -z "$acted" ] || { echo "$acted"; fail "stopping: the fixture was clicked or typed into after the prompt came"; }
+unanswered || fail "stopping: the prompt was answered"
+[ "$(requests)" -eq $((asked + 1)) ] || { guest /bin/cat "$model_log"; fail "stopping: the model was asked again after the stop"; }
+guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh quit"
+put_away "$prompt_pid"
+echo "Stopping: shift was let go, nothing was clicked, the prompt is unanswered and the model was asked nothing more."

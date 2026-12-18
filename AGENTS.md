@@ -325,9 +325,13 @@ tells them apart before either parser runs.
   `host`; `unknown`). When the answer is not `none` it does not go on with the task: it skips
   the rest of the reply, lets go of everything held (`finishReply()`), tells the user with
   `PermissionPrompts.reason(for:)` and the prompt's own text beside it (`words(of:)`); it
-  waits on `whenClear(hosts:)`; then it takes a new frame and a new map snapshot and asks the
-  model again, saying that a prompt was answered by the user. It never times the wait out
-  into carrying on. Safety refuses every action meanwhile whatever the loop does.
+  waits on `whenClear(hosts:)`; then it takes a new frame, one that arrived after the prompt
+  was gone (the newest frame may still show it), and a new map snapshot, and asks the model
+  again, saying that a prompt was answered by the user. It never times the wait out into
+  carrying on. Safety refuses every action meanwhile whatever the loop does. The map follows
+  the app in front, and macOS gives the keyboard back to the app a prompt took it from a moment
+  after the prompt is gone, in the virtual Mac sometimes seconds after its process was ended:
+  that first map may still be of another app.
 - For notifications the loop, for every action whose target app or front app is
   Notification Center (`PermissionPrompts.notificationCenter`): calls
   `NotificationWatch.showingNow(center:)` just before the action is judged and fills
@@ -1609,6 +1613,7 @@ was measured in the guest and is not a speed number.
 | `loop-bench` | The loop bench with its stand-in model: 20 tasks on the fixture, each carried out by the app's own loop and parts, finish with the words submitted, and every span of a turn is measured |
 | `loop-first-task` | `loop-typed-task` from fresh sharing settings, as on a new Mac: the typed task runs to Done with no app chosen and the whole screen not shared, and every picture FlyHigh sent shows the fixture alone, the menu bar black (FLY-58) |
 | `loop-real-model` | `loop-bench` with GPT-6.1 Terra and with Gemini 4 Hydrogen, three tasks each, all finished. Only with `FLYHIGH_LIVE=1`: it bills our keys, which reach the guest from Doppler on standard input |
+| `loop-permission-prompt` | A real permission prompt (the camera alert) comes in the middle of a typed task, while the stand-in model holds its last line: the command bar says macOS asks, with the prompt's own first line; no click or key reaches the fixture or the prompt and the model is not asked while it is up; once its process is ended the model is asked again with a new frame and the note that the user answered, and the task finishes. A second task holds shift when the prompt comes and is stopped with Cancel: shift is let go, nothing is clicked and the model is asked nothing more. Each failure names its part |
 | `loop-question-due` | With macOS's screen recording question falling due while FlyHigh runs, a task typed with spaces stays in the command bar letter for letter, with no alert and no System Settings; once sent, macOS asks before FlyHigh acts and nothing reaches the fixture; once answered, the task is carried out and FlyHigh notes that macOS asked (FLY-57) |
 | `loop-typed-task` | A task typed into FlyHigh's command bar on the guest's keyboard is carried out on the fixture, sharing the whole screen: the fixture reports Submit pressed with the task's words, the bar says done, and the pictures FlyHigh sent show the menu bar. The model is `flyhigh-scripted-model`, a stand-in Chat Completions server, which keeps each picture (`frame-N.jpg`). The task is recorded as `task.mov` |
 | `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
