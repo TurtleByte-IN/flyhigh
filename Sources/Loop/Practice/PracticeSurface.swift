@@ -64,6 +64,8 @@ public struct PracticeEyes: Eyes {
     }
 
     public var ownWindowsHidden: Bool { true }
+    /// The practice never records the screen, so macOS's screen recording question never comes of it.
+    public var questionMayBeDue: Bool { false }
 
     public func open(longEdge: @Sendable (Int, Int, Int) -> Int) async throws(EyesError) {}
 
