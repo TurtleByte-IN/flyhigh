@@ -518,6 +518,13 @@ public actor TaskLoop {
                 liveMap: lines, confirmed: task.confirmed, heldKeys: task.held,
                 clock: TurnClock(now: Date(), monotonicSeconds: Self.seconds(.now), roundTripMilliseconds: task.roundTrip)
             )
+            // Stop or Pause may have come while the frame was taken: there is no running reply
+            // for them to drop yet, so a reply asked for now would be waited on for good.
+            if interrupt != nil {
+                _ = await parts.hands.finishReply()
+                if interrupt == .stopped || stopControl.stopped != nil { return .stopped }
+                continue
+            }
             let replies: AsyncThrowingStream<ModelEvent, any Error>
             if let reply = spoken, let listening = engine as? any ListeningEngine {
                 // The engine is already replying; it learns what ran since its last reply.
