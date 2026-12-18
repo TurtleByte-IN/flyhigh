@@ -78,6 +78,34 @@ private final class FloatingPanel: NSPanel {
     var draft = ""
     private(set) var state: CommandState = .hidden
     private(set) var displayed: CommandState = .hidden
+    private(set) var voice: VoiceQueue?
+    @ObservationIgnored private var receiptTimer: Task<Void, Never>?
+
+    /// The loop owns the microphone and quiet period. Only the acknowledgements expire here.
+    func showVoiceQueue(current: String?, waiting: [String], corrected: Bool = false, listening: Bool = true) {
+        guard listening || current != nil || !waiting.isEmpty else {
+            clearVoice()
+            return
+        }
+        var snapshot = voice ?? VoiceQueue()
+        let added = waiting.count > snapshot.waiting.count
+        snapshot.update(current: current, waiting: waiting, corrected: corrected)
+        voice = snapshot
+        if listening || !waiting.isEmpty { leaving?.cancel() }
+        guard added || corrected else { return }
+        receiptTimer?.cancel()
+        receiptTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(corrected ? 1800 : 1200))
+            guard !Task.isCancelled else { return }
+            self?.voice?.receipt = nil
+        }
+    }
+
+    private func clearVoice() {
+        receiptTimer?.cancel()
+        receiptTimer = nil
+        voice = nil
+    }
     private(set) var reveal: CGFloat = 0
     private(set) var editorWidth = ComposerLayout.narrow
     private var targetWidth = ComposerLayout.narrow
@@ -204,7 +232,7 @@ private final class FloatingPanel: NSPanel {
 
     var canCompose: Bool {
         switch state {
-        case .working, .paused, .confirm, .listening: false
+        case .working, .paused, .confirm, .confirmSend, .listening: false
         default: true
         }
     }
@@ -255,7 +283,7 @@ private final class FloatingPanel: NSPanel {
         switch state {
         case .hidden: show(.typing)
         case .working: shrink()
-        case .paused, .confirm: panel.orderFrontRegardless()
+        case .paused, .confirm, .confirmSend: panel.orderFrontRegardless()
         case .listening: cancel()
         default: show(.hidden)
         }
@@ -267,6 +295,7 @@ private final class FloatingPanel: NSPanel {
         leaving?.cancel()
         leaving = nil
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if next == .typing || next == .hidden { clearVoice() }
         if next == .hidden {
             guard state != .hidden else { return }
             state = .hidden
@@ -338,7 +367,7 @@ private final class FloatingPanel: NSPanel {
             BarTiming.note(.shown)
             if next == .typing, panel.isKeyWindow, editorHasKeyboard { BarTiming.note(.takesKeys) }
         }
-        if briefly {
+        if briefly, voice == nil {
             leaving = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: BarPresence.readingTime)
                 guard let self, !Task.isCancelled, state == next else { return }
@@ -517,6 +546,14 @@ private struct Pill: View {
             switch bar.displayed {
             case .hidden: EmptyView()
             case .typing: composer
+            case .confirmSend(let recipient):
+                voicePane(bar.voice ?? VoiceQueue(), sending: true) {
+                    message(recipient.map { String(localized: "Send to \($0)?") } ?? String(localized: "Send this message?"))
+                    cancel
+                    Button("Send") { bar.driver?.confirmNow() }
+                }
+            case _ where bar.voice != nil:
+                if let voice = bar.voice { spoken(voice) }
             case .listening(let phrase): listening(phrase)
             default:
                 TaskRow(maximumHeight: rowHeight) {
@@ -593,6 +630,117 @@ private struct Pill: View {
         return Int((rect.height / advance).rounded())
     }
 
+    private var accent: Color {
+        scheme == .dark ? Color(red: 0.77, green: 0.81, blue: 1) : .current
+    }
+
+    private var stopVoice: some View {
+        Button("Stop and clear all", systemImage: "stop.fill") { bar.cancel() }
+            .labelStyle(.iconOnly).buttonStyle(FlightAction())
+    }
+
+    @ViewBuilder private func spoken(_ voice: VoiceQueue) -> some View {
+        if case .listening = bar.displayed, voice.current == nil, voice.waiting.isEmpty {
+            HStack(spacing: 8) {
+                Circle().fill(accent).frame(width: 6, height: 6)
+                Text(voice.isQuiet ? "Still listening" : "Listening").font(.system(size: 11, weight: .semibold))
+                Spacer(minLength: 0)
+                stopVoice
+            }
+            .padding(.leading, 12).padding(.trailing, 6).frame(width: 156, height: 36)
+            .modifier(PillSurface())
+        } else {
+            voicePane(voice) {
+                if let label = voice.lastCommand { message(label) }
+                switch bar.displayed {
+                case .working, .listening:
+                    if !compact { shrinkButton }
+                    pause
+                    if compact { expandButton }
+                case .paused: Button("Resume") { bar.driver?.resume() }
+                case .confirm: countdown; nowButton
+                case .error: Button("Try again") { bar.run() }
+                case .missingKey: Button("Add key") { bar.openModels?() }
+                default: EmptyView()
+                }
+                stopVoice
+            }
+        }
+    }
+
+    private func voicePane<Line: View>(_ voice: VoiceQueue, sending: Bool = false,
+                                      @ViewBuilder line: () -> Line) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image("MenuBarQuill").resizable().scaledToFit().frame(width: 18, height: 18)
+                    .foregroundStyle(accent).accessibilityHidden(true)
+                line()
+            }.frame(minHeight: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                if !sending {
+                    voiceDetail(voice).padding(.top, 2).padding(.bottom, 4)
+                }
+                if !voice.waiting.isEmpty {
+                    Divider().padding(.vertical, 4)
+                    HStack {
+                        Text("Up next · \(voice.waiting.count)")
+                        Spacer()
+                        if voice.receipt == .queued { Label("Queued", systemImage: "checkmark") }
+                    }.foregroundStyle(accent)
+                    ForEach(voice.waiting.indices, id: \.self) { index in
+                        let received = voice.receipt == .queued && index == voice.waiting.count - 1
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            Text("\(index + 1)").monospacedDigit().foregroundStyle(accent)
+                                .frame(minWidth: 18, alignment: .leading)
+                            Text(voice.waiting[index]).font(.system(size: 12, weight: received ? .semibold : .medium))
+                                .foregroundStyle(received ? accent : Color.secondary)
+                        }.padding(.vertical, 3)
+                    }
+                }
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.leading, 24).padding(.trailing, 6)
+        }
+        .padding(6).padding(.leading, 6)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: sending ? ComposerLayout.wide : compact ? 264 : voiceWidth(voice), alignment: .leading)
+        .modifier(PillSurface())
+    }
+
+    private func voiceWidth(_ voice: VoiceQueue) -> CGFloat {
+        let font = ComposerLayout.font
+        func width(_ text: String) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font]).width
+        }
+        var needed = width(voice.lastCommand ?? "") + 144
+        if needed < ComposerLayout.wide {
+            for command in voice.waiting {
+                needed = max(needed, width(command) + 66)
+                if needed >= ComposerLayout.wide { break }
+            }
+        }
+        return min(ComposerLayout.wide, max(360, ceil(needed)))
+    }
+
+    @ViewBuilder private func voiceDetail(_ voice: VoiceQueue) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            switch bar.displayed {
+            case .paused: Text("You took over")
+            case .confirm(let prompt, _): message(prompt)
+            case .error(let reason): message(reason)
+            case .finished(let result): message(result)
+            default: EmptyView()
+            }
+        }.font(.system(size: 13, weight: .semibold))
+        if case .listening = bar.displayed {
+            Text("Working").foregroundStyle(.secondary)
+        } else if voice.receipt == .updated, case .working = bar.displayed {
+            Label("Updated", systemImage: "checkmark").foregroundStyle(accent)
+        } else {
+            status.foregroundStyle(.secondary)
+        }
+    }
+
     private func listening(_ phrase: String) -> some View {
         VStack(spacing: -6) {
             Button { bar.run() } label: {
@@ -615,7 +763,7 @@ private struct Pill: View {
     @ViewBuilder private var status: some View {
         HStack(spacing: 6) {
             switch bar.displayed {
-            case .hidden, .typing, .listening: EmptyView()
+            case .hidden, .typing, .listening, .confirmSend: EmptyView()
             case .working(let text, _):
                 if reduced { Image(systemName: "clock") } else { ProgressView().controlSize(.small) }
                 if text.isEmpty { Text("Working") } else { message(text) }
@@ -642,17 +790,16 @@ private struct Pill: View {
 
     @ViewBuilder private var controls: some View {
         switch bar.displayed {
-        case .hidden, .typing, .listening: EmptyView()
+        case .hidden, .typing, .listening, .confirmSend: EmptyView()
         case .working(_, true):
             Text("Working…")
             Spacer()
             pause
-            Button("Expand", systemImage: "arrow.up.left.and.arrow.down.right") { bar.shrink() }
-                .labelStyle(.iconOnly).buttonStyle(FlightAction())
+            expandButton
         case .working(_, false):
             Text("Working…")
             Spacer()
-            Button("Shrink", systemImage: "arrow.down.right.and.arrow.up.left") { bar.shrink() }.labelStyle(.iconOnly)
+            shrinkButton
             pause
             cancel
         case .paused:
@@ -662,13 +809,9 @@ private struct Pill: View {
             Button("Resume") { bar.driver?.resume() }
         case .confirm(let prompt, _):
             message(prompt)
-            TimelineView(.periodic(from: .now, by: 0.2)) { _ in
-                let seconds = bar.state.seconds(at: .now)
-                Text("\(seconds)s").monospacedDigit().frame(minWidth: 32)
-                    .accessibilityLabel("\(seconds) seconds remaining")
-            }
+            countdown
             cancel
-            Button("Now") { bar.driver?.confirmNow() }
+            nowButton
         case .finished(let result):
             Image(systemName: "checkmark").accessibilityLabel("Finished")
             message(result)
@@ -684,6 +827,25 @@ private struct Pill: View {
             Button("Open Settings") { bar.openModels?() }
             close
         }
+    }
+
+    private var countdown: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+            let seconds = bar.state.seconds(at: .now)
+            Text("\(seconds)s").monospacedDigit().frame(minWidth: 32)
+                .accessibilityLabel("\(seconds) seconds remaining")
+        }
+    }
+
+    private var nowButton: some View { Button("Now") { bar.driver?.confirmNow() } }
+
+    private var shrinkButton: some View {
+        Button("Shrink", systemImage: "arrow.down.right.and.arrow.up.left") { bar.shrink() }.labelStyle(.iconOnly)
+    }
+
+    private var expandButton: some View {
+        Button("Expand", systemImage: "arrow.up.left.and.arrow.down.right") { bar.shrink() }
+            .labelStyle(.iconOnly).buttonStyle(FlightAction())
     }
 
     private var pause: some View {

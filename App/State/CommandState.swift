@@ -33,10 +33,35 @@ struct ComposerLayout: Equatable {
     }
 }
 
+/// Labels only, never the body of a draft. A result can arrive after the running
+/// command leaves the snapshot, so keep its label until the next command.
+struct VoiceQueue {
+    enum Receipt { case queued, updated }
+    private(set) var current: String?
+    private(set) var lastCommand: String?
+    private(set) var waiting: [String] = []
+    var receipt: Receipt?
+    var isQuiet: Bool { current == nil && waiting.isEmpty && lastCommand != nil }
+
+    mutating func update(current: String?, waiting: [String], corrected: Bool) {
+        if corrected, current != nil {
+            receipt = .updated
+        } else if waiting.count > self.waiting.count {
+            receipt = .queued
+        } else if current != self.current || waiting != self.waiting {
+            receipt = nil
+        }
+        self.current = current
+        if let current { lastCommand = current }
+        self.waiting = waiting
+    }
+}
+
 enum CommandState: Equatable {
     case hidden, typing, listening(String)
     case working(String, compact: Bool), paused(String)
     case confirm(String, ContinuousClock.Instant)
+    case confirmSend(to: String?)
     case finished(String), error(String), missingKey
 
     mutating func updateStatus(_ status: String) {

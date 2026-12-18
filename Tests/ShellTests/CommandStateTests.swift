@@ -90,6 +90,32 @@ import Testing
     #expect(state.seconds(at: deadline.advanced(by: .seconds(1))) == 0)
 }
 
+@Test func voiceReceiptsDistinguishRepeatedTasksFromCorrectionsAndPromotion() {
+    var queue = VoiceQueue()
+    queue.update(current: "Open Mail", waiting: ["Read"], corrected: false)
+    #expect(queue.receipt == .queued)
+    queue.update(current: "Open Mail", waiting: ["Read", "Read"], corrected: false)
+    #expect(queue.waiting == ["Read", "Read"])
+    queue.update(current: "Open Notes", waiting: queue.waiting, corrected: true)
+    #expect(queue.receipt == .updated)
+    queue.update(current: nil, waiting: queue.waiting, corrected: false)
+    #expect(queue.lastCommand == "Open Notes")
+    #expect(queue.receipt == nil)
+    queue.update(current: "Read", waiting: ["Read"], corrected: false)
+    #expect(queue.receipt == nil)
+    queue.update(current: nil, waiting: [], corrected: false)
+    #expect(queue.isQuiet)
+}
+
+@Test func sendingCannotTurnIntoATimedConfirmation() {
+    var state = CommandState.confirmSend(to: nil)
+    state.updateStatus("Working")
+    state.resume()
+    state.shrink()
+    #expect(state == .confirmSend(to: nil))
+    #expect(!BarPresence.hidesWhenLeft(state))
+}
+
 @Test func restartOnlyAfterRecordingGrant() {
     #expect(SetupAccess(recordingAtLaunch: false, recording: true, accessibility: true).requiresRestart)
     #expect(!SetupAccess(recordingAtLaunch: false, recording: true, accessibility: true).ready)
