@@ -549,12 +549,16 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(engine.turns.withLock { $0.count } == 1)
         #expect(!harness.isOver)
 
+        let answered = Instant.now
         harness.around.answerPrompt()
         #expect(await harness.finished().last == .finished(summary: ""))
         // A new frame and a new map, and the model is told the user answered.
         let second = engine.turns.withLock { $0[1] }
         #expect(second.frame != nil)
         #expect(second.confirmed.contains { $0.result.contains("the user answered it") })
+        // That frame arrived after the prompt was gone: the newest one may still show it.
+        let after = harness.eyes.state.withLock { $0.afters.last } ?? nil
+        #expect(after.map { $0 >= answered } == true)
     }
 
     @Test func aPromptThatCannotBeRuledOutHaltsToo() async throws {

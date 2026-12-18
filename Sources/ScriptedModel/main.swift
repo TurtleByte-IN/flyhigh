@@ -6,9 +6,19 @@
 //
 // - A turn that holds "Request: Type <text> into the field" clicks the first text field of the
 //   live map, types <text> and clicks the button named Submit.
+// - A turn that holds "Request: Hold shift in the field" clicks the field, holds shift and
+//   clicks Submit.
+// - A turn that says the user answered a permission prompt clicks Submit: the task carries on.
+//   Until Submit is in the live map, which follows the app in front, it waits and looks again:
+//   macOS gives the keyboard back to the app a prompt took it from a moment later.
 // - Any other turn ends the task: "done".
 // - A task whose request starts with "chatter" is answered in plain words, never commands, on
 //   every turn: FlyHigh gives up on it as a model that does not answer in commands.
+//
+// With `--hold FILE`, the reply to a request stops before its last line until FILE exists: the
+// lines before it have reached FlyHigh, and a check can change the screen meanwhile
+// (Scripts/vm-checks/loop-permission-prompt). With `--frames DIR` each request's frame and text
+// are saved there as frame-N.jpg and request-N.txt.
 //
 // It uses plain sockets, so it needs no network framework and no key.
 
@@ -17,15 +27,17 @@ import Foundation
 import ImageIO
 
 let usage = """
-    usage: flyhigh-scripted-model [--port N] [--frames DIR]
+    usage: flyhigh-scripted-model [--port N] [--hold FILE] [--frames DIR]
 
     Serves http://127.0.0.1:<port>/v1/chat/completions (default port 18080) until it is ended.
-    Prints one line per request: what it answered. With --frames, also saves the picture of
+    Prints one line per request: what it answered, and whether a frame and the note that a
+    permission prompt was answered came with it. With --frames, also saves the picture of
     the screen each request carried into DIR, and prints whether its top strip, where the
     menu bar is, is black: it is only when FlyHigh shares one app and not the whole screen.
     """
 
 var port: UInt16 = 18080
+var holdFile: String?
 var framesFolder: URL?
 var arguments = CommandLine.arguments.dropFirst()
 while let flag = arguments.popFirst() {
@@ -33,6 +45,9 @@ while let flag = arguments.popFirst() {
     case "--port":
         guard let value = arguments.popFirst().flatMap(UInt16.init) else { fail(usage) }
         port = value
+    case "--hold":
+        guard let value = arguments.popFirst() else { fail(usage) }
+        holdFile = value
     case "--frames":
         guard let value = arguments.popFirst() else { fail(usage) }
         framesFolder = URL(fileURLWithPath: value, isDirectory: true)
@@ -86,34 +101,71 @@ func fail(_ message: String) -> Never {
     print("frame \(framesSaved): top strip \(bright ? "not black" : "black")")
 }
 
+/// What the loop's note says once the user has answered a permission prompt (Sources/Loop).
+let promptAnswered = "macOS asked the user for a permission and the user answered it."
+
+/// One answer: its command lines, and whether to hold before the last one.
+struct Answer {
+    var lines: [String]
+    var holds = false
+    var framed = false
+    var noted = false
+}
+
+var requests = 0
+/// A permission prompt was answered and Submit has not been clicked since.
+var lookingForSubmit = false
+
 /// The command lines to answer one request with.
-func reply(to body: Data) -> [String] {
+@MainActor func reply(to body: Data) -> Answer {
     guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
           let messages = json["messages"] as? [[String: Any]],
           let last = messages.last(where: { $0["role"] as? String == "user" })
-    else { return ["done"] }
-    func words(of message: [String: Any]) -> String {
+    else { return Answer(lines: ["done"]) }
+    func text(of message: [String: Any]) -> String {
         (message["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
     }
-    if messages.contains(where: { words(of: $0).lowercased().contains("request: chatter") }) {
-        return ["I would rather talk about it."]
+    if messages.contains(where: { text(of: $0).lowercased().contains("request: chatter") }) {
+        return Answer(lines: ["I would rather talk about it."])
     }
-    let text = words(of: last)
+    let parts = last["content"] as? [[String: Any]] ?? []
+    let text = text(of: last)
     let lines = text.split(separator: "\n").map(String.init)
 
-    guard let request = lines.first(where: { $0.hasPrefix("Request: ") }),
-          let typed = request.range(of: "Request: Type "),
-          let into = request.range(of: " into the field", range: typed.upperBound..<request.endIndex)
-    else { return ["done"] }
-    let words = String(request[typed.upperBound..<into.lowerBound])
+    var answer = Answer(lines: ["done"])
+    answer.noted = text.contains(promptAnswered)
+    try? framesFolder.map { try Data(text.utf8).write(to: $0.appendingPathComponent("request-\(requests).txt")) }
+    answer.framed = parts.contains { $0["image_url"] != nil }
 
     func id(_ matches: (String) -> Bool) -> String? {
         lines.first(where: { $0.hasPrefix("#") && matches($0) })?.split(separator: " ").first.map(String.init)
     }
-    guard let field = id({ $0.contains(" field ") && !$0.contains(" secure") }),
-          let button = id({ $0.contains(" button \"Submit\"") })
-    else { return ["say The field and the Submit button are not in the live map.", "done"] }
-    return ["click \(field)", "text \(words)", "click \(button)"]
+    let field = id({ $0.contains(" field ") && !$0.contains(" secure") })
+    let button = id({ $0.contains(" button \"Submit\"") })
+    let request = lines.first(where: { $0.hasPrefix("Request: ") })
+
+    if request != nil { lookingForSubmit = false }
+    if let request, let typed = request.range(of: "Request: Type "),
+       let into = request.range(of: " into the field", range: typed.upperBound..<request.endIndex) {
+        let words = String(request[typed.upperBound..<into.lowerBound])
+        guard let field, let button else {
+            answer.lines = ["say The field and the Submit button are not in the live map.", "done"]
+            return answer
+        }
+        answer.lines = ["click \(field)", "text \(words)", "click \(button)"]
+        answer.holds = holdFile != nil
+    } else if request == "Request: Hold shift in the field" {
+        guard let field, let button else {
+            answer.lines = ["say The field and the Submit button are not in the live map.", "done"]
+            return answer
+        }
+        answer.lines = ["click \(field)", "hold shift", "click \(button)"]
+        answer.holds = holdFile != nil
+    } else if answer.noted || lookingForSubmit {
+        lookingForSubmit = button == nil
+        answer.lines = [button.map { "click \($0)" } ?? "sleep 300"]
+    }
+    return answer
 }
 
 func chunk(_ object: [String: Any]) -> String {
@@ -143,31 +195,48 @@ func chunk(_ object: [String: Any]) -> String {
         body.append(contentsOf: buffer[0..<count])
     }
 
-    var response: String
+    /// False once FlyHigh has dropped the connection, as it does when it ends a reply early.
+    func send(_ text: String) -> Bool {
+        let bytes = Array(text.utf8)
+        var sent = 0
+        while sent < bytes.count {
+            let count = bytes[sent...].withUnsafeBufferPointer { write(connection, $0.baseAddress, $0.count) }
+            guard count > 0 else { return false }
+            sent += count
+        }
+        return true
+    }
+
     if head.hasPrefix("GET ") {
         let models = #"{"object":"list","data":[{"id":"scripted","object":"model"}]}"#
-        response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(models.utf8.count)\r\nConnection: close\r\n\r\n\(models)"
-    } else {
-        keepFrame(of: body)
-        let lines = reply(to: body)
-        print("answered: \(lines.joined(separator: " | "))")
-        response = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
-        for line in lines {
-            response += chunk(["choices": [["index": 0, "delta": ["content": line + "\n"]]]])
+        _ = send("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(models.utf8.count)\r\nConnection: close\r\n\r\n\(models)")
+        return
+    }
+    requests += 1
+    keepFrame(of: body)
+    let answer = reply(to: body)
+    print("request \(requests): frame \(answer.framed ? "yes" : "no"), prompt answered \(answer.noted ? "yes" : "no"), at \(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))")
+    print("answered: \(answer.lines.joined(separator: " | "))")
+    guard send("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
+    else { return }
+    for (index, line) in answer.lines.enumerated() {
+        if answer.holds, index == answer.lines.count - 1, let holdFile {
+            print("holding before: \(line)")
+            while !FileManager.default.fileExists(atPath: holdFile) { usleep(50_000) }
+            try? FileManager.default.removeItem(atPath: holdFile)
+            print("released")
         }
-        response += chunk(["choices": [["index": 0, "delta": [String: Any](), "finish_reason": "stop"]]])
-        response += "data: [DONE]\n\n"
+        guard send(chunk(["choices": [["index": 0, "delta": ["content": line + "\n"]]]])) else {
+            print("dropped by FlyHigh before: \(line)")
+            return
+        }
     }
-    let bytes = Array(response.utf8)
-    var sent = 0
-    while sent < bytes.count {
-        let count = bytes[sent...].withUnsafeBufferPointer { write(connection, $0.baseAddress, $0.count) }
-        guard count > 0 else { return }
-        sent += count
-    }
+    _ = send(chunk(["choices": [["index": 0, "delta": [String: Any](), "finish_reason": "stop"]]]) + "data: [DONE]\n\n")
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)
+// A write to a connection FlyHigh has closed must not end the server.
+signal(SIGPIPE, SIG_IGN)
 let listener = socket(AF_INET, SOCK_STREAM, 0)
 guard listener >= 0 else { fail("could not open a socket") }
 var reuse: Int32 = 1
