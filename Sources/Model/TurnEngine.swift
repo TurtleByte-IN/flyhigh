@@ -303,7 +303,7 @@ public final class TurnEngine: ModelEngine, Sendable {
         case let error as KeyStoreError:
             .failed(error.description)
         default:
-            .failed(Wire.scrub(error.localizedDescription, key: key))
+            ModelError.reaching(error, key: key) ?? .failed(Wire.scrub(error.localizedDescription, key: key))
         }
     }
 

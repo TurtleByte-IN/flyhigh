@@ -111,6 +111,8 @@ extension TaskFailure {
             self.init(.provider, "The provider reported an error: \(message)")
         case .interrupted:
             self.init(.network, "The connection to the model broke off. Check your internet connection and try again.")
+        case .unreachable:
+            self.init(.network, "FlyHigh could not reach the model. Check your internet connection and try again.")
         case .unknownProvider(let name):
             self.init(.setting, "FlyHigh does not know the provider \"\(name)\". Choose a model in Settings.")
         case .unsupportedEngine:

@@ -213,6 +213,9 @@ public enum ModelError: Error, Equatable, Sendable {
     case failed(String)
     /// The stream stopped before the provider said the reply was complete.
     case interrupted
+    /// The provider could not be reached: no network, the connection refused, a name that does
+    /// not resolve, no answer in time. The text is the system's, scrubbed.
+    case unreachable(String)
     /// OpenAI runs on a ChatGPT plan and nobody is signed in, or the sign-in stopped working.
     /// The person has to sign in again (`ChatGPTPlan.startSignIn`).
     case planSignInNeeded
@@ -234,6 +237,14 @@ extension ModelError {
         case "subscription_sharing_invalid_user": .planSignInNeeded
         default: nil
         }
+    }
+
+    /// The error a request failed with, as `unreachable` when the provider could not be reached
+    /// at all or the connection broke off on the network; `nil` for any other error.
+    static func reaching(_ error: any Error, key: String?) -> ModelError? {
+        let error = error as NSError
+        guard error.domain == NSURLErrorDomain else { return nil }
+        return .unreachable(Wire.scrub(error.localizedDescription, key: key))
     }
 }
 

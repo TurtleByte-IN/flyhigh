@@ -14,4 +14,10 @@ import Model
     #expect(!TaskFailure.Kind.notCommands.needsPerson)
     #expect(!TaskFailure.Kind.appQuit.needsPerson)
     #expect(!TaskFailure.Kind.tooLong.needsPerson)
+
+    // An unreachable model is a network failure, which goes; a refusal from the provider stays.
+    let unreachable = TaskFailure(ModelError.unreachable("Could not connect to the server."))
+    #expect(unreachable.kind == .network)
+    #expect(!unreachable.kind.needsPerson)
+    #expect(TaskFailure(ModelError.failed("overloaded")).kind.needsPerson)
 }

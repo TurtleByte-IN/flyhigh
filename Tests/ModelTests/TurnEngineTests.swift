@@ -147,6 +147,27 @@ import Testing
         }
     }
 
+    @Test(arguments: [URLError.Code.cannotConnectToHost, .notConnectedToInternet, .timedOut])
+    func aProviderThatCannotBeReachedIsUnreachableNotAProviderError(_ code: URLError.Code) async throws {
+        let transport = ScriptedTransport(.unreachable(code), .unreachable(code))
+        do {
+            _ = try await collect(try engine(.terra, transport).respond(to: TurnInput(instruction: "go")))
+            Issue.record("the reply did not fail")
+        } catch let error as ModelError {
+            guard case .unreachable = error else { Issue.record("\(code.rawValue) became \(error)"); return }
+        }
+    }
+
+    @Test func anErrorTheProviderSendsStaysTheProvidersAfterARetry() async throws {
+        let transport = ScriptedTransport(.unreachable(.timedOut), .answer(status: 401, body: #"{"error":{"message":"bad key"}}"#))
+        do {
+            _ = try await collect(try engine(.terra, transport).respond(to: TurnInput(instruction: "go")))
+            Issue.record("the reply did not fail")
+        } catch let error as ModelError {
+            guard case .rejected(401, _) = error else { Issue.record("a refused key became \(error)"); return }
+        }
+    }
+
     // MARK: Keys and errors
 
     @Test func aMissingKeyIsReportedWithoutAskingTheProvider() async throws {

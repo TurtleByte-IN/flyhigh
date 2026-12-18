@@ -6,7 +6,8 @@
 # 3. Escape on an empty bar closes it; Escape with text empties the field first;
 # 4. a click elsewhere closes the bar, and the text typed comes back when it opens again;
 # 5. a typed task runs to Done, the bar shows it, then goes by itself;
-# 6. a failure the person can only read (the model answers in no commands) goes by itself;
+# 6. a failure the person can only read (the model answers in no commands, or cannot be
+#    reached) goes by itself;
 # 7. a failure the person must act on (no key saved) stays, until Control+Space dismisses it.
 # Steps 5 and 6 talk to flyhigh-scripted-model, as loop-typed-task does; step 7 to FlyHigh's
 # default model, for which the guest has no key.
@@ -51,8 +52,9 @@ open_bar() {
 	within 5 bars_shown 1 || { guest_screenshot "$1-not-open"; fail "Control+Space did not open the command bar ($1)"; }
 	sleep 1
 }
-# Uses the model named by $1: "scripted" (the stand-in at $port) or "default" (FlyHigh's own
-# default, for which the guest has no key). Restarts FlyHigh to read it.
+# Uses the model named by $1: "scripted" (the stand-in at $port), "nowhere" (a port nobody
+# listens on) or "default" (FlyHigh's own default, for which the guest has no key). Restarts
+# FlyHigh to read it.
 use_model() {
 	guest_quit FlyHigh
 	gone() { ! guest /usr/bin/pgrep -qx FlyHigh; }
@@ -60,8 +62,9 @@ use_model() {
 	case "$1" in
 	default) guest_sh "defaults delete $domain flyhigh.model.settings >/dev/null 2>&1; true" ;;
 	*)
-		local settings
-		settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
+		local settings at=$port
+		[ "$1" = nowhere ] && at=$((port + 1))
+		settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$at" | xxd -p | tr -d '\n')
 		guest /usr/bin/defaults write "$domain" flyhigh.model.settings -data "$settings"
 		;;
 	esac
@@ -175,6 +178,16 @@ guest_screenshot chatter
 took=$(goes_after) || { guest_screenshot chatter-stays; fail "a failure the person can only read stayed on screen"; }
 [ "$took" -ge $((reading - 2)) ] || fail "the failure went after ${took}s, before it could be read"
 echo "The model answered in no commands; the bar said so, and went by itself after about ${took}s."
+
+echo "== 6b. A model that cannot be reached"
+use_model nowhere
+open_bar nowhere
+type_words "open notes"
+guest_keys return
+within 10 bars_shown 1 || fail "the bar went before it said why the task failed"
+guest_screenshot nowhere
+took=$(goes_after) || { guest_screenshot nowhere-stays; fail "a model that cannot be reached stayed on screen as if the person had to act"; }
+echo "The model could not be reached; the bar said so, and went by itself after about ${took}s."
 
 echo "== 7. A failure to act on"
 use_model default
