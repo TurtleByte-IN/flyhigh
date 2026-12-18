@@ -1,8 +1,8 @@
 import CommonCrypto
 import Foundation
 
-/// The few messages of the RFB (VNC) protocol needed to press keys: RFC 6143, sections 7.1 to
-/// 7.3 (handshake), 7.2.2 (VNC authentication) and 7.5.4 (KeyEvent).
+/// The few messages of the RFB (VNC) protocol needed to press keys and click: RFC 6143, sections
+/// 7.1 to 7.3 (handshake), 7.2.2 (VNC authentication), 7.5.4 (KeyEvent) and 7.5.5 (PointerEvent).
 enum RFB {
     static let version = Data("RFB 003.008\n".utf8)
 
@@ -35,6 +35,14 @@ enum RFB {
     static func keyEvent(keysym: UInt32, down: Bool) -> Data {
         var message = Data([4, down ? 1 : 0, 0, 0])
         withUnsafeBytes(of: keysym.bigEndian) { message.append(contentsOf: $0) }
+        return message
+    }
+
+    /// The pointer at a pixel of the display, with the left button down or up.
+    static func pointerEvent(x: UInt16, y: UInt16, buttonDown: Bool) -> Data {
+        var message = Data([5, buttonDown ? 1 : 0])
+        withUnsafeBytes(of: x.bigEndian) { message.append(contentsOf: $0) }
+        withUnsafeBytes(of: y.bigEndian) { message.append(contentsOf: $0) }
         return message
     }
 }
