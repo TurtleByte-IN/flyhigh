@@ -18,13 +18,14 @@ let usage = """
     A chord is modifiers and one key joined by +: ctrl+space, cmd+q, shift+a, return, f5.
     Modifiers: ctrl, shift, cmd. Keys: a printable ASCII character, space, return, tab, escape,
     delete, left, right, up, down, f1 to f12.
-    A click is click@X,Y: the pointer moves to that pixel of the display, then the left button
-    goes down and up there.
+    A click is click@X,Y, the place as fractions of the display's width and height, from its
+    top left (click@0.5,0.5 is its middle): the pointer moves there, then the left button goes
+    down and up there.
     """
 
 enum Step {
     case chord(Chord)
-    case click(x: UInt16, y: UInt16)
+    case click(x: Double, y: Double)
 
     init(_ text: String) throws(Chord.ParseError) {
         guard text.hasPrefix("click@") else {
@@ -32,8 +33,9 @@ enum Step {
             return
         }
         let parts = text.dropFirst("click@".count).split(separator: ",")
-        guard parts.count == 2, let x = UInt16(parts[0]), let y = UInt16(parts[1]) else {
-            throw Chord.ParseError(description: "\"\(text)\" is not click@X,Y")
+        guard parts.count == 2, let x = Double(parts[0]), let y = Double(parts[1]),
+              (0...1).contains(x), (0...1).contains(y) else {
+            throw Chord.ParseError(description: "\"\(text)\" is not click@X,Y with X and Y from 0 to 1")
         }
         self = .click(x: x, y: y)
     }
@@ -80,7 +82,9 @@ do {
 
     // ClientInit: share the display. ServerInit: its size and pixel format (20 bytes), then its name.
     try connection.send(Data([1]))
-    _ = try connection.receive(20)
+    let display = Array(try connection.receive(20))
+    let width = Double(UInt16(display[0]) << 8 | UInt16(display[1]))
+    let height = Double(UInt16(display[2]) << 8 | UInt16(display[3]))
     _ = try connection.receive(Int(try connection.receiveUInt32()))
 
     for step in steps {
@@ -94,7 +98,9 @@ do {
                 try connection.send(RFB.keyEvent(keysym: keysym, down: false))
                 usleep(40_000)
             }
-        case .click(let x, let y):
+        case .click(let fractionX, let fractionY):
+            let x = UInt16(min(width - 1, (fractionX * width).rounded(.down)))
+            let y = UInt16(min(height - 1, (fractionY * height).rounded(.down)))
             // Move first, as a hand does: a menu highlights the item under the pointer on moving.
             try connection.send(RFB.pointerEvent(x: x, y: y, buttonDown: false))
             usleep(100_000)

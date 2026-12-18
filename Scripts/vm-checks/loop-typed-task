@@ -87,7 +87,6 @@ guest /usr/bin/osascript \
 	-e 'click menu bar item 1 of menu bar 2' \
 	-e 'click menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
 	-e 'end tell' >/dev/null || fail "the feather menu's \"Type a command\" could not be chosen"
-sleep 1
 # shellcheck disable=SC2046
 guest_keys $(chords "$task")
 guest_screenshot typed

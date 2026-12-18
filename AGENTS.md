@@ -1518,7 +1518,7 @@ has no check. It runs on this Mac and reaches into the guest with the helpers of
 |---|---|
 | `guest <command>` | Runs a command in the guest's logged-in session: it can open windows, post input and record the screen |
 | `guest_sh '<script>'` | The same for a shell script |
-| `guest_keys ctrl+space` | Presses keys on the guest's own keyboard, from outside; the only way to fire a global shortcut. `click@X,Y` clicks the guest's own pointer at that pixel of its display |
+| `guest_keys ctrl+space` | Presses keys on the guest's own keyboard, from outside; the only way to fire a global shortcut. `click@X,Y` clicks the guest's own pointer, X and Y fractions of its display from the top left |
 | `guest_screenshot <name>` | Saves a picture of the guest's screen into the check's results |
 | `within <seconds> <command>` | Runs a command until it succeeds |
 | `drive <command> …` | Runs `flyhigh-vm-drive` in the guest: works an app the way FlyHigh's loop will (below) |

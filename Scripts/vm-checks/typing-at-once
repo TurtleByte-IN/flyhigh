@@ -59,18 +59,20 @@ type_a_command() {
 		-e 'end tell' >/dev/null || fail "the feather menu's \"Type a command\" could not be chosen ($1)"
 }
 # The same chosen with the pointer, as a person does it: the menu is opened, then the item is
-# clicked with the guest's own pointer. Clicks are in pixels: the guest's display is 1024 by 768
-# points at 2x.
+# clicked with the guest's own pointer, at its middle as a fraction of the display.
 click_type_a_command() {
-	local item
+	local item screen
+	screen="$(guest /usr/bin/osascript -l JavaScript \
+		-e 'ObjC.import("AppKit"); var s = $.NSScreen.screens.objectAtIndex(0).frame.size; s.width + "," + s.height')" \
+		|| fail "the guest's display size could not be read ($1)"
 	item="$(guest /usr/bin/osascript \
 		-e 'tell application "System Events" to tell process "FlyHigh"' \
 		-e 'click menu bar item 1 of menu bar 2' \
 		-e 'set {x, y} to position of menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
 		-e 'set {w, h} to size of menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
-		-e 'return (((x + w div 2) * 2) as text) & "," & (((y + h div 2) * 2) as text)' \
+		-e 'return ((x + w / 2) as text) & "," & ((y + h / 2) as text)' \
 		-e 'end tell')" || fail "the feather menu could not be opened ($1)"
-	guest_keys "click@$item"
+	guest_keys "$(awk -F, -v s="$screen" 'BEGIN { split(s, d, ",") } { printf "click@%.5f,%.5f", $1 / d[1], $2 / d[2] }' <<<"$item")"
 }
 click_field() {
 	reply "$1-click" --app "$domain" 'click {button:Ask FlyHigh}'
