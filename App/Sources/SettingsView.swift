@@ -31,6 +31,9 @@ import UniformTypeIdentifiers
     var tab = 0
     var step = 0
     var closeSetup: (() -> Void)?
+    /// Setup's sample apps, and who runs a practice task in them.
+    let practice = PracticeSample()
+    @ObservationIgnored weak var practiceDriver: (any PracticeDriver)?
     var resize: ((CGSize, Bool) -> Void)?
     var windowSize: CGSize {
         setup ? (step == 0 ? ShellResize.welcome : ShellResize.steps) : ShellResize.settings

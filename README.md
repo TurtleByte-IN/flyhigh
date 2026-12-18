@@ -7,7 +7,9 @@ no server of ours, nothing to pay us.
 **FlyHigh is early.** Type a task into the command bar, or press its microphone and say it,
 and FlyHigh carries it out in the app in front, with its own pointer, pausing before anything
 risky and stopping when you take over or say "stop". You can choose a model and connect a
-plan or verify a provider key. Setup includes practice tasks that change only the sample app.
+plan or verify a provider key. Setup ends with two practice tasks in a sample Reminders and a
+sample Mail: FlyHigh carries each out with your model and its own pointer, as it would a real
+task, and nothing but the sample can change.
 
 `make vm-test ARGS=overlay` tries FlyHigh's separate feather pointer and on-screen notes
 inside a virtual Mac. It types only in the guest, compares input times with and without

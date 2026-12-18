@@ -474,17 +474,50 @@ the indicator is on only while FlyHigh listens or carries out what it heard.
   shows the bar's error look pointing to System Settings. A speech model not on the Mac is
   fetched then too, with the bar's working line reading "Downloading the speech model".
 
-### What a second way in must implement
+### The practice tasks
 
-The practice tasks in setup (FLY-51) join the loop here. Nothing in `TaskLoop` assumes typed
-input or the turn-based engine.
+Setup's practice step shows two sample apps, Reminders and Mail, drawn in FlyHigh's own setup
+window. Their buttons ("Mark “Order prints” complete", "Draft a thank-you") start a task that
+the task loop carries out, as it carries out a typed one: the user's model and rules, Safety,
+FlyHigh's pointer and notes, the command bar with Pause, Cancel and Now. Only the eyes, hands
+and surroundings differ, `LoopParts.practice` (`Sources/Loop/Practice/`):
 
-- **A way in** calls `start(_ instruction:)` with the request's text, after `prepare()` when
-  it can open early, or `listen()` for a spoken one.
-- **The practice tasks** draw their sample app inside FlyHigh's setup window, which the
-  screen stream leaves out. They need `Eyes` that capture that window alone, and `HandsPort`
-  over a live map of that window, handed in as their own `LoopParts`; the loop itself needs
-  no change.
+- **Why parts of its own.** A real task never sees or touches FlyHigh's windows: the screen
+  stream leaves them out, and the live map maps other apps. Neither rule is loosened. The
+  practice parts know nothing but `PracticeSurface`, which setup's `PracticeSample`
+  (`App/Sources/PracticeSample.swift`) implements for the sample alone. Only
+  `TaskController.practice(_:)` makes them; a real task is always given the live parts.
+- **`PracticeEyes`** draws the sample's own view again with `ImageRenderer`, the sample alone
+  on an opaque ground, at the display's scale. Nothing is taken from the screen, so nothing
+  else can be in the picture; that is why it says `ownWindowsHidden`.
+- **`PracticeHands`** writes the sample's elements as live-map lines (`MapSnapshot.line`, the
+  same writer as the real map) and carries out lines on the sample: a click on an element is
+  handed to the sample, text goes to the element that has the keyboard, and FlyHigh's pointer
+  moves as Hands moves it (`CursorSpeed.seconds(toMove:)`), drawn by
+  `OverlayShowing.follow(_:)`. It posts no event and sends no accessibility action. A line
+  that would reach anything else (a point outside the sample, a key, a shortcut, `open`, the
+  wheel, a right click) fails with words that say so, and nothing happens, also when the
+  model answers wrongly.
+- **`PracticeSurroundings`** names the sample as the front app (`in.turtlebyte.flyhigh.practice`)
+  and the app under any point inside it. Prompts, notifications and permissions are the real
+  Mac's.
+- **What the model is asked**: "In the sample Reminders list, mark “Order prints” complete."
+  and "In the sample Mail draft to Mira, write: Thanks for reviewing the layouts, Mira!". A
+  sample counts as done (its caption says so, and Skip practice becomes Finish) when the task
+  finished and the sample shows what was asked.
+- **Which model.** The one setup's model step accepted, whatever it is: a key, a ChatGPT
+  plan, Claude Code, or a local model with no key. Nothing is sent before the person presses
+  a practice button. When the model cannot be reached, the command bar says why in its
+  designed error or Add key state, as for a real task.
+- **Stopping.** Back, Skip practice, Finish, the other sample's tab and closing setup stop a
+  practice task, and the bar goes away with it. Cancel and Escape twice stop it as a real
+  task; taking over or Pause hold it until Resume. Starting a real task stops a practice task,
+  and a practice task stops a real one: one task at a time.
+- **The look** of the practice step is as approved by Tilak on 18 December 2026, with the task
+  really running: the feather that used to fly in over the practice button is gone, because
+  FlyHigh's real pointer does the task; the command bar shows at the top during the task and
+  says Done after it; the practice button is greyed out while its task runs.
+- `make vm-test ARGS=practice-tasks` runs both tasks in the virtual Mac.
 
 ### How fast a turn is
 
@@ -1771,6 +1804,7 @@ was measured in the guest and is not a speed number.
 | `permission-prompts` | Sixteen permission prompts and the first opening of a downloaded app are raised, and for each: the watch names the expected process, its words are read, every action is refused, it stays unanswered, and nothing is reported once it is gone |
 | `permissions` | A new build keeps the Screen Recording and Accessibility grants of the guest |
 | `posted-shortcut` | Keys posted with FlyHigh's signed identity fire another app's global shortcut, FlyHigh's own Control+Space and the system's Spotlight (FLY-4) |
+| `practice-tasks` | Setup is clicked through to its practice step with a local model and no key, and both practice tasks are carried out by the task loop: the sample Reminders shows “Order prints” ticked and setup offers Finish, the sample Mail holds the thank-you. Each reply of `flyhigh-scripted-model` also holds a line that would reach outside the sample (open TextEdit, Command-Q): TextEdit never opens and FlyHigh keeps running. Pictures light and dark; the Reminders task is recorded as `practice.mov` |
 | `screen-recording-question` | From no record of macOS's screen recording question: setup's Screen Recording step brings it, and once it is answered setup has the keyboard again; a task typed afterwards stays in the command bar, letter for letter, with no alert and no System Settings; with the question due again (macOS's record gone, FlyHigh's own a month old) FlyHigh asks when it starts, before any task, and the next typed task stays in the bar. The typing part proves more once the task loop opens capture as the bar is typed into |
 | `settings-pages` | FlyHigh tells the page of System Settings, and an everyday page is open to it: the click on Appearance in the sidebar and on Dark. Privacy & Security is refused by every way in: the sidebar, a search result, a link given to `open`, a link typed, and at the first action after a link in another app opened it. `open` opens a link to a settings page, a file and a web address. A click by id on a text area that holds a link runs. Real clicks and typing; the page is read from outside FlyHigh |
 | `shortcut-handover` | `flyhigh-shortcut-check --handover`: FlyHigh starts 24 times (4 rounds of six ways it meets its helper) and the shortcut ends with it every time, within 3 seconds, and stays so. Presses nothing |

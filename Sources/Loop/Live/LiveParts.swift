@@ -26,21 +26,30 @@ extension LoopParts {
         eyes: ScreenEyes, hands: RealHands, showing: OverlayShowing, ears: RealEars? = nil,
         defaults: UserDefaults = .standard, keys: any ModelKeyStore = KeychainKeyStore()
     ) -> LoopParts {
+        LoopParts(
+            eyes: eyes, hands: hands, surroundings: RealSurroundings(), showing: showing,
+            rules: rules(defaults), model: model(defaults, keys: keys), ears: ears
+        )
+    }
+
+    /// The user's rules, read when a task starts.
+    static func rules(_ defaults: UserDefaults) -> @Sendable () -> any SafetyRules {
         // UserDefaults is safe to use from any thread; the type is just not marked so.
         nonisolated(unsafe) let defaults = defaults
-        return LoopParts(
-            eyes: eyes, hands: hands, surroundings: RealSurroundings(), showing: showing,
-            rules: { LocalRules(settings: .load(from: defaults)) },
-            model: {
-                let model = ModelSettings.load(from: defaults)
-                let hands = HandsSettings(defaults: defaults)
-                let identity = (try? JSONEncoder().encode(model)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-                return LoopModel(
-                    engine: try Engines.engine(settings: model, keys: keys),
-                    settings: LoopSettings(model: model, hands: hands), identity: "\(identity)|\(hands)"
-                )
-            },
-            ears: ears
-        )
+        return { LocalRules(settings: .load(from: defaults)) }
+    }
+
+    /// Whichever engine the model setting names, read when a task starts.
+    static func model(_ defaults: UserDefaults, keys: any ModelKeyStore) -> @Sendable () throws -> LoopModel {
+        nonisolated(unsafe) let defaults = defaults
+        return {
+            let model = ModelSettings.load(from: defaults)
+            let hands = HandsSettings(defaults: defaults)
+            let identity = (try? JSONEncoder().encode(model)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            return LoopModel(
+                engine: try Engines.engine(settings: model, keys: keys),
+                settings: LoopSettings(model: model, hands: hands), identity: "\(identity)|\(hands)"
+            )
+        }
     }
 }

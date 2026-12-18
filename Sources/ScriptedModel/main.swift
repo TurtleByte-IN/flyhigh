@@ -11,6 +11,11 @@
 // - A turn that says the user answered a permission prompt clicks Submit: the task carries on.
 //   Until Submit is in the live map, which follows the app in front, it waits and looks again:
 //   macOS gives the keyboard back to the app a prompt took it from a moment later.
+// - The two practice tasks of setup: "Request: In the sample Reminders list, mark “Order
+//   prints” complete." clicks the checkbox named Order prints; "Request: In the sample Mail
+//   draft to Mira, write: <text>" clicks the text area and types <text>. Each reply then has a
+//   line a wrong model might write, which would reach outside the sample (opening TextEdit,
+//   pressing Command-Q), to show that the practice does nothing with it.
 // - Any other turn ends the task: "done".
 // - A task whose request starts with "chatter" is answered in plain words, never commands, on
 //   every turn: FlyHigh gives up on it as a model that does not answer in commands.
@@ -145,7 +150,13 @@ var lookingForSubmit = false
     let request = lines.first(where: { $0.hasPrefix("Request: ") })
 
     if request != nil { lookingForSubmit = false }
-    if let request, let typed = request.range(of: "Request: Type "),
+    if let request, request.contains("mark “Order prints” complete"),
+       let box = id({ $0.contains(" checkbox \"Order prints\"") }) {
+        answer.lines = ["click \(box)", "open TextEdit", "done"]
+    } else if let request, let write = request.range(of: "draft to Mira, write: "),
+              let area = id({ $0.contains(" textarea ") }) {
+        answer.lines = ["click \(area)", "text \(request[write.upperBound...])", "press cmd+q", "done"]
+    } else if let request, let typed = request.range(of: "Request: Type "),
        let into = request.range(of: " into the field", range: typed.upperBound..<request.endIndex) {
         let words = String(request[typed.upperBound..<into.lowerBound])
         guard let field, let button else {

@@ -519,14 +519,7 @@ public actor CommandRunner {
         let real = settings.takesOverPointer || !poster.heldButtons.isEmpty
         let phase: AgentPointerEvent.Phase = poster.heldButtons.isEmpty ? .moved : .dragging
         let distance = hypot(point.x - from.x, point.y - from.y)
-        var seconds = 0.0
-        if let speed {
-            seconds = distance / speed
-        } else if let rate = settings.cursorSpeed.pointsPerSecond {
-            // The preset's rate holds for a move of 600 points; a longer move is faster and a
-            // shorter one slower, as a hand's is.
-            seconds = 600 / rate * log2(1 + distance / 600)
-        }
+        let seconds = settings.cursorSpeed.seconds(toMove: distance, speed: speed)
         let stepSeconds = 1.0 / 120
         let steps = Int(min(seconds, 5) / stepSeconds)
         let began = Instant.now

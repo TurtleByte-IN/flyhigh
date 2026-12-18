@@ -79,7 +79,7 @@ let package = Package(
         .testTarget(name: "OverlayTests", dependencies: ["Overlay"]),
         .testTarget(name: "AppShortcutTests", dependencies: ["AppShortcut"]),
         .testTarget(name: "ShellTests", dependencies: ["ShellState", "Model"]),
-        .testTarget(name: "LoopTests", dependencies: ["Loop", "Clocks", "Commands", "Hands", "Model", "Safety"]),
+        .testTarget(name: "LoopTests", dependencies: ["Loop", "Clocks", "Commands", "Hands", "Model", "Overlay", "Safety"]),
         .testTarget(name: "FlyHighBenchTests", dependencies: ["FlyHighBench", "Model", "FixtureWire", "FlyHighFixture"]),
         .testTarget(name: "VirtualMacKeysTests", dependencies: ["VirtualMacKeys"]),
     ],
