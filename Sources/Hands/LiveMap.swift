@@ -53,6 +53,8 @@ public final class LiveMap: @unchecked Sendable {
     private var looksForOpenMenus = false
     private var walkScheduled = false
     private var generation = 0
+    /// Apps the map was told to follow that its thread has not attached and walked yet.
+    private let pendingFollows = Atomic<Int>(0)
     private var counts = Statistics()
     /// Notifications not yet registered with the app, because it did not answer yet.
     private var unregistered: [String] = []
@@ -88,7 +90,9 @@ public final class LiveMap: @unchecked Sendable {
     // MARK: - What to map
 
     /// Maps whichever app is in front, and follows the user from app to app. FlyHigh's own
-    /// windows never count as the front app.
+    /// windows never count as the front app: while FlyHigh is in front (its setup or settings
+    /// window), the map starts on the app whose window is topmost under FlyHigh's, which is
+    /// the app a picture of the screen shows (FLY-69).
     public func followFrontApp() {
         guard workspaceObserver == nil else { return }
         followsFront.withLock { $0 = true }
@@ -99,15 +103,48 @@ public final class LiveMap: @unchecked Sendable {
             else { return }
             self?.follow(app)
         }
-        if let front = NSWorkspace.shared.frontmostApplication {
+        let own = ProcessInfo.processInfo.processIdentifier
+        if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != own {
             follow(front)
+        } else if let seen = Self.appSeenFirst(
+            in: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] ?? [],
+            own: own,
+            isApp: { NSRunningApplication(processIdentifier: $0).map { $0.activationPolicy != .prohibited } ?? false }
+        ) {
+            follow(processIdentifier: seen)
         }
+    }
+
+    /// The app whose window is topmost among apps' own windows, FlyHigh's left out, in the
+    /// window server's list of what is on screen (front to back). An app's windows lie from
+    /// the normal level (0) up to below the Dock's: floating windows, panels and palettes
+    /// count. The Dock, the menu bar, the command bar and what lies above them, the desktop
+    /// and its widgets below, windows that cannot be seen and a process that is not an app
+    /// (`isApp`) do not.
+    static func appSeenFirst(in windows: [[String: Any]], own: pid_t, isApp: (pid_t) -> Bool) -> pid_t? {
+        let dock = Int(CGWindowLevelForKey(.dockWindow))
+        for window in windows {
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != own,
+                  let layer = window[kCGWindowLayer as String] as? Int, layer >= 0, layer < dock,
+                  (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let bounds = window[kCGWindowBounds as String] as? [String: CGFloat],
+                  bounds["Width"] ?? 0 > 0, bounds["Height"] ?? 0 > 0, isApp(pid)
+            else { continue }
+            return pid
+        }
+        return nil
     }
 
     /// Maps one app, in front or not.
     public func follow(processIdentifier: pid_t) {
         let described = Self.described(processIdentifier)
-        thread.perform { [weak self] in self?.attach(described) }
+        pendingFollows.add(1, ordering: .relaxed)
+        thread.perform { [weak self] in
+            guard let self else { return }
+            attach(described)
+            pendingFollows.subtract(1, ordering: .releasing)
+        }
     }
 
     private static func described(_ processIdentifier: pid_t) -> MappedApp {
@@ -166,6 +203,18 @@ public final class LiveMap: @unchecked Sendable {
 
     public var snapshot: MapSnapshot {
         published.withLock { $0.snapshot }
+    }
+
+    /// The map of the app it was last told to follow, for the moment a turn reads it. Right
+    /// after the map was told to follow another app (the app in front changed, or the map was
+    /// just made), `snapshot` is still the old app's map, or empty before the first walk; this
+    /// waits until the map's thread has attached that app and walked it. Otherwise it is
+    /// `snapshot`, with no wait.
+    public func snapshotOfFollowedApp() async -> MapSnapshot {
+        guard pendingFollows.load(ordering: .acquiring) > 0 else { return snapshot }
+        return await withCheckedContinuation { continuation in
+            thread.perform { [self] in continuation.resume(returning: snapshot) }
+        }
     }
 
     public var statistics: Statistics {

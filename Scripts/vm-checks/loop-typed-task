@@ -10,10 +10,14 @@
 #
 # FlyHigh shares the whole screen here. With SHARING=fresh (the check loop-first-task) nothing
 # about sharing is set, as on a new Mac: FlyHigh then looks at the app in front, the fixture.
+# With FRONT=flyhigh (loop-first-task too) FlyHigh's own setup window is brought to the front
+# after the fixture, as when a new person types a task with setup still open: FlyHigh then
+# works in the app under its window, the fixture (FLY-69).
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
 
 sharing="${SHARING:-whole}"
+front="${FRONT:-fixture}"
 words="flyhigh carried this out"
 task="Type $words into the field"
 port=18080
@@ -66,13 +70,34 @@ within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
 
 guest_sh "'$GUEST_BUILD/flyhigh-fixture' >'$fixture_log' 2>&1" &
 within 10 guest /usr/bin/grep -q '"ready"' "$fixture_log" || fail "the fixture window did not open"
+# The app in front, as FlyHigh reads it. System Events can name another: with FlyHigh's setup
+# window in front (its traffic lights lit, its Edit menu in the menu bar) it named the fixture
+# (FLY-69).
+in_front() {
+	guest /usr/bin/osascript -l JavaScript \
+		-e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js'
+}
 # Started from the guest agent, the fixture asks to come forward and macOS may leave Finder in
 # front. FlyHigh works in the app in front, so bring the fixture there, as a person would.
 fixture_front() {
 	guest /usr/bin/osascript -e 'tell application "System Events" to set frontmost of (first process whose name is "flyhigh-fixture") to true' >/dev/null
-	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to name of first process whose frontmost is true')" = flyhigh-fixture ]
+	[ "$(in_front)" = flyhigh-fixture ]
 }
-within 10 fixture_front || fail "the fixture would not come to the front"
+within 10 fixture_front || fail "the fixture would not come to the front (in front: $(in_front))"
+if [ "$front" = flyhigh ]; then
+	# A person opens FlyHigh again, which brings its setup window to the front. The fixture's
+	# window floats, so it stays above setup's.
+	flyhigh_front() {
+		guest /usr/bin/open "$GUEST_APP"
+		[ "$(in_front)" = FlyHigh ]
+	}
+	within 10 flyhigh_front || {
+		guest_screenshot not-in-front
+		fail "FlyHigh's setup window would not come to the front (in front: $(in_front))"
+	}
+	guest /usr/bin/osascript -e 'tell application "System Events" to tell process "FlyHigh" to get first window whose name is not "FlyHigh command bar"' >/dev/null ||
+		fail "FlyHigh's setup window is not open"
+fi
 guest_screenshot before
 
 guest_sh "/usr/sbin/screencapture -x -V 25 '$GUEST_RESULTS/task.mov'" &
