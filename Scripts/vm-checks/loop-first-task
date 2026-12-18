@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# In the guest: a new person's first typed task, with nothing chosen about what FlyHigh may see.
+# It is loop-typed-task from fresh sharing settings: FlyHigh looks at the app in front, the
+# fixture, and the task runs to Done without a visit to Settings (FLY-58).
+set -euo pipefail
+SHARING=fresh exec "$(dirname "$0")/loop-typed-task"

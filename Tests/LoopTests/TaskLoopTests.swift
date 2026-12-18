@@ -214,6 +214,43 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
     }
 }
 
+/// With no app chosen to share, the picture is the app the task works in, and follows it.
+@Suite struct SharingTheAppInFrontTests {
+    @Test func eachTurnTellsTheEyesTheAppTheTaskWorksInBeforeTheFrame() async throws {
+        let rest = Latch()
+        let calculator = app(200, "com.apple.calculator", "Calculator")
+        let harness = Harness(ScriptedEngine([[.line("click 10,10"), .hold(rest)], [.line("done")]]))
+        harness.hands.state.withLock { $0.map = SeenMap(version: 1, app: ScriptedSurroundings.notes) }
+        await harness.loop.start("Open Calculator")
+        try await harness.until("the first line") { harness.hands.ran == ["click 10,10"] }
+
+        // The task moved to another app: the next picture must show it, and only it.
+        harness.hands.state.withLock { $0.map = SeenMap(version: 2, app: calculator) }
+        rest.open()
+        #expect(await harness.finished().last == .finished(summary: ""))
+
+        let (followed, frames) = harness.eyes.state.withLock { ($0.followed, $0.frames) }
+        #expect(followed == [ScriptedSurroundings.notes, calculator])
+        #expect(frames == followed.count)
+    }
+
+    @Test func noAppChosenSharesOnlyTheAppInFront() {
+        let scope = ScreenEyes.Sharing.Scope.appInFront
+        #expect(scope.stream(following: ScriptedSurroundings.notes) == .process(100))
+        #expect(scope.stream(following: nil) == nil)
+        // FlyHigh itself is never what is shared.
+        let own = SeenApp(processIdentifier: getpid(), bundleIdentifier: "in.turtlebyte.flyhigh", name: "FlyHigh")
+        #expect(scope.stream(following: own) == nil)
+    }
+
+    @Test func aChosenAppOrTheWholeScreenDoesNotFollowTheTask() {
+        let calculator = app(200, "com.apple.calculator", "Calculator")
+        #expect(ScreenEyes.Sharing.Scope.application(bundleIdentifier: "com.example.notes").stream(following: calculator)
+            == .application(bundleIdentifier: "com.example.notes"))
+        #expect(ScreenEyes.Sharing.Scope.everything.stream(following: calculator) == .everything)
+    }
+}
+
 @Suite struct TaskLoopSafetyTests {
     /// A harness whose live map is of the Notes app, in front.
     private func harness(_ replies: [[String]], elements: [SeenElement], safety: SafetySettings = SafetySettings()) -> Harness {
@@ -694,6 +731,14 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         let harness = Harness(ScriptedEngine(lines: [["done"]]))
         harness.eyes.state.withLock { $0.openError = .sharedAppNotRunning("com.example.gone") }
         #expect(await harness.run().failure?.kind == .screen)
+    }
+
+    @Test func anAppInFrontWithNothingToLookAtEndsTheTaskWithTheScreenFailure() async throws {
+        let harness = Harness(ScriptedEngine(lines: [["done"]]))
+        harness.eyes.state.withLock { $0.followError = .failed("Notes shows no window to look at.") }
+        let failure = try #require(await harness.run().failure)
+        #expect(failure.kind == .screen)
+        #expect(harness.engine.turns.withLock { $0.isEmpty })
     }
 
     @Test func aNewTaskStartsCleanAfterAStoppedOne() async throws {

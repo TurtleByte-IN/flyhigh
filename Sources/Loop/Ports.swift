@@ -55,6 +55,9 @@ public protocol Eyes: Sendable {
     /// - Parameter longEdge: the longest edge the model in use takes, for a display of the
     ///   given native size in pixels. `nil` leaves the user's setting alone.
     func open(longEdge: @Sendable (_ nativeWidth: Int, _ nativeHeight: Int, _ wanted: Int) -> Int) async throws(EyesError)
+    /// The app the task works in now, from the live map, told before every frame. Where the
+    /// user chose no app to share, the picture shows this app alone and moves along with it.
+    func follow(_ app: SeenApp?) async throws(EyesError)
     /// Whether FlyHigh's own windows are left out of the picture. No frame is sent while this
     /// is `false`.
     var ownWindowsHidden: Bool { get }
