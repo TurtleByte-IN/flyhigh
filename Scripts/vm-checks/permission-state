@@ -101,21 +101,27 @@ expect_row() {
 	echo "$(label "$1") $4: setup says $2."
 }
 
-# FlyHigh's switch in the open pane of System Settings: its value, or a click on it.
+# FlyHigh's switch in the open pane of System Settings: its value, or a click on it. The pane
+# can change while it is read (a sidebar row appeared), so an element that went away is skipped;
+# it is never the switch, which is only clicked once found.
 settings_switch() {
 	guest /usr/bin/osascript \
 		-e 'on run argv' \
 		-e 'tell application "System Events" to tell process "System Settings" to set everything to entire contents of window 1' \
 		-e 'repeat with element in everything' \
+		-e 'set found to false' \
+		-e 'try' \
+		-e 'tell application "System Events" to set found to (class of element is checkbox and name of element is "FlyHigh")' \
+		-e 'end try' \
+		-e 'if found then' \
 		-e 'tell application "System Events"' \
-		-e 'if class of element is checkbox and name of element is "FlyHigh" then' \
 		-e 'if item 1 of argv is "click" then' \
 		-e 'click element' \
 		-e 'return "clicked"' \
 		-e 'end if' \
 		-e 'return value of element' \
-		-e 'end if' \
 		-e 'end tell' \
+		-e 'end if' \
 		-e 'end repeat' \
 		-e 'error "FlyHigh has no switch in this pane"' \
 		-e 'end run' "$1"
