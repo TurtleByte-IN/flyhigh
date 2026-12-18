@@ -519,9 +519,10 @@ Every one of those six tasks finished, with the fixture reporting the words subm
   sends "Type a command" only after it has flashed the item and faded, about a third of a
   second, and as it closes the keyboard goes back to the app in front. So the bar takes the
   keyboard while that item is highlighted (`CommandPanel.prepareForTyping`), still hidden or
-  idle, and gives it back when the menu closes without it. Keys that reach the bar before its
-  editor does are held and put into the field in order. When it opens from hidden it takes the
-  keyboard before its view is built. It looks and opens as before.
+  showing a task's result, and gives it back when the menu closes without it. Keys that
+  reach the bar before its editor does are held and put into the field in order. When it
+  opens from hidden it takes the keyboard before its view is built. It looks and opens as
+  before.
 - Setup uses [window bounds](https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:))
   to place the permission card beside System Settings. The
   [drag session](https://developer.apple.com/documentation/appkit/nsview/begindraggingsession(with:event:source:))
@@ -1621,7 +1622,7 @@ was measured in the guest and is not a speed number.
 | `shortcut-handover` | `flyhigh-shortcut-check --handover`: FlyHigh starts 24 times (4 rounds of six ways it meets its helper) and the shortcut ends with it every time, within 3 seconds, and stays so. Presses nothing |
 | `shortcut-helper` | `flyhigh-shortcut-check --press real` with the shortcut really pressed: with FlyHigh quit the helper opens it with the command bar, with FlyHigh running one press is one toggle; and its twenty steps of who holds the shortcut |
 | `speed-bench` | The speed bench's 20 turns of capture, stand-in model and hands complete and leave the pointer where it was; the capture bench's checks on real pictures hold |
-| `typing-at-once` | The task typed at once after each way the bar gets ready for typing arrives whole in the command bar and nothing in TextEdit: "Type a command" with the bar hidden (in a FlyHigh just started and in one that showed its bar before), chosen by an assistive app, a click of the pointer, or the arrow keys and Return; with the idle bar showing; a click on the idle field; the moment the bar closed; and after the helper opened FlyHigh. Left with Escape, the menu gives the keys back to TextEdit (FLY-55) |
+| `typing-at-once` | The task typed at once after each way the bar gets ready for typing arrives whole in the command bar and nothing in TextEdit: "Type a command" with the bar hidden (in a FlyHigh just started and in one that showed its bar before), chosen by an assistive app, a click of the pointer, or the arrow keys and Return; with the bar already open; Control+Space alone; the moment the bar closed; and after the helper opened FlyHigh. Left with Escape, the menu gives the keys back to TextEdit (FLY-55) |
 
 No step is marked as a known failure since 18 December 2026.
 
