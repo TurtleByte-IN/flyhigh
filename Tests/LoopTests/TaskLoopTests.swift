@@ -82,6 +82,41 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(harness.eyes.state.withLock { $0.opened } == 1)
     }
 
+    @Test func theScreenOpensAheadWhileThePersonTypes() async throws {
+        let harness = Harness(ScriptedEngine(lines: [["done"]]))
+        await harness.loop.prepare()
+        #expect(harness.eyes.state.withLock { $0.opened } == 1)
+        #expect(harness.showing.state.withLock { $0.opened } == 1)
+    }
+
+    /// macOS's screen recording question takes the keyboard, and a typed space opens System
+    /// Settings: while it may be due, nothing is captured until the task is sent, and the task
+    /// then holds while the question shows (FLY-57).
+    @Test func whileMacOSMayAskTheScreenOpensOnlyWhenTheTaskIsSent() async throws {
+        let engine = ScriptedEngine(lines: [["done"]])
+        let harness = Harness(engine)
+        harness.eyes.state.withLock { $0.questionDue = true }
+        await harness.loop.prepare()
+        #expect(harness.eyes.state.withLock { $0.opened } == 0)
+        // The overlay and the engine are still readied ahead.
+        #expect(harness.showing.state.withLock { $0.opened } == 1)
+
+        // Opening capture brings the question, drawn by UserNotificationCenter, a process the
+        // loop's real watch looks for.
+        #expect(PermissionPrompts.hostNames.contains("usernotificationcenter"))
+        harness.around.state.withLock { $0.prompts = .showing(["com.apple.UserNotificationCenter"]) }
+        await harness.loop.start("Type hello there")
+        try await harness.reached("waiting for the question") { if case .waitingForPrompt = $0 { true } else { false } }
+        #expect(harness.eyes.state.withLock { $0.opened } == 1)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(engine.turns.withLock { $0.isEmpty })
+        #expect(harness.hands.ran.isEmpty)
+
+        harness.around.answerPrompt()
+        #expect(await harness.finished().last == .finished(summary: ""))
+        #expect(engine.turns.withLock { $0.first?.instruction } == "Type hello there")
+    }
+
     @Test func sendsNoFrameWhileItsOwnWindowsCouldBeInIt() async throws {
         let engine = ScriptedEngine(lines: [["done"]])
         let harness = Harness(engine)

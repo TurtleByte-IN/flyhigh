@@ -1,7 +1,7 @@
 import AppKit
 import Capture
 import Hands
-import Safety
+import Loop
 
 /// Brings macOS's screen recording question on when nobody is typing into FlyHigh, so that it
 /// never comes in the middle of a task (FLY-53).
@@ -24,10 +24,6 @@ import Safety
     var idle: () -> Bool = { true }
     private var running: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
-
-    /// The process that draws the question, from Safety's list of the processes that ask.
-    private static let hosts: Set<String> = Set(PermissionPrompts.hosts.filter { $0.asks == .systemAlert }
-        .flatMap { [$0.bundleIdentifier.lowercased(), $0.processName.lowercased()] })
 
     /// Takes a trial picture now if one is due, and again whenever the screens wake or the
     /// session becomes active.
@@ -52,23 +48,11 @@ import Safety
     }
 
     private func ask() async {
-        let before = Self.alerts()
+        let before = ScreenRecordingQuestion.alerts()
         let taken = Date()
         do { try await ScreenRecordingPermission.takeTrialPicture() } catch { return }
-        // The alert was listed within a second of the picture in the virtual Mac.
-        var asked = false
-        for _ in 0..<30 {
-            if !Self.alerts().subtracting(before).isEmpty {
-                asked = true
-                break
-            }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        var reminder = ScreenRecordingReminder(defaults: .standard)
-        if asked { reminder.asked(at: taken) } else { reminder.checked(at: taken) }
-        reminder.save(to: .standard)
-        guard asked else { return }
-        try? await PermissionPromptWatch.whenClear(hosts: Self.hosts)
+        guard await ScreenRecordingQuestion.learn(before: before, taken: taken) else { return }
+        try? await PermissionPromptWatch.whenClear(hosts: ScreenRecordingQuestion.hosts)
         await bringSetupBack()
     }
 
@@ -85,11 +69,5 @@ import Safety
             window.bringForward()
             try? await Task.sleep(for: .milliseconds(150))
         }
-    }
-
-    /// The alerts on screen now, told by their process and frame.
-    private static func alerts() -> Set<String> {
-        guard case .showing(let windows) = PermissionPromptWatch.showingNow(hosts: hosts) else { return [] }
-        return Set(windows.map { "\($0.processIdentifier) \($0.frame)" })
     }
 }

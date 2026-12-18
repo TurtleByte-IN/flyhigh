@@ -19,16 +19,31 @@ public final class ScreenEyes: Eyes {
     }
 
     private let sharing: @Sendable () -> Sharing
+    private let question: @Sendable () -> Bool
     private let stream = Mutex<ScreenStream?>(nil)
 
-    public init(sharing: @escaping @Sendable () -> Sharing = { Sharing() }) {
+    /// - Parameter questionMayBeDue: whether macOS's screen recording question may come at the
+    ///   next capture; by default what this app knows of it (`ScreenRecordingReminder`).
+    public init(
+        sharing: @escaping @Sendable () -> Sharing = { Sharing() },
+        questionMayBeDue: @escaping @Sendable () -> Bool = {
+            ScreenRecordingReminder(defaults: .standard).isDue(at: Date())
+        }
+    ) {
         self.sharing = sharing
+        self.question = questionMayBeDue
     }
 
     public var ownWindowsHidden: Bool {
         stream.withLock { $0?.ownWindowsHidden ?? false }
     }
 
+    public var questionMayBeDue: Bool { question() }
+
+    /// Starts the stream. When macOS's question may be due, it also waits until the question
+    /// shows, for at most three seconds, so that the first turn's check for permission prompts
+    /// finds it and the task holds until it is answered; and notes whether macOS asked, so
+    /// the next task opens capture ahead again.
     public func open(longEdge: @Sendable (Int, Int, Int) -> Int) async throws(EyesError) {
         guard stream.withLock({ $0 == nil }) else { return }
         guard ScreenRecordingPermission.isGranted else { throw .notPermitted }
@@ -42,6 +57,9 @@ public final class ScreenEyes: Eyes {
                 sharing.settings.longEdge
             )
         }
+        let due = question()
+        let before = due ? ScreenRecordingQuestion.alerts() : []
+        let taken = Date()
         do {
             let opened = try await ScreenStream.start(ScreenStream.Configuration(
                 settings: sharing.settings, displayID: display?.id, scope: sharing.scope
@@ -51,6 +69,7 @@ public final class ScreenEyes: Eyes {
                 return current
             }
             if earlier != nil { await opened.stop() }
+            if due { _ = await ScreenRecordingQuestion.learn(before: before, taken: taken) }
         } catch let error as CaptureError {
             throw Self.error(error, sharing: sharing)
         } catch {

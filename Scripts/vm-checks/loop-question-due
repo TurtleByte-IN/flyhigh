@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# In the guest: macOS's screen recording question falls due while FlyHigh runs, and a person
+# then types a task. The question's alert takes the keyboard and a typed space presses its
+# Open System Settings, so FlyHigh must not open screen capture while the task is typed: it
+# opens it when the task is sent, and the task holds while the question shows (FLY-57).
+#
+# FlyHigh starts knowing macOS asked a moment ago, so it brings no question on when it starts.
+# Then macOS's record is removed and FlyHigh's own made a month old, as if the 30 days had run
+# out while it ran. The task is typed with spaces in it; it passes when:
+# - while typing, no alert and no System Settings came, and every letter is in the command bar;
+# - once sent, macOS asks before FlyHigh does anything, and nothing reaches the fixture;
+# - once the question is answered, the task is carried out to its end, and FlyHigh noted that
+#   macOS asked, so the next task opens capture ahead again.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+domain=in.turtlebyte.flyhigh
+words="flyhigh waited for the question"
+task="Type $words into the field"
+port=18081
+fixture_log="/tmp/question-fixture.jsonl"
+model_log="/tmp/question-model.log"
+reminder_keys="flyhigh.capture.screenRecordingAskedAt flyhigh.capture.screenRecordingCheckedAt flyhigh.capture.screenRecordingApp"
+
+cleanup() {
+	guest /usr/bin/pkill -x FlyHigh || true
+	guest /usr/bin/pkill -f flyhigh-fixture || true
+	guest /usr/bin/pkill -f flyhigh-scripted-model || true
+	guest /usr/bin/pkill -x "System Settings" || true
+	# An alert left up would take the keyboard from the checks after this one.
+	guest_sh "sudo kill -9 \$(pgrep -x UserNotificationCenter) 2>/dev/null; true"
+	for log in "$fixture_log" "$model_log"; do guest /bin/cp "$log" "$GUEST_RESULTS/" || true; done
+	guest_sh "for key in flyhigh.model.settings flyhigh.app.wholeScreen $reminder_keys; do defaults delete $domain \$key >/dev/null 2>&1; done; true"
+	screen_recording_record write
+}
+trap cleanup EXIT
+
+alert_shows() {
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to if exists process "UserNotificationCenter" then count (windows of process "UserNotificationCenter" whose subrole is "AXSystemDialog")' 2>/dev/null)" -gt 0 ] 2>/dev/null
+}
+no_alert() { ! alert_shows; }
+settings_windows() {
+	local count
+	count="$(guest /usr/bin/osascript -e 'tell application "System Events" to if exists process "System Settings" then count windows of process "System Settings"' 2>/dev/null || true)"
+	echo "${count:-0}"
+}
+# What the command bar holds, copied out of it as a person would.
+bar_text() {
+	guest_sh "pbcopy </dev/null"
+	guest_keys cmd+a cmd+c
+	guest /usr/bin/pbpaste
+}
+submitted() { guest /usr/bin/grep -q "\"button\".*\"value\":\"$words\"" "$fixture_log"; }
+
+# The keys that type $1 on a US keyboard: lowercase letters, digits and spaces.
+chords() {
+	local text="$1" i char
+	for ((i = 0; i < ${#text}; i++)); do
+		char="${text:i:1}"
+		case "$char" in
+		" ") printf 'space\n' ;;
+		[A-Z]) printf 'shift+%s\n' "$(tr '[:upper:]' '[:lower:]' <<<"$char")" ;;
+		*) printf '%s\n' "$char" ;;
+		esac
+	done
+}
+
+# FlyHigh talks to the stand-in model and shares the whole screen. It knows macOS asked a
+# moment ago, and macOS's record says the same (written by `make vm-test`).
+settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
+guest /usr/bin/defaults write "$domain" flyhigh.model.settings -data "$settings"
+guest /usr/bin/defaults write "$domain" flyhigh.app.wholeScreen -bool true
+guest_sh "
+	set -e
+	now=\$(date -u '+%Y-%m-%d %H:%M:%S +0000')
+	defaults write $domain flyhigh.capture.screenRecordingAskedAt -date \"\$now\"
+	defaults write $domain flyhigh.capture.screenRecordingCheckedAt -date \"\$now\"
+	defaults write $domain flyhigh.capture.screenRecordingApp '$GUEST_APP'
+"
+screen_recording_record_is yes || fail "macOS holds no screen recording record for FlyHigh before the check"
+
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port >'$model_log' 2>&1" &
+within 10 guest /usr/bin/grep -q listening "$model_log" || fail "the stand-in model did not start"
+
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+! within 3 alert_shows || fail "macOS asked when FlyHigh started, though it had just asked"
+
+guest_sh "'$GUEST_BUILD/flyhigh-fixture' >'$fixture_log' 2>&1" &
+within 10 guest /usr/bin/grep -q '"ready"' "$fixture_log" || fail "the fixture window did not open"
+fixture_front() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to set frontmost of (first process whose name is "flyhigh-fixture") to true' >/dev/null
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to name of first process whose frontmost is true')" = flyhigh-fixture ]
+}
+within 10 fixture_front || fail "the fixture would not come to the front"
+
+echo "== The question falls due while FlyHigh runs"
+screen_recording_record forget
+screen_recording_record_is no || fail "macOS still holds a screen recording record for FlyHigh"
+guest_sh "
+	set -e
+	month_ago=\$(date -u -v-31d '+%Y-%m-%d %H:%M:%S +0000')
+	defaults write $domain flyhigh.capture.screenRecordingAskedAt -date \"\$month_ago\"
+	defaults write $domain flyhigh.capture.screenRecordingCheckedAt -date \"\$month_ago\"
+"
+stale="$(guest /usr/bin/defaults read "$domain" flyhigh.capture.screenRecordingAskedAt)"
+
+echo "== The task is typed"
+guest_keys ctrl+space
+# The bar opens without taking the keyboard; the feather menu's "Type a command" opens it for
+# typing, which is when FlyHigh readies itself for the task.
+guest /usr/bin/osascript \
+	-e 'tell application "System Events" to tell process "FlyHigh"' \
+	-e 'click menu bar item 1 of menu bar 2' \
+	-e 'click menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
+	-e 'end tell' >/dev/null || fail "the feather menu's \"Type a command\" could not be chosen"
+# The field takes the keyboard as the bar finishes opening (FLY-55).
+sleep 1
+# shellcheck disable=SC2046
+guest_keys $(chords "$task")
+# Long enough for a capture opened while typing to have brought the question.
+! within 3 alert_shows || { guest_screenshot typing-alert; fail "macOS's question came while the task was typed"; }
+[ "$(settings_windows)" = 0 ] || { guest_screenshot typing-settings; fail "System Settings opened while the task was typed"; }
+typed="$(bar_text)"
+[ "$typed" = "$task" ] || { guest_screenshot typing-bar; fail "the command bar holds \"$typed\", not \"$task\""; }
+guest_screenshot typed
+echo "Every letter of \"$task\" is in the command bar; no question and no System Settings came."
+
+echo "== The task is sent"
+guest_keys return
+within 15 alert_shows || { guest_screenshot sent-no-question; fail "macOS did not ask once the task was sent"; }
+guest_screenshot question
+# The task holds while macOS asks: nothing reaches the fixture, and System Settings stays shut.
+! within 2 submitted || fail "FlyHigh worked the fixture while macOS's question showed"
+[ "$(settings_windows)" = 0 ] || fail "System Settings opened while macOS's question showed"
+alert_shows || fail "macOS's question went away by itself"
+echo "macOS asked once the task was sent, and the task held."
+
+guest /usr/bin/osascript -e 'tell application "System Events" to click button "Allow" of (first window of process "UserNotificationCenter" whose subrole is "AXSystemDialog")' >/dev/null
+within 5 no_alert || fail "macOS's question stayed on screen after Allow"
+
+within 20 submitted || { guest /bin/cat "$model_log"; guest_screenshot not-submitted; fail "the fixture never saw Submit pressed with \"$words\""; }
+within 10 guest /usr/bin/grep -q 'answered: done' "$model_log" || fail "the task did not reach its end"
+[ "$(settings_windows)" = 0 ] || fail "System Settings opened during the task"
+guest_screenshot done
+noted="$(guest /usr/bin/defaults read "$domain" flyhigh.capture.screenRecordingAskedAt)"
+[ "$noted" != "$stale" ] || fail "FlyHigh did not note that macOS asked (still $noted)"
+echo "Once the question was answered, the task was carried out: \"$words\" submitted; FlyHigh noted macOS asked at $noted."

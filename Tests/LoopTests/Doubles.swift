@@ -167,12 +167,14 @@ final class ScriptedEyes: Eyes {
         var frameError: EyesError?
         var size = (width: 1280, height: 720)
         var longEdge: Int?
+        var questionDue = false
     }
 
     let state = Mutex(State())
     static let screen = CGRect(x: 0, y: 0, width: 1280, height: 720)
 
     var ownWindowsHidden: Bool { state.withLock { $0.hidden } }
+    var questionMayBeDue: Bool { state.withLock { $0.questionDue } }
 
     func open(longEdge: @Sendable (Int, Int, Int) -> Int) async throws(EyesError) {
         let error = state.withLock { state -> EyesError? in
