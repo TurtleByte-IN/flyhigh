@@ -3,10 +3,41 @@ import Foundation
 import ScreenCaptureKit
 
 /// Whether this process may read the screen.
+///
+/// `CGPreflightScreenCaptureAccess` answers once per process and keeps that answer: on macOS
+/// 26.6.2 it stayed true after the permission was removed, and false after it was granted, for
+/// as long as the process ran. A running screen stream does not stop either: its frames just
+/// stop coming. What follows the permission at once is the window list: without it the window
+/// server leaves out the names of other apps' windows, and it shows them again when the
+/// permission comes back, also to a process that started without it. Measured in the virtual
+/// Mac, 18 December 2026 (AGENTS.md, "Permissions").
 public enum ScreenRecordingPermission {
-    /// Reads the current state without prompting.
+    /// Reads the current state without prompting, from the window list: about 1 ms. Only when
+    /// the list holds no window that could tell does it ask macOS, whose answer may be stale.
     public static var isGranted: Bool {
-        CGPreflightScreenCaptureAccess()
+        let windows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+        return namesVisible(in: windows, ownProcess: ProcessInfo.processInfo.processIdentifier)
+            ?? CGPreflightScreenCaptureAccess()
+    }
+
+    /// The processes whose window names the window server shows without the permission.
+    /// Read in the virtual Mac (macOS 26.6.2) with the permission removed: the Dock's and the
+    /// window server's own. Their names prove nothing.
+    static let namedAnyway: Set<String> = ["Dock", "Window Server"]
+
+    /// Whether the window list shows the names of other processes' windows: true when one of
+    /// them has a name (an empty one counts), false when none has, and nil when the list holds
+    /// no window of another process that could tell. With the permission, Finder's and every
+    /// app's windows carry the name key, untitled ones an empty string; without it, none does.
+    static func namesVisible(in windows: [[String: Any]], ownProcess: pid_t) -> Bool? {
+        var seen = false
+        for window in windows {
+            guard (window[kCGWindowOwnerPID as String] as? pid_t) != ownProcess,
+                  !namedAnyway.contains(window[kCGWindowOwnerName as String] as? String ?? "") else { continue }
+            if window[kCGWindowName as String] != nil { return true }
+            seen = true
+        }
+        return seen ? false : nil
     }
 
     /// Opens the pane of System Settings where this permission is granted. Apple does not

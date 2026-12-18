@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# FLY-59: FlyHigh shows the real state of each permission while it runs, and a task stops when
+# one it needs is taken away.
+#
+# Setup is open at its Allow access step, and FlyHigh is never restarted. Each permission is
+# taken away and given back, and its row must follow within a few seconds:
+# - removed with `tccutil reset`, what removing FlyHigh from the list in System Settings does
+#   (not for Accessibility: in this guest macOS writes that grant back at once);
+# - given back by writing the grant into macOS's database, the way the guest got it;
+# - switched off and on again with FlyHigh's own switch in System Settings, as a person does,
+#   with the guest's password where System Settings asks for one.
+# Then a task runs, kept waiting by the stand-in model, and Screen Recording is taken away: the
+# task must stop, say why, and ask the model nothing more. The same for Accessibility.
+#
+# Every grant is back in place when the check ends: later checks need them.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+port=18081
+model_log="/tmp/permission-state-model.log"
+bundle_id="in.turtlebyte.flyhigh"
+system_db="/Library/Application Support/com.apple.TCC/TCC.db"
+user_db="$GUEST_HOME/Library/Application Support/com.apple.TCC/TCC.db"
+# The guest's own password (vm-lib.sh): System Settings asks for it before changing the switches
+# of Screen Recording and Accessibility.
+guest_password="admin"
+
+# FlyHigh's signing requirement, which the grants are written for.
+requirement_hex="$(guest_sh "codesign -d -r- '$GUEST_APP' 2>&1 | sed -n 's/^designated => //p' | csreq -r- -b /tmp/flyhigh-requirement.bin && xxd -p /tmp/flyhigh-requirement.bin | tr -d '\n'")"
+[ -n "$requirement_hex" ] || fail "could not read FlyHigh's signing requirement"
+
+label() {
+	case "$1" in
+	screen) echo "Screen Recording" ;;
+	accessibility) echo "Accessibility" ;;
+	microphone) echo "Microphone" ;;
+	esac
+}
+service() {
+	case "$1" in
+	screen) echo kTCCServiceScreenCapture ;;
+	accessibility) echo kTCCServiceAccessibility ;;
+	microphone) echo kTCCServiceMicrophone ;;
+	esac
+}
+# Accessibility and Screen Recording are kept for the whole Mac, the microphone for the user.
+database() { if [ "$1" = microphone ]; then echo "$user_db"; else echo "$system_db"; fi; }
+pane() {
+	case "$1" in
+	screen) echo Privacy_ScreenCapture ;;
+	accessibility) echo Privacy_Accessibility ;;
+	microphone) echo Privacy_Microphone ;;
+	esac
+}
+
+# Writes the grant into macOS's database, makes its permission service read it again, and posts
+# the notice that service sends on a change.
+write_grant() {
+	guest_sh "echo \"INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier)
+		VALUES ('$(service "$1")', '$bundle_id', 0, 2, 4, 1, X'$requirement_hex', 'UNUSED');\" | sudo sqlite3 '$(database "$1")'
+		sudo killall tccd; killall tccd; true" >/dev/null 2>&1
+	guest_sh "notifyutil -p com.apple.tcc.access.changed; sudo notifyutil -p com.apple.tcc.access.changed" >/dev/null 2>&1 || true
+}
+
+cleanup() {
+	guest_quit FlyHigh
+	guest_quit "System Settings"
+	guest /usr/bin/pkill -f flyhigh-scripted-model || true
+	local key
+	for key in flyhigh.model.settings flyhigh.app.wholeScreen flyhigh.app.setupComplete; do
+		guest /usr/bin/defaults delete "$bundle_id" "$key" >/dev/null 2>&1 || true
+	done
+	guest /bin/cp "$model_log" "$GUEST_RESULTS/" >/dev/null 2>&1 || true
+	local which
+	for which in screen accessibility microphone; do write_grant "$which" || true; done
+}
+trap cleanup EXIT
+
+# Every text of FlyHigh's window $1, one per line, as another app reads it.
+texts() {
+	guest /usr/bin/osascript \
+		-e 'on run argv' \
+		-e 'tell application "System Events" to tell process "FlyHigh" to set everything to entire contents of window (item 1 of argv)' \
+		-e 'set found to {}' \
+		-e 'repeat with element in everything' \
+		-e 'tell application "System Events" to if class of element is static text then set end of found to (name of element as text)' \
+		-e 'end repeat' \
+		-e "set AppleScript's text item delimiters to linefeed" \
+		-e 'return found as text' \
+		-e 'end run' "$1" 2>/dev/null
+}
+# What setup's row for $1 (screen, accessibility, microphone) says: "Allowed" or "Not allowed".
+row() {
+	texts "FlyHigh Setup" | awk -v name="$(label "$1")" '
+		$0 == name { found = 1; next }
+		found && ($0 == "Allowed" || $0 == "Not allowed") { print; exit }'
+}
+row_says() { [ "$(row "$1")" = "$2" ]; }
+expect_row() {
+	within "$3" row_says "$1" "$2" || { texts "FlyHigh Setup" >&2; fail "$(label "$1"): setup does not say \"$2\" after it was $4"; }
+	echo "$(label "$1") $4: setup says $2."
+}
+
+# FlyHigh's switch in the open pane of System Settings: its value, or a click on it.
+settings_switch() {
+	guest /usr/bin/osascript \
+		-e 'on run argv' \
+		-e 'tell application "System Events" to tell process "System Settings" to set everything to entire contents of window 1' \
+		-e 'repeat with element in everything' \
+		-e 'tell application "System Events"' \
+		-e 'if class of element is checkbox and name of element is "FlyHigh" then' \
+		-e 'if item 1 of argv is "click" then' \
+		-e 'click element' \
+		-e 'return "clicked"' \
+		-e 'end if' \
+		-e 'return value of element' \
+		-e 'end if' \
+		-e 'end tell' \
+		-e 'end repeat' \
+		-e 'error "FlyHigh has no switch in this pane"' \
+		-e 'end run' "$1"
+}
+switch_is() { [ "$(settings_switch value 2>/dev/null)" = "$1" ]; }
+settings_pane() {
+	guest_quit "System Settings"
+	guest /usr/bin/open "x-apple.systempreferences:com.apple.preference.security?$(pane "$1")"
+	# The first opening in a fresh guest took longer than ten seconds.
+	within 30 switch_is 1 || { guest_screenshot "no-$1-switch"; fail "System Settings did not show FlyHigh's $(label "$1") switch"; }
+}
+# What macOS has recorded for $1: 2 allowed, 0 not. The switch's own value changes before
+# System Settings has asked for the password, so it says nothing about the change.
+recorded() {
+	guest_sh "sudo sqlite3 '$(database "$1")' \"SELECT auth_value FROM access WHERE client = '$bundle_id' AND service = '$(service "$1")'\""
+}
+recorded_is() { [ "$(recorded "$1")" = "$2" ]; }
+# Flips FlyHigh's switch in the pane of $1 to on (1) or off (0), as a person does: the click,
+# the password when System Settings asks for it (its window must be in front to take it), and
+# Later when it offers to quit FlyHigh.
+flip() {
+	local auth=0
+	[ "$2" = 0 ] || auth=2
+	settings_switch click >/dev/null || { guest_screenshot "no-click-$1"; fail "could not click FlyHigh's $(label "$1") switch"; }
+	if ! within 2 recorded_is "$1" "$auth"; then
+		guest_front "System Settings"
+		guest /usr/bin/osascript \
+			-e 'on run argv' \
+			-e 'tell application "System Events" to keystroke (item 1 of argv)' \
+			-e 'tell application "System Events" to key code 36' \
+			-e 'end run' "$guest_password" >/dev/null
+		within 5 recorded_is "$1" "$auth" || fail "System Settings did not change $(label "$1") for FlyHigh"
+	fi
+	guest /usr/bin/osascript -e 'tell application "System Events" to click button "Later" of sheet 1 of window 1 of process "System Settings"' >/dev/null 2>&1 || true
+}
+
+# --- Setup's rows follow the changes. ---
+
+guest /usr/bin/open "$GUEST_APP" --args --resume-permissions
+within 10 row_says screen Allowed || { texts "FlyHigh Setup" >&2; fail "setup's Allow access step did not show Screen Recording as allowed"; }
+for which in accessibility microphone; do
+	row_says "$which" Allowed || fail "$(label "$which") is not shown as allowed at the start"
+done
+guest_screenshot setup-allowed
+
+for which in screen accessibility microphone; do
+	settings_pane "$which"
+	flip "$which" 0
+	expect_row "$which" "Not allowed" 5 "switched off in System Settings"
+	guest_screenshot "setup-$which-off"
+	flip "$which" 1
+	expect_row "$which" Allowed 5 "switched on in System Settings"
+done
+guest_quit "System Settings"
+
+for which in screen microphone; do
+	guest_sh "sudo tccutil reset $([ "$which" = screen ] && echo ScreenCapture || echo Microphone) $bundle_id" >/dev/null
+	expect_row "$which" "Not allowed" 5 "removed with tccutil"
+	write_grant "$which"
+	# A microphone grant written into the database reaches FlyHigh only when it starts again.
+	[ "$which" = microphone ] || expect_row "$which" Allowed 10 "written back into the database"
+done
+guest_screenshot setup-after-tccutil
+flyhigh_gone() { ! guest /usr/bin/pgrep -qx FlyHigh; }
+guest_quit FlyHigh
+within 5 flyhigh_gone || fail "FlyHigh did not quit"
+
+# --- A running task stops when a permission it needs is taken away. ---
+
+settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
+guest /usr/bin/defaults write "$bundle_id" flyhigh.model.settings -data "$settings"
+guest /usr/bin/defaults write "$bundle_id" flyhigh.app.wholeScreen -bool true
+guest /usr/bin/defaults write "$bundle_id" flyhigh.app.setupComplete -bool true
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port >'$model_log' 2>&1" &
+within 10 guest /usr/bin/grep -q listening "$model_log" || fail "the stand-in model did not start"
+
+answered() { guest /usr/bin/grep -c 'answered:' "$model_log" || true; }
+answered_at_least() { [ "$(answered)" -ge "$1" ]; }
+bar_says() { texts "FlyHigh command bar" | grep -q "$1"; }
+
+type_a_command() {
+	guest /usr/bin/osascript \
+		-e 'tell application "System Events" to tell process "FlyHigh"' \
+		-e 'click menu bar item 1 of menu bar 2' \
+		-e 'click menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
+		-e 'end tell' >/dev/null 2>&1
+}
+
+for which in screen accessibility; do
+	guest /usr/bin/open "$GUEST_APP"
+	within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+	before="$(answered)"
+	within 10 type_a_command || fail "the feather menu's \"Type a command\" could not be chosen"
+	sleep 1
+	guest_keys shift+k e e p space w a i t i n g return
+	within 15 answered_at_least $((before + 2)) || { guest /bin/cat "$model_log"; fail "the waiting task did not run"; }
+	if [ "$which" = screen ]; then
+		guest_sh "sudo tccutil reset ScreenCapture $bundle_id" >/dev/null
+	else
+		settings_pane accessibility
+		flip accessibility 0
+	fi
+	within 10 bar_says "no longer allowed $(label "$which")" ||
+		{ texts "FlyHigh command bar" >&2; fail "the task went on after $(label "$which") was taken away"; }
+	guest_screenshot "task-stopped-$which"
+	asked="$(answered)"
+	sleep 2
+	[ "$(answered)" = "$asked" ] || fail "the model was still asked after the task stopped"
+	echo "$(label "$which") taken away during a task: the task stopped and the bar says why."
+	if [ "$which" = screen ]; then write_grant screen; else flip accessibility 1; guest_quit "System Settings"; fi
+	guest_quit FlyHigh
+	within 5 flyhigh_gone || fail "FlyHigh did not quit"
+done

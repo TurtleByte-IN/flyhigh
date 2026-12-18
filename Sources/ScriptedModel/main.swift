@@ -16,6 +16,8 @@
 //   draft to Mira, write: <text>" clicks the text area and types <text>. Each reply then has a
 //   line a wrong model might write, which would reach outside the sample (opening TextEdit,
 //   pressing Command-Q), to show that the practice does nothing with it.
+// - A turn of a task whose request is "Keep waiting" waits a second; the task never ends by
+//   itself, so a check can change something while it runs.
 // - Any other turn ends the task: "done".
 // - A task whose request starts with "chatter" is answered in plain words, never commands, on
 //   every turn: FlyHigh gives up on it as a model that does not answer in commands.
@@ -141,6 +143,11 @@ var lookingForSubmit = false
     answer.noted = text.contains(promptAnswered)
     try? framesFolder.map { try Data(text.utf8).write(to: $0.appendingPathComponent("request-\(requests).txt")) }
     answer.framed = parts.contains { $0["image_url"] != nil }
+    // The request is sent with the first turn only; later turns of a waiting task say so.
+    if lines.contains(where: { $0.hasPrefix("Request: Keep waiting") }) || text.contains("sleep 1000") {
+        answer.lines = ["sleep 1000"]
+        return answer
+    }
 
     func id(_ matches: (String) -> Bool) -> String? {
         lines.first(where: { $0.hasPrefix("#") && matches($0) })?.split(separator: " ").first.map(String.init)
