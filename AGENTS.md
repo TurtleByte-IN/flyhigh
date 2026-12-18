@@ -366,9 +366,11 @@ rules and model settings.
   `ModelChoice.engine` names. `prepare()` (the command field opened) opens the overlay and the
   screen stream for the model's picture size, and starts the engine ahead: Claude Code's
   program, or the always-listening connection. `standDown()` (the bar hid with no task)
-  undoes it. Frames are captured no larger than the provider takes without shrinking them
-  (`FrameLimits`, with the vendors' pages it was read from): a shrunk picture would move
-  every click.
+  undoes it. While macOS's screen recording question may be due (`Eyes.questionMayBeDue`,
+  from `ScreenRecordingReminder`) `prepare()` leaves the screen shut, and it opens when the
+  task is sent (FLY-57, "Permissions"). Frames are captured no larger than the provider
+  takes without shrinking them (`FrameLimits`, with the vendors' pages it was read from): a
+  shrunk picture would move every click.
 - **Safety.** A refusal is told to the model and shown in the command bar, and three
   refusals in a row end the task. A pause shows its reason and deadline in the command bar,
   with FlyHigh's pointer waiting where the click will land. The loop alone runs the action
@@ -425,7 +427,9 @@ numbers are FlyHigh's own. Before each task it calls `prepare()` and waits a sec
 command field does while a person types. `--dry` acts on nothing, shows nothing and opens the
 fixture behind every window: it is the run for a real Mac somebody uses. It stops at the
 hand-over to Hands, which acts in about 0.002 ms. Without `--dry`, and with `--model`, it acts
-and runs only in the virtual Mac (`loop-bench`, `loop-real-model`).
+and runs only in the virtual Mac (`loop-bench`, `loop-real-model`). `--question-due` (with
+`--dry`) runs as if macOS's screen recording question were due, so `prepare()` opens no
+screen. `sent_to_first_action_ms` is measured by the bench around `start()`, not by the loop.
 
 On a Mac17,8, macOS 27.2.1, 18 December 2026, `--dry`, 20 tasks, milliseconds:
 
@@ -450,6 +454,12 @@ On a Mac17,8, macOS 27.2.1, 18 December 2026, `--dry`, 20 tasks, milliseconds:
   list for prompts (about 3 ms at its slowest), the part of an app that shows.
 - `next_frame_ms` is the screen's own: a still screen sends no frame, so a turn waits up to
   `LoopSettings.framePatience` (250 ms) for one.
+- What the screen opened ahead saves, same Mac, 18 December 2026, `--dry`, 20 tasks each,
+  `sent_to_first_action_ms` p50 / p95: 8.8 / 30.0 ms opened ahead, 213 / 232 ms with
+  `--question-due`. Opening a stream and waiting for its first frame is the 200 ms. In the
+  app, the screen opened when the task is sent also waits up to 3 s for macOS's question
+  (`ScreenRecordingQuestion.learn`), which the bench leaves out; that happens only while the
+  question may be due, at most once a day when macOS does not ask.
 
 In the virtual Mac (macOS 26.6.2, 18 December 2026), where the hands act for real, the same
 bench gave `hand_over_to_action_ms` 0.36 (p50) and `frame_to_last_action_ms` 130 for the three
@@ -545,11 +555,15 @@ Every one of those six tasks finished, with the fixture reporting the words subm
     days after FlyHigh saw macOS ask; when it never saw it, due unless a trial picture went by
     quietly less than a day ago; due for the app at another path, because macOS keeps the
     record per app path. Stored under `flyhigh.capture.screenRecording…`.
-  - What is left: a question that falls due while FlyHigh runs and before one of those moments
-    comes at the next capture. A capture must therefore never open while a person types into
-    the command bar when `ScreenRecordingReminder.isDue` holds: open it once the task is sent
-    (FLY-57). macOS's alert is drawn by `UserNotificationCenter`, which is on Safety's list of
-    prompt hosts, so the task holds while it shows and FlyHigh types nothing into it.
+  - A question that falls due while FlyHigh runs, between those moments, comes at the next
+    capture. So the task loop never opens capture while a person types into the command bar
+    when `ScreenRecordingReminder.isDue` holds: it opens it once the task is sent (FLY-57).
+    It then waits up to 3 s for the question, so the first turn's prompt check finds it:
+    macOS's alert is drawn by `UserNotificationCenter`, which is on Safety's list of prompt
+    hosts, so the task holds while it shows and FlyHigh types nothing into it. It notes in
+    the reminder whether macOS asked, so the next task opens capture ahead again
+    (`ScreenRecordingQuestion`, shared with the trial picture). The cost is in "How fast a
+    turn is".
 - The other permissions were looked at for the same trap, in the code. Accessibility and
   posting events are only read (`AXIsProcessTrusted`, `CGPreflightPostEventAccess`) and ask
   nothing; setup requires Accessibility. Speech to text needs no permission. The microphone asks at its
@@ -1561,6 +1575,7 @@ was measured in the guest and is not a speed number.
 | `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
 | `loop-bench` | The loop bench with its stand-in model: 20 tasks on the fixture, each carried out by the app's own loop and parts, finish with the words submitted, and every span of a turn is measured |
 | `loop-real-model` | The same with GPT-6.1 Terra and with Gemini 4 Hydrogen, three tasks each, all finished. Only with `FLYHIGH_LIVE=1`: it bills our keys, which reach the guest from Doppler on standard input |
+| `loop-question-due` | With macOS's screen recording question falling due while FlyHigh runs, a task typed with spaces stays in the command bar letter for letter, with no alert and no System Settings; once sent, macOS asks before FlyHigh acts and nothing reaches the fixture; once answered, the task is carried out and FlyHigh notes that macOS asked (FLY-57) |
 | `loop-typed-task` | A task typed into FlyHigh's command bar on the guest's keyboard is carried out on the fixture: the fixture reports Submit pressed with the task's words, and the bar says done. The model is `flyhigh-scripted-model`, a stand-in Chat Completions server. The task is recorded as `task.mov` |
 | `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
 | `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back. With the fixture behind TextEdit, a password and a shortcut with text typed for it arrive in the fixture and never show in TextEdit |

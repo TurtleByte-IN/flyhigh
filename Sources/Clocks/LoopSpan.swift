@@ -1,5 +1,6 @@
-/// The stretches of one turn of the task loop, as the loop bench prints them. Every one is
-/// measured inside the loop itself (`Loop.TurnTiming`), on the uptime clock.
+/// The stretches of one turn of the task loop, as the loop bench prints them. All but
+/// `sentToFirstAction` are measured inside the loop itself (`Loop.TurnTiming`), on the uptime
+/// clock.
 public enum LoopSpan: String, Sendable, CaseIterable, Codable {
     /// The turn began → the loop knew it was neither stopped nor handed to the user.
     case gate = "gate_ms"
@@ -26,6 +27,9 @@ public enum LoopSpan: String, Sendable, CaseIterable, Codable {
     case frameToLastAction = "frame_to_last_action_ms"
     /// The turn began → the first action: everything, the frame included.
     case turnToFirstAction = "turn_to_first_action_ms"
+    /// The task was sent → the first action of its first turn, measured by the bench around
+    /// `TaskLoop.start`: with opening the screen, when it was not opened ahead of the task.
+    case sentToFirstAction = "sent_to_first_action_ms"
     /// The next turn began → it had its frame: how long the loop waited to see the result.
     case nextFrame = "next_frame_ms"
 }

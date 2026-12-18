@@ -28,6 +28,8 @@ enum LoopBench {
         var runs = 20
         var warmups = 1
         var dry = false
+        /// As if macOS's screen recording question were due: no capture opens ahead of a task.
+        var questionDue = false
         var firstTokenMs = 0.0
         /// `nil` is the stand-in.
         var model: ModelChoice?
@@ -52,6 +54,9 @@ enum LoopBench {
           --first-token-ms MS   stand-in model: delay before its first line (default 0)
           --dry                 act on nothing and open the fixture behind every window: safe on a
                                 Mac somebody is using. Times a turn up to the hand-over to the hands.
+          --question-due        as if macOS's screen recording question were due, so the screen is
+                                not opened while the command field is typed into but when the task
+                                is sent; with --dry only
           --output PATH         where to write the raw turns as JSON
           --fixture PATH        the fixture app's executable (default: beside this one)
 
@@ -70,6 +75,7 @@ enum LoopBench {
             case "--runs": options.runs = max(1, Int(try value()) ?? 20)
             case "--warmups": options.warmups = max(0, Int(try value()) ?? 1)
             case "--dry": options.dry = true
+            case "--question-due": options.questionDue = true
             case "--first-token-ms": options.firstTokenMs = Double(try value()) ?? 0
             case "--model":
                 let name = try value()
@@ -81,6 +87,9 @@ enum LoopBench {
             case "--fixture": options.fixture = try value()
             default: throw BenchOptions.UsageError(description: "unknown option \(flag)")
             }
+        }
+        guard !options.questionDue || options.dry else {
+            throw BenchOptions.UsageError(description: "--question-due needs --dry")
         }
         return options
     }
@@ -144,6 +153,7 @@ enum LoopBench {
     /// there is nothing of FlyHigh's in the picture.
     struct DryEyes: Eyes {
         let real: ScreenEyes
+        let questionMayBeDue: Bool
 
         func open(longEdge: @Sendable (Int, Int, Int) -> Int) async throws(EyesError) { try await real.open(longEdge: longEdge) }
         var ownWindowsHidden: Bool { true }
@@ -219,9 +229,10 @@ enum LoopBench {
         let chosen = options.model
         let delay = Duration.nanoseconds(Int64(options.firstTokenMs * 1_000_000))
         let word = WordBox()
-        let screen = ScreenEyes(sharing: { ScreenEyes.Sharing(settings: CaptureSettings()) })
+        // The bench is not FlyHigh.app: macOS's question about FlyHigh's recording is not its own.
+        let screen = ScreenEyes(sharing: { ScreenEyes.Sharing(settings: CaptureSettings()) }, questionMayBeDue: { false })
         let loop = TaskLoop(parts: LoopParts(
-            eyes: options.dry ? DryEyes(real: screen) : screen, hands: hands,
+            eyes: options.dry ? DryEyes(real: screen, questionMayBeDue: options.questionDue) : screen, hands: hands,
             surroundings: RealSurroundings(), showing: showing, rules: { LocalRules() },
             model: {
                 let loopSettings = LoopSettings(model: settings, hands: HandsSettings())
@@ -257,6 +268,7 @@ enum LoopBench {
             // As in the app: the command field opens, the loop gets ready, the person types.
             await loop.prepare()
             try await Task.sleep(for: .seconds(1))
+            let sent = Instant.now
             await loop.start(instruction)
             var end: TaskState?
             while let state = await states.next() {
@@ -283,6 +295,7 @@ enum LoopBench {
             for (index, timing) in turns.enumerated() {
                 var ms = spans(timing)
                 if index > 0 { ms[.nextFrame] = timing.frameTaken.milliseconds(since: timing.began) }
+                if index == 0, let action = timing.firstAction { ms[.sentToFirstAction] = action.milliseconds(since: sent) }
                 records.append(TurnRecord(
                     run: number, turn: timing.turn, lines: timing.lines,
                     ms: Dictionary(uniqueKeysWithValues: ms.map { ($0.key.rawValue, $0.value) })
@@ -293,7 +306,7 @@ enum LoopBench {
         overlay?.close()
 
         let name = chosen.map { "\($0.provider)/\($0.model) (\($0.engine.rawValue))" } ?? "stand-in"
-        print("Loop bench: \(completed) of \(options.runs) tasks finished, model \(name)\(options.dry ? ", dry" : ""). Milliseconds.")
+        print("Loop bench: \(completed) of \(options.runs) tasks finished, model \(name)\(options.dry ? ", dry" : "")\(options.questionDue ? ", question due" : ""). Milliseconds.")
         print("The turn that acts:")
         table(records.filter { $0.turn == 1 }, LoopSpan.allCases.filter { $0 != .nextFrame })
         print("The turn after it, which sees the result:")

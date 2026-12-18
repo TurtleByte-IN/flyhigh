@@ -150,6 +150,10 @@ public actor TaskLoop {
     /// Opens the overlay and the screen and readies the engine ahead of a task, so the first
     /// turn does not wait for them: call it when the command field opens. `standDown()`
     /// undoes it.
+    ///
+    /// The screen is not opened while macOS's screen recording question may be due: its alert
+    /// takes the keyboard, and a space typed into it opens System Settings, which then gets
+    /// the rest of the task. Capture opens when the task is sent instead (FLY-57).
     public func prepare() async {
         guard running == nil, prepared == nil, let model = try? parts.model() else { return }
         prepared = model
@@ -157,6 +161,7 @@ public actor TaskLoop {
         (model.engine as? TurnEngine)?.warmUp()
         (model.engine as? LiveEngine)?.start()
         await parts.showing.open()
+        guard !parts.eyes.questionMayBeDue else { return }
         try? await parts.eyes.open(longEdge: longEdge(for: model.settings.provider))
     }
 

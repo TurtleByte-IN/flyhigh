@@ -58,6 +58,9 @@ public protocol Eyes: Sendable {
     /// Whether FlyHigh's own windows are left out of the picture. No frame is sent while this
     /// is `false`.
     var ownWindowsHidden: Bool { get }
+    /// Whether opening capture now may bring macOS's screen recording question, an alert that
+    /// takes the keyboard. `prepare()` does not open capture then: a person is typing (FLY-57).
+    var questionMayBeDue: Bool { get }
     /// The newest frame, with `masking` painted black. With `after`, the first frame that
     /// arrived after that instant, waited for up to `patience`; a still screen sends none, and
     /// the newest frame is then given.
