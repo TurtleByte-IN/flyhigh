@@ -48,11 +48,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func menuDidClose(_ menu: NSMenu) {
-        guard menu === statusItem.menu, let window, window.isVisible else { return }
+        guard menu === statusItem.menu else { return }
+        // An item's action comes right after this, in the same turn: the bar keeps the keyboard
+        // it took for "Type a command" only when that was chosen.
+        DispatchQueue.main.async { [weak self] in self?.commandPanel.cancelTypingPreparation() }
+        guard let window, window.isVisible else { return }
         Task { @MainActor [weak self, weak window] in
             guard let self, let window, window.isVisible, commandPanel.state != .typing else { return }
             window.bringForward()
         }
+    }
+
+    // The menu sends an item's action only after it has flashed the item and faded, about a
+    // third of a second, and keys typed meanwhile, or as it closed, were lost or went to the
+    // app in front (FLY-55). So the bar takes the keyboard while "Type a command" is
+    // highlighted, before it is chosen, and keeps what is typed until it opens.
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        guard menu === statusItem.menu, let item, item.isEnabled, item.action == #selector(typeCommand) else { return }
+        commandPanel.prepareForTyping()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

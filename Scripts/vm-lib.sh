@@ -98,6 +98,7 @@ guest_sh() {
 }
 
 # Presses chords on the guest's own keyboard, as a person at a real keyboard would: ctrl+space.
+# click@X,Y clicks the guest's own pointer at that pixel of its display.
 guest_keys() {
 	"$VM_KEYS" "$VM_VNC_URL" "$@"
 }

@@ -67,6 +67,74 @@ private final class FloatingPanel: NSPanel {
     private var targetWidth = ComposerLayout.narrow
     private var anchor = CGPoint.zero
 
+    // No key typed for the bar is lost (FLY-55). The feather menu sends "Type a command" only
+    // after it has flashed the item and faded, and the keyboard then went back to the app in
+    // front until the bar asked for it. So the bar takes the keyboard while that item is
+    // highlighted, and holds the keys that reach it before its editor does: those typed while
+    // the menu closes, and those typed before SwiftUI has put the editor in. They are put in,
+    // in order, once the editor has the keyboard.
+    @ObservationIgnored private var heldKeys: [NSEvent] = []
+    @ObservationIgnored private var releasing = false
+    @ObservationIgnored private var replaying = false
+    @ObservationIgnored private var preparing = false
+    @ObservationIgnored private var preparedHidden = false
+
+    /// "Type a command" is highlighted in the feather menu: take the keyboard now, while the
+    /// menu still has it. A hidden bar stays transparent until it is shown.
+    func prepareForTyping() {
+        guard state != .typing, !panel.isKeyWindow else { return }
+        if !panel.isVisible {
+            panel.alphaValue = reveal
+            preparedHidden = true
+        }
+        panel.makeKeyAndOrderFront(nil)
+        preparing = true
+    }
+
+    /// The menu closed without "Type a command": give the keyboard back to the app in front.
+    func cancelTypingPreparation() {
+        guard preparing else { return }
+        preparing = false
+        heldKeys.removeAll()
+        guard state != .typing, panel.isKeyWindow else { return }
+        panel.orderOut(nil)
+        if state != .hidden { panel.orderFrontRegardless() }
+        preparedHidden = false
+    }
+
+    private var editorHasKeyboard: Bool { panel.firstResponder is NSTextView }
+
+    /// Whether the event goes on to the app: false when it is held for the editor.
+    private func passes(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, !replaying, state == .typing || preparing, event.window === panel,
+              !editorHasKeyboard || !heldKeys.isEmpty else { return true }
+        heldKeys.append(event)
+        releaseHeldKeys()
+        return false
+    }
+
+    /// Puts the held keys in once the editor has the keyboard. From inside a SwiftUI update or
+    /// an event monitor it waits for the next turn of the main loop, which typing must not
+    /// reenter; `now` puts them in at once.
+    fileprivate func releaseHeldKeys(now: Bool = false) {
+        guard !heldKeys.isEmpty else { return }
+        guard now else {
+            guard !releasing else { return }
+            releasing = true
+            DispatchQueue.main.async { [self] in
+                releasing = false
+                releaseHeldKeys(now: true)
+            }
+            return
+        }
+        guard state == .typing, panel.isKeyWindow, editorHasKeyboard else { return }
+        let keys = heldKeys
+        heldKeys.removeAll()
+        replaying = true
+        for key in keys { NSApp.sendEvent(key) }
+        replaying = false
+    }
+
     fileprivate func fit(_ size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
         let frame = CGRect(x: anchor.x - size.width / 2, y: anchor.y - size.height,
@@ -123,6 +191,10 @@ private final class FloatingPanel: NSPanel {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.isReleasedWhenClosed = false
+        // The panel lives as long as the app, so the monitor is never removed.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.passes(event) ?? true } ? event : nil
+        }
     }
 
     func toggle() {
@@ -140,6 +212,7 @@ private final class FloatingPanel: NSPanel {
         if next == .hidden {
             guard state != .hidden else { return }
             state = .hidden
+            heldKeys.removeAll()
             panel.ignoresMouseEvents = true
             move(duration: 0.24)
             driver?.standDown()
@@ -154,8 +227,17 @@ private final class FloatingPanel: NSPanel {
         }
         state = next
         if next == .typing { driver?.warmUp() }
+        preparing = false
         panel.ignoresMouseEvents = false
-        if panel.contentView == nil || !panel.isVisible {
+        let rebuild = panel.contentView == nil || !panel.isVisible || preparedHidden
+        preparedHidden = false
+        if next == .typing, rebuild {
+            // Take the keyboard before building the bar, which takes a frame or two the first
+            // time: keys typed meanwhile went to the app in front (FLY-55). Still transparent.
+            panel.alphaValue = reveal
+            panel.makeKeyAndOrderFront(nil)
+        }
+        if rebuild {
             displayed = next
             panel.alphaValue = reveal
             let host = NSHostingView(rootView: Pill(bar: self).fixedSize())
@@ -169,7 +251,9 @@ private final class FloatingPanel: NSPanel {
         }
         if next == .typing {
             panel.makeKeyAndOrderFront(nil)
+            releaseHeldKeys(now: true)
         } else {
+            heldKeys.removeAll()
             if panel.isKeyWindow { panel.orderOut(nil) }
             panel.orderFrontRegardless()
         }
@@ -214,9 +298,11 @@ private struct CommandEditor: NSViewRepresentable {
     let font: NSFont
 
     final class Scroll: NSScrollView {
+        weak var bar: CommandPanel?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window { window.makeFirstResponder(documentView) }
+            if let window, window.makeFirstResponder(documentView) { bar?.releaseHeldKeys() }
         }
     }
 
@@ -250,6 +336,7 @@ private struct CommandEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Scroll {
         let scroll = Scroll()
+        scroll.bar = bar
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true

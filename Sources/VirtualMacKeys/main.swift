@@ -10,14 +10,34 @@
 import Foundation
 
 let usage = """
-    usage: flyhigh-vm-keys <vnc url> <chord>...
+    usage: flyhigh-vm-keys <vnc url> <step>...
 
-    Presses each chord, one after another, on the keyboard of the virtual Mac whose VNC server is
-    at <vnc url> (vnc://:<password>@127.0.0.1:<port>, as `tart run --vnc-experimental` prints it).
+    Takes each step, one after another, on the keyboard and pointer of the virtual Mac whose VNC
+    server is at <vnc url> (vnc://:<password>@127.0.0.1:<port>, as `tart run --vnc-experimental`
+    prints it). A step is a chord or a click.
     A chord is modifiers and one key joined by +: ctrl+space, cmd+q, shift+a, return, f5.
     Modifiers: ctrl, shift, cmd. Keys: a printable ASCII character, space, return, tab, escape,
     delete, left, right, up, down, f1 to f12.
+    A click is click@X,Y: the pointer moves to that pixel of the display, then the left button
+    goes down and up there.
     """
+
+enum Step {
+    case chord(Chord)
+    case click(x: UInt16, y: UInt16)
+
+    init(_ text: String) throws(Chord.ParseError) {
+        guard text.hasPrefix("click@") else {
+            self = .chord(try Chord(text))
+            return
+        }
+        let parts = text.dropFirst("click@".count).split(separator: ",")
+        guard parts.count == 2, let x = UInt16(parts[0]), let y = UInt16(parts[1]) else {
+            throw Chord.ParseError(description: "\"\(text)\" is not click@X,Y")
+        }
+        self = .click(x: x, y: y)
+    }
+}
 
 func fail(_ message: String, code: Int32) -> Never {
     FileHandle.standardError.write(Data("flyhigh-vm-keys: \(message)\n".utf8))
@@ -35,7 +55,7 @@ guard let url = URLComponents(string: arguments[0]), url.scheme == "vnc", url.ho
 else { fail("\"\(arguments[0])\" is not a vnc://…@127.0.0.1:<port> address", code: 64) }
 
 do {
-    let chords = try arguments.dropFirst().map { text throws(Chord.ParseError) in try Chord(text) }
+    let steps = try arguments.dropFirst().map { text throws(Chord.ParseError) in try Step(text) }
 
     let connection = try Connection(port: port)
     let greeting = try connection.receive(RFB.version.count)
@@ -63,13 +83,24 @@ do {
     _ = try connection.receive(20)
     _ = try connection.receive(Int(try connection.receiveUInt32()))
 
-    for chord in chords {
-        for keysym in chord.keysyms {
-            try connection.send(RFB.keyEvent(keysym: keysym, down: true))
-            usleep(40_000)
-        }
-        for keysym in chord.keysyms.reversed() {
-            try connection.send(RFB.keyEvent(keysym: keysym, down: false))
+    for step in steps {
+        switch step {
+        case .chord(let chord):
+            for keysym in chord.keysyms {
+                try connection.send(RFB.keyEvent(keysym: keysym, down: true))
+                usleep(40_000)
+            }
+            for keysym in chord.keysyms.reversed() {
+                try connection.send(RFB.keyEvent(keysym: keysym, down: false))
+                usleep(40_000)
+            }
+        case .click(let x, let y):
+            // Move first, as a hand does: a menu highlights the item under the pointer on moving.
+            try connection.send(RFB.pointerEvent(x: x, y: y, buttonDown: false))
+            usleep(100_000)
+            try connection.send(RFB.pointerEvent(x: x, y: y, buttonDown: true))
+            usleep(60_000)
+            try connection.send(RFB.pointerEvent(x: x, y: y, buttonDown: false))
             usleep(40_000)
         }
     }

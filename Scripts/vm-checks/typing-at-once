@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# Every letter typed into the command bar arrives, also when the person starts typing the moment
+# the bar is ready for typing, with no pause (FLY-55). Before the fix, keys sent right after the
+# feather menu's "Type a command" lost the first word: the menu swallowed them while it closed,
+# and a key typed as it closed could go to the app in front.
+#
+# Each way the bar gets ready for typing is tried, and the task is typed at once after it:
+# 1. "Type a command" in the feather menu, with the bar hidden, in a FlyHigh just started;
+# 2. the same in a FlyHigh that has shown its bar before;
+# 3. the same, chosen with a click of the guest's pointer instead of an assistive app's press;
+# 4. the same, chosen with the arrow keys and Return;
+# 5. Control+Space, then "Type a command", with the idle bar showing;
+# 6. Control+Space, then a click on the idle bar's field;
+# 7. "Type a command" again the moment the bar was closed with Escape;
+# 8. with FlyHigh quit, Control+Space makes the helper open it, then "Type a command".
+# And once the menu is left with Escape while "Type a command" is highlighted: then the keys
+# go to TextEdit, as they did before the menu opened.
+# Control+Space alone opens the idle bar, which does not take the keyboard by design.
+# TextEdit is in front all the while, and must hold nothing afterwards: no key went to it.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+domain=in.turtlebyte.flyhigh
+task="open notes and write hello there"
+status_file="/tmp/flyhigh-shortcut-status.json"
+
+# Asks FlyHigh.app itself, through `open`: the system ties a login item to the app that asks.
+helper_says() {
+	guest /bin/rm -f "$status_file"
+	guest /usr/bin/open -n -g --stdout "$status_file" "$GUEST_APP" --args "$@"
+	answered() { guest /bin/cat "$status_file" 2>/dev/null | jq -e '.helper' >/dev/null 2>&1; }
+	within 10 answered || fail "FlyHigh did not answer $*"
+	guest /bin/cat "$status_file" | jq -r '.helper'
+}
+helper_runs() { guest /usr/bin/pgrep -qf 'FlyHighHelper.app/Contents/MacOS/FlyHighHelper'; }
+flyhigh_runs() { guest /usr/bin/pgrep -qx FlyHigh; }
+flyhigh_gone() { ! flyhigh_runs; }
+
+trap 'guest_quit FlyHigh; helper_says --shortcut-helper off >/dev/null 2>&1 || true; guest_quit TextEdit
+	guest /usr/bin/defaults delete $domain flyhigh.app.setupComplete >/dev/null 2>&1 || true
+	guest_close_notices' EXIT
+
+bars_shown() { [ "$(command_bars)" = "$1" ]; }
+# What the command bar holds, copied out of it as a person would: Command-A, Command-C on the
+# guest's keyboard.
+bar_text() {
+	guest_sh "pbcopy </dev/null"
+	guest_keys cmd+a cmd+c
+	guest /usr/bin/pbpaste
+}
+textedit_text() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"'
+}
+type_a_command() {
+	guest /usr/bin/osascript \
+		-e 'tell application "System Events" to tell process "FlyHigh"' \
+		-e 'click menu bar item 1 of menu bar 2' \
+		-e 'click menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
+		-e 'end tell' >/dev/null || fail "the feather menu's \"Type a command\" could not be chosen ($1)"
+}
+# The same chosen with the pointer, as a person does it: the menu is opened, then the item is
+# clicked with the guest's own pointer. Clicks are in pixels: the guest's display is 1024 by 768
+# points at 2x.
+click_type_a_command() {
+	local item
+	item="$(guest /usr/bin/osascript \
+		-e 'tell application "System Events" to tell process "FlyHigh"' \
+		-e 'click menu bar item 1 of menu bar 2' \
+		-e 'set {x, y} to position of menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
+		-e 'set {w, h} to size of menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' \
+		-e 'return (((x + w div 2) * 2) as text) & "," & (((y + h div 2) * 2) as text)' \
+		-e 'end tell')" || fail "the feather menu could not be opened ($1)"
+	guest_keys "click@$item"
+}
+click_field() {
+	reply "$1-click" --app "$domain" 'click {button:Ask FlyHigh}'
+	holds "$1-click" '(.failed | not) and all(.lines[]; .ran)' || fail "the idle bar's field could not be clicked ($1)"
+}
+chords=()
+for ((index = 0; index < ${#task}; index++)); do
+	char="${task:index:1}"
+	[ "$char" = " " ] && chords+=(space) || chords+=("$char")
+done
+type_task() { guest_keys "${chords[@]}"; }
+
+# Checks the bar holds the whole task and TextEdit nothing. A way that fails is counted and the
+# others are still tried, so one run shows every way that loses keys.
+lost=()
+holds_task() {
+	local bar text
+	bar="$(bar_text)"
+	text="$(textedit_text)"
+	if [ "$bar" = "$task" ] && [ -z "$text" ]; then
+		echo "$1: every letter of \"$task\" is in the command bar, none in TextEdit."
+	else
+		guest_screenshot "$1-lost"
+		echo "$1: the command bar holds \"$bar\" and TextEdit \"$text\"; expected \"$task\" and nothing." >&2
+		lost+=("$1")
+		# Start the next way from a clean state: FlyHigh started afresh (its bar would take the
+		# keys below), then TextEdit emptied.
+		restart_flyhigh
+		guest_front TextEdit
+		guest_keys cmd+a delete
+	fi
+}
+restart_flyhigh() {
+	guest_quit FlyHigh
+	within 10 flyhigh_gone || fail "FlyHigh did not quit"
+	guest /usr/bin/open -g "$GUEST_APP"
+	within 10 flyhigh_runs || fail "FlyHigh did not start"
+	within 10 bars_shown 0 || fail "FlyHigh shows a command bar before anything was pressed"
+}
+close_bar() {
+	bars_shown 0 && return
+	guest_keys escape
+	within 5 bars_shown 0 || fail "Escape did not close the command bar ($1)"
+}
+
+guest /usr/bin/defaults write $domain flyhigh.app.setupComplete -bool true
+textedit_fresh
+restart_flyhigh
+
+type_a_command menu
+type_task
+holds_task menu
+close_bar menu
+
+# From hidden again, in a FlyHigh that has shown its bar before.
+guest_keys ctrl+space
+within 5 bars_shown 1 || fail "Control+Space did not open the command bar (menu-again)"
+guest_keys ctrl+space
+within 5 bars_shown 0 || fail "Control+Space did not close the command bar (menu-again)"
+type_a_command menu-again
+type_task
+holds_task menu-again
+close_bar menu-again
+
+click_type_a_command menu-click
+type_task
+holds_task menu-click
+close_bar menu-click
+
+# Chosen with the keyboard: down to "Type a command", down past it, back up, Return.
+open_menu() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to tell process "FlyHigh" to click menu bar item 1 of menu bar 2' >/dev/null \
+		|| fail "the feather menu could not be opened ($1)"
+}
+open_menu menu-keys
+guest_keys down down up return
+type_task
+holds_task menu-keys
+close_bar menu-keys
+
+# Not chosen: with "Type a command" highlighted the bar holds the keyboard, and gives it back
+# when the menu closes without it. Keys typed then go to TextEdit, as before the menu opened.
+open_menu menu-dismissed
+guest_keys down escape
+type_task
+text="$(textedit_text)"
+if [ "$text" = "$task" ] && bars_shown 0; then
+	echo "menu-dismissed: every letter of \"$task\" is in TextEdit, and no command bar shows."
+else
+	guest_screenshot menu-dismissed-lost
+	echo "menu-dismissed: TextEdit holds \"$text\" and $(command_bars) command bars show; expected \"$task\" and none." >&2
+	lost+=(menu-dismissed)
+	restart_flyhigh
+fi
+guest_front TextEdit
+guest_keys cmd+a delete
+
+guest_keys ctrl+space
+within 5 bars_shown 1 || fail "Control+Space did not open the command bar (shortcut-menu)"
+type_a_command shortcut-menu
+type_task
+holds_task shortcut-menu
+close_bar shortcut-menu
+
+guest_keys ctrl+space
+within 5 bars_shown 1 || fail "Control+Space did not open the command bar (shortcut-click)"
+click_field shortcut-click
+type_task
+holds_task shortcut-click
+
+# Closed and opened again at once: no wait for the bar to finish hiding.
+guest_keys escape
+type_a_command reopen
+type_task
+holds_task reopen
+close_bar reopen
+
+[ "$(helper_says --shortcut-helper on)" = enabled ] || fail "switching the helper on did not leave it enabled"
+guest_quit FlyHigh
+within 10 flyhigh_gone || fail "FlyHigh did not quit"
+within 10 helper_runs || fail "the system did not start the helper"
+guest_front TextEdit
+# The helper takes the shortcut back within a moment of FlyHigh ending.
+guest_keys ctrl+space
+within 10 bars_shown 1 || fail "Control+Space did not make the helper open FlyHigh with its command bar"
+type_a_command helper
+type_task
+holds_task helper
+close_bar helper
+
+[ "${#lost[@]}" = 0 ] || fail "keys were lost after: ${lost[*]}"

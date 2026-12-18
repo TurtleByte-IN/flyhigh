@@ -503,6 +503,13 @@ Every one of those six tasks finished, with the fixture reporting the words subm
   The idle field is 240 by 36 points. The editor widens to 429 before wrapping and scrolls
   after eight lines. [AnyLayout](https://developer.apple.com/documentation/swiftui/anylayout)
   keeps the same field focused as its controls move below the text.
+- No key typed for the command bar is lost or goes to another app (FLY-55). The feather menu
+  sends "Type a command" only after it has flashed the item and faded, about a third of a
+  second, and as it closes the keyboard goes back to the app in front. So the bar takes the
+  keyboard while that item is highlighted (`CommandPanel.prepareForTyping`), still hidden or
+  idle, and gives it back when the menu closes without it. Keys that reach the bar before its
+  editor does are held and put into the field in order. When it opens from hidden it takes the
+  keyboard before its view is built. It looks and opens as before.
 - Setup uses [window bounds](https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:))
   to place the permission card beside System Settings. The
   [drag session](https://developer.apple.com/documentation/appkit/nsview/begindraggingsession(with:event:source:))
@@ -1511,7 +1518,7 @@ has no check. It runs on this Mac and reaches into the guest with the helpers of
 |---|---|
 | `guest <command>` | Runs a command in the guest's logged-in session: it can open windows, post input and record the screen |
 | `guest_sh '<script>'` | The same for a shell script |
-| `guest_keys ctrl+space` | Presses keys on the guest's own keyboard, from outside; the only way to fire a global shortcut |
+| `guest_keys ctrl+space` | Presses keys on the guest's own keyboard, from outside; the only way to fire a global shortcut. `click@X,Y` clicks the guest's own pointer at that pixel of its display |
 | `guest_screenshot <name>` | Saves a picture of the guest's screen into the check's results |
 | `within <seconds> <command>` | Runs a command until it succeeds |
 | `drive <command> …` | Runs `flyhigh-vm-drive` in the guest: works an app the way FlyHigh's loop will (below) |
@@ -1601,6 +1608,7 @@ was measured in the guest and is not a speed number.
 | `shortcut-handover` | `flyhigh-shortcut-check --handover`: FlyHigh starts 24 times (4 rounds of six ways it meets its helper) and the shortcut ends with it every time, within 3 seconds, and stays so. Presses nothing |
 | `shortcut-helper` | `flyhigh-shortcut-check --press real` with the shortcut really pressed: with FlyHigh quit the helper opens it with the command bar, with FlyHigh running one press is one toggle; and its twenty steps of who holds the shortcut |
 | `speed-bench` | The speed bench's 20 turns of capture, stand-in model and hands complete and leave the pointer where it was; the capture bench's checks on real pictures hold |
+| `typing-at-once` | The task typed at once after each way the bar gets ready for typing arrives whole in the command bar and nothing in TextEdit: "Type a command" with the bar hidden (in a FlyHigh just started and in one that showed its bar before), chosen by an assistive app, a click of the pointer, or the arrow keys and Return; with the idle bar showing; a click on the idle field; the moment the bar closed; and after the helper opened FlyHigh. Left with Escape, the menu gives the keys back to TextEdit (FLY-55) |
 
 No step is marked as a known failure since 18 December 2026.
 
@@ -1812,6 +1820,15 @@ by git and must never be committed or published.
   the keyboard when they are dispatched, which is still the old app if the click is what brings
   the target forward. Wait until the target has the keyboard before typing into it.
 - AppKit gives a window's first text field the keyboard focus as the window opens.
+- A status item's menu goes on tracking for about 330 ms after an item is chosen, while it
+  flashes the item and fades, and only then sends the action; neither `NSMenu`'s notifications
+  nor a local event monitor (it saw no mouse-up) tell of the choice sooner. Keys typed
+  meanwhile reach the app with no window and the menu swallows them. As the menu closes, the
+  keyboard goes back to the app in front: a panel made key in the action lost a key to
+  TextEdit in about one run in three, also when made key 2 ms after the menu closed. A panel
+  made key while the menu still tracked, when its item was highlighted, lost none, and the
+  arrow keys and Return still worked in the menu. A key event re-sent with `NSApp.sendEvent`
+  passes through the app's local event monitors again. Guest, macOS 26.6.2, 18 December 2026.
 - System Settings names its pages with accessibility identifiers, which are not translated.
   The sidebar is an `AXOutline` with the identifier `com.apple.settings.sidebar.collectionView`;
   its selected row (`AXSelectedRows`) holds a button whose identifier is the page:
