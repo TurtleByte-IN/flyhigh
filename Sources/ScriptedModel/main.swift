@@ -152,10 +152,10 @@ var lookingForSubmit = false
     if request != nil { lookingForSubmit = false }
     if let request, request.contains("mark “Order prints” complete"),
        let box = id({ $0.contains(" checkbox \"Order prints\"") }) {
-        answer.lines = ["click \(box)", "open TextEdit", "done"]
+        answer.lines = ["move \(box)", "click \(box)", "open TextEdit", "done"]
     } else if let request, let write = request.range(of: "draft to Mira, write: "),
               let area = id({ $0.contains(" textarea ") }) {
-        answer.lines = ["click \(area)", "text \(request[write.upperBound...])", "press cmd+q", "done"]
+        answer.lines = ["move \(area)", "click \(area)", "text \(request[write.upperBound...])", "press cmd+q", "done"]
     } else if let request, let typed = request.range(of: "Request: Type "),
        let into = request.range(of: " into the field", range: typed.upperBound..<request.endIndex) {
         let words = String(request[typed.upperBound..<into.lowerBound])

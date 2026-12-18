@@ -28,6 +28,7 @@ cleanup() {
 	dark false || true
 	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.model.settings || true
 	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.setupComplete || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.hands.cursorSpeed || true
 	guest /bin/cp "$model_log" "$GUEST_RESULTS/" || true
 }
 trap cleanup EXIT
@@ -57,16 +58,20 @@ walker='on walk(el, out)
 end walk
 tell application "System Events" to tell process "FlyHigh" to set w to window "FlyHigh Setup"
 set AppleScript'"'"'s text item delimiters to (ASCII character 30)
-return walk(w, {}) as text'
+-- An empty last item: osascript ends its output with a line break, which stays off the last text.
+return (walk(w, {}) & {""}) as text'
 guest_sh "printf '%s' $(printf '%q' "$walker") >/tmp/practice-walk.applescript"
+# Whether the text $1 shows. A text of several lines is compared with its line breaks as "|".
 shows() {
-	guest /usr/bin/osascript /tmp/practice-walk.applescript 2>/dev/null | tr '\036' '\0' | grep -qzxF -- "$1"
+	guest /usr/bin/osascript /tmp/practice-walk.applescript 2>/dev/null | tr '\n\036' '|\n' | grep -qxF -- "${1//$'\n'/|}"
 }
 
 # The stand-in needs no key; setup accepts a local model with a name.
 settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
 guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.model.settings -data "$settings"
 guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.setupComplete -bool false
+# The slowest pointer, so the recording shows FlyHigh's feather travel to the sample.
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.hands.cursorSpeed deliberate
 dark false
 
 guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port >'$model_log' 2>&1" &
@@ -83,9 +88,10 @@ within 10 has_button "Mark “Order prints” complete" || fail "setup did not r
 within 5 has_button "Skip practice" || fail "setup does not offer Skip practice before a task"
 guest_screenshot practice-light
 
-# Sample Reminders, recorded.
+# Sample Reminders, recorded. screencapture takes about a second to start recording.
 guest_sh "/usr/sbin/screencapture -x -V 12 '$GUEST_RESULTS/practice.mov'" &
 recorder=$!
+sleep 2
 press "Mark “Order prints” complete"
 within 20 shows "Done in the sample app." ||
 	{ guest /bin/cat "$model_log"; fail "the sample Reminders was not marked done"; }
@@ -93,7 +99,7 @@ shows "✓ Order prints
 ○ Call the studio" || fail "the sample does not show “Order prints” ticked"
 within 5 has_button "Finish" || fail "setup does not offer Finish after a practice task"
 guest_screenshot practice-reminders-done
-guest /usr/bin/grep -q 'answered: click #1 | open TextEdit | done' "$model_log" ||
+guest /usr/bin/grep -q 'answered: move #1 | click #1 | open TextEdit | done' "$model_log" ||
 	fail "the stand-in was not asked for the Reminders task"
 wait "$recorder" || true
 
