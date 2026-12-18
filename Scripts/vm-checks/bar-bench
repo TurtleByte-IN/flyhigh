@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# The bar bench (FLY-65): FlyHigh's command bar opened by Control+Space, posted in the guest.
+# FlyHigh is started five times; each time, once it has settled, the first opening since it
+# started is timed, and after the first start 20 more. Prints, from the press: when the
+# shortcut reached FlyHigh, when the bar's window was key, its view built, when its field took
+# keys, its first and last frames on the display, and when the window server listed it and
+# held it opaque; and FlyHigh's memory before the bar was first opened and after the openings.
+# Passes when every opening was timed, FlyHigh's own marks included.
+#
+# BAR_TIMING=external times only from outside FlyHigh, for a build from before the bench
+# (`make vm-test ARGS='--app <old FlyHigh.app> bar-bench'`). BAR_RUNS (20), BAR_STARTS (5) and
+# BAR_PAUSE (1, the seconds between an opening and the next press) change the counts. The
+# milliseconds were measured in the guest; they are not a real Mac's.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+domain=in.turtlebyte.flyhigh
+log=/tmp/flyhigh-bar-timing.jsonl
+starts=${BAR_STARTS:-5}
+measured=${BAR_RUNS:-20}
+pause=${BAR_PAUSE:-1}
+
+trap 'guest_quit FlyHigh
+	guest_sh "for key in flyhigh.app.barTimingLog flyhigh.app.setupComplete; do defaults delete $domain \$key >/dev/null 2>&1; done; true"
+	guest /bin/cp "$log" "$GUEST_RESULTS/" || true' EXIT
+
+flyhigh_gone() { ! guest /usr/bin/pgrep -qx FlyHigh; }
+# The first opening is timed as a person meets it: FlyHigh opened some time before, and has
+# finished starting. Its processor time stops growing for a second.
+settled() {
+	local pid before after
+	pid="$(guest /usr/bin/pgrep -x FlyHigh)"
+	before="$(guest /bin/ps -o cputime= -p "$pid")"
+	sleep 1
+	after="$(guest /bin/ps -o cputime= -p "$pid")"
+	[ "$before" = "$after" ]
+}
+footprint() {
+	guest /usr/bin/vmmap --summary "$(guest /usr/bin/pgrep -x FlyHigh)" 2>/dev/null | grep -m1 'Physical footprint:' | awk '{print $3}'
+}
+
+guest /bin/rm -f "$log"
+guest /usr/bin/defaults write "$domain" flyhigh.app.setupComplete -bool true
+guest /usr/bin/defaults write "$domain" flyhigh.app.barTimingLog "$log"
+marks=(--log "$log")
+[ "${BAR_TIMING:-}" = external ] && marks=()
+
+for start in $(seq 1 $starts); do
+	guest /usr/bin/open "$GUEST_APP"
+	within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start ($start)"
+	within 30 settled || fail "FlyHigh kept working for 30 seconds after it started ($start)"
+	runs=0
+	[ "$start" = 1 ] && runs=$measured
+	before="$(footprint)"
+	guest "$GUEST_BUILD/flyhigh-bench" bar --runs $runs --pause "$pause" ${marks[@]+"${marks[@]}"} --output "$GUEST_RESULTS/bar-$start.json" \
+		>"$RESULTS/bar-$start.txt" 2>&1 || { cat "$RESULTS/bar-$start.txt"; fail "the bar bench did not run to its end ($start)"; }
+	echo "Start $start: memory $before before the bar was opened, $(footprint) after $((runs + 1)) openings."
+	[ "$start" = 1 ] && cat "$RESULTS/bar-1.txt"
+	guest_quit FlyHigh
+	within 10 flyhigh_gone || fail "FlyHigh did not quit ($start)"
+done
+
+jq -e --argjson n "$measured" '(.runs | length) == $n' "$RESULTS/bar-1.json" >/dev/null || fail "the bench did not time $measured openings"
+firsts=$(jq -s '[.[].first | select(. != null)]' "$RESULTS"/bar-*.json)
+[ "$(jq length <<<"$firsts")" = $starts ] || fail "a first opening after a start was not timed"
+if [ "${BAR_TIMING:-}" != external ]; then
+	jq -e 'all(.runs[]; has("press_to_takes_keys_ms") and has("press_to_drawn_ms"))' "$RESULTS/bar-1.json" >/dev/null \
+		&& jq -e 'all(.[]; has("press_to_takes_keys_ms") and has("press_to_drawn_ms"))' <<<"$firsts" >/dev/null \
+		|| fail "FlyHigh did not note every opening"
+fi
+echo "The first opening after each of $starts starts (ms; p50 is nearest-rank):"
+jq -r '(map(keys) | add | unique) as $spans | $spans[] as $span
+	| [.[][$span] | select(. != null)] | sort
+	| "\($span)\t" + (.[((length * 50 + 99) / 100 | floor) - 1] * 10 | round / 10 | tostring) + "\tmax " + (.[-1] * 10 | round / 10 | tostring)' \
+	<<<"$firsts" | column -t
+echo "Measured in the guest: $measured openings and $starts first openings timed."
