@@ -61,6 +61,17 @@ public final class OverlayShowing: Showing {
         })
     }
 
+    /// Draws FlyHigh's pointer where another source than Hands says: the practice sample in
+    /// setup, whose hands act on the sample and not through Hands. Lasts until `close()`.
+    public func follow(_ pointer: AsyncStream<PointerEvent>) {
+        feeds.append(Task { [weak self] in
+            for await event in pointer {
+                guard let self, self.showsPointer else { continue }
+                self.overlay?.posted(event)
+            }
+        })
+    }
+
     public func secure(_ fields: [CGRect]?) {
         guard regions.passwordFields != fields else { return }
         regions.passwordFields = fields

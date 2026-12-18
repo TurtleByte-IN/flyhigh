@@ -7,7 +7,7 @@ import Loop
 /// Joins the command bar to the task loop: starts a task, typed or spoken, shows where it
 /// stands, and passes on Pause, Resume, Cancel and Now. The loop decides everything; this only
 /// presents it.
-@MainActor @Observable final class TaskController: CommandDriver, VoiceControls {
+@MainActor @Observable final class TaskController: CommandDriver, VoiceControls, PracticeDriver {
     private let panel: CommandPanel
     private var hands: RealHands?
     private var showing: OverlayShowing?
@@ -23,6 +23,16 @@ import Loop
             panel.canListen = enabled
         }
     }
+    /// The practice tasks of setup: a loop of their own, on the sample, made when first needed.
+    private var practiceLoop: TaskLoop?
+    private var practiceHands: PracticeHands?
+    private weak var practiceSample: PracticeSample?
+    /// Setup stopped the practice (Back, Skip practice, another sample): the bar goes away
+    /// with it.
+    private var practiceDismissed = false
+    /// Loops whose task was stopped because another task replaced it: the bar shows the new
+    /// task, not the old one's stop.
+    private var replaced: Set<ObjectIdentifier> = []
 
     /// The feather menu's "Show pointer" and "On-screen notes".
     var showsPointer = UserDefaults.standard.object(forKey: "flyhigh.app.showPointer") as? Bool ?? true {
@@ -70,10 +80,17 @@ import Loop
         self.showing = showing
         self.loop = loop
         feeds.append(Task { [weak self] in
-            for await state in loop.states { self?.show(state) }
+            for await state in loop.states {
+                guard self?.isReplaced(loop, state) == false else { continue }
+                self?.show(state)
+            }
         })
-        feeds.append(Task {
-            for await event in events { await loop.noteUser(event) }
+        feeds.append(Task { [weak self] in
+            for await event in events {
+                await loop.noteUser(event)
+                // A loop that runs no task ignores it.
+                await self?.practiceLoop?.noteUser(event)
+            }
         })
         return loop
     }
@@ -112,7 +129,10 @@ import Loop
             return
         }
         panel.show(.working("", compact: false))
+        replaced.remove(ObjectIdentifier(loop))
+        let practice = practiceLoop
         Task {
+            await replace(practice)
             await applySettings()
             await loop.start(text)
         }
@@ -177,24 +197,105 @@ import Loop
         Task { await loop.endTalking() }
     }
 
+    /// Stops the task of another loop before a new task starts.
+    private func replace(_ other: TaskLoop?) async {
+        guard let other, await other.isRunning else { return }
+        replaced.insert(ObjectIdentifier(other))
+        await other.stop(.stopButton)
+    }
+
+    private func isReplaced(_ loop: TaskLoop, _ state: TaskState) -> Bool {
+        guard state == .stopped else { return false }
+        return replaced.remove(ObjectIdentifier(loop)) != nil
+    }
+
     func pause() {
-        guard let loop else { return }
-        Task { await loop.pause() }
+        for loop in [loop, practiceLoop].compactMap(\.self) { Task { await loop.pause() } }
     }
 
     func resume() {
-        guard let loop else { return }
-        Task { await loop.resume() }
+        for loop in [loop, practiceLoop].compactMap(\.self) { Task { await loop.resume() } }
     }
 
     func cancel() {
-        guard let loop else { return }
-        Task { await loop.stop(.stopButton) }
+        for loop in [loop, practiceLoop].compactMap(\.self) { Task { await loop.stop(.stopButton) } }
     }
 
     func confirmNow() {
-        guard let loop else { return }
-        Task { await loop.confirmNow() }
+        for loop in [loop, practiceLoop].compactMap(\.self) { Task { await loop.confirmNow() } }
+    }
+
+    // MARK: - PracticeDriver
+
+    /// Carries out a practice task in setup's sample through the task loop, as a real task:
+    /// the user's model and rules, FlyHigh's pointer and notes, the command bar with Pause,
+    /// Cancel and Now. Only the eyes and hands differ: they know nothing but the sample.
+    func practice(_ sample: PracticeSample) {
+        // Watching the user's own input, for Escape and taking over, needs the real loop's parts.
+        guard let main = ready(), let showing else {
+            panel.show(.error(String(localized: "FlyHigh needs the Accessibility permission. Allow it in System Settings, under Privacy & Security.")))
+            return
+        }
+        let settings = HandsSettings(defaults: .standard)
+        let practice: TaskLoop
+        if let practiceLoop, let practiceHands {
+            practice = practiceLoop
+            practiceHands.use(settings.cursorSpeed)
+        } else {
+            let hands = PracticeHands(
+                surface: sample, sample: SeenApp(
+                    processIdentifier: getpid(), bundleIdentifier: "in.turtlebyte.flyhigh.practice",
+                    name: String(localized: "Sample app")
+                ),
+                speed: settings.cursorSpeed, pointer: InputPoster.pointerLocation
+            )
+            showing.follow(hands.pointer)
+            practice = TaskLoop(parts: .practice(surface: sample, hands: hands, showing: showing))
+            feeds.append(Task { [weak self] in
+                for await state in practice.states { self?.showPractice(state) }
+            })
+            practiceHands = hands
+            practiceLoop = practice
+        }
+        practiceSample = sample
+        practiceDismissed = false
+        sample.began()
+        let request = sample.request
+        panel.show(.working("", compact: false))
+        replaced.remove(ObjectIdentifier(practice))
+        Task {
+            // One task at a time: a real one still running is stopped first.
+            await replace(main)
+            // Setup may have stopped it meanwhile: the task does not start then.
+            guard sample.running else { return }
+            // The practice hands never move the Mac's pointer, so none is to be hidden.
+            showing.systemCursor = false
+            await practice.start(request)
+        }
+    }
+
+    func stopPractice() {
+        guard let practiceLoop, practiceSample?.running == true else { return }
+        practiceDismissed = true
+        Task {
+            if await practiceLoop.isRunning {
+                await practiceLoop.stop(.stopButton)
+            } else {
+                // Stopped before the loop began it.
+                showPractice(.stopped)
+            }
+        }
+    }
+
+    private func showPractice(_ state: TaskState) {
+        if state.isFinal { practiceSample?.ended(state) }
+        guard let practiceLoop, !isReplaced(practiceLoop, state) else { return }
+        if state == .stopped, practiceDismissed {
+            practiceDismissed = false
+            panel.show(.hidden)
+            return
+        }
+        show(state)
     }
 
     // MARK: - Showing where the task stands

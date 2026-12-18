@@ -116,14 +116,25 @@ public struct MapSnapshot: Sendable, Equatable {
         for element in elements {
             guard lines.count < limit else { break }
             guard let rect = mapping.pixelRect(for: element.frame) else { continue }
-            var line = "\(element.id) \(element.role) \"\(Self.quoted(element.name))\" "
-                + "\(rect.x),\(rect.y),\(rect.width),\(rect.height)"
-            if element.isSecure { line += " secure" }
-            if element.isDisabled { line += " disabled" }
-            if element.isFocused { line += " focused" }
-            lines.append(line)
+            lines.append(Self.line(
+                id: element.id, role: element.role, name: element.name, pixels: rect, isSecure: element.isSecure,
+                isDisabled: element.isDisabled, isFocused: element.isFocused
+            ))
         }
         return lines
+    }
+
+    /// One line of the map as the model is given it. Anything that shows the model a map of
+    /// its own (the practice sample in setup) writes its lines with this, so the two agree.
+    public static func line(
+        id: ElementID, role: String, name: String, pixels rect: (x: Int, y: Int, width: Int, height: Int),
+        isSecure: Bool = false, isDisabled: Bool = false, isFocused: Bool = false
+    ) -> String {
+        var line = "\(id) \(role) \"\(quoted(name))\" \(rect.x),\(rect.y),\(rect.width),\(rect.height)"
+        if isSecure { line += " secure" }
+        if isDisabled { line += " disabled" }
+        if isFocused { line += " focused" }
+        return line
     }
 
     static let longestName = 60

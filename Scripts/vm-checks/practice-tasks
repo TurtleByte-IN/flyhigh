@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# In the guest: both practice tasks of setup are carried out by FlyHigh's task loop, as a person
+# meets them on a first run. Setup is clicked through to its practice step; there the person
+# presses "Mark “Order prints” complete" in the sample Reminders, then "Draft a thank-you" in
+# the sample Mail. The model is flyhigh-scripted-model, the stand-in that FlyHigh's `local`
+# model choice talks to, which setup accepts without a key. Each of its replies also holds a
+# line that would reach outside the sample (open TextEdit, Command-Q).
+#
+# It passes when the sample Reminders shows "Order prints" ticked and setup offers Finish, the
+# sample Mail holds the thank-you, TextEdit never opened and FlyHigh is still running. The
+# Reminders task is recorded as practice.mov; pictures are taken light (Reminders) and dark (Mail).
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+port=18081
+model_log="/tmp/practice-model.log"
+thanks="Thanks for reviewing the layouts, Mira!"
+
+dark() {
+	guest /usr/bin/osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1" >/dev/null
+}
+
+# Leave the guest as it was found: later checks share it.
+cleanup() {
+	guest /usr/bin/pkill -x FlyHigh || true
+	guest /usr/bin/pkill -f flyhigh-scripted-model || true
+	guest_quit TextEdit
+	dark false || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.model.settings || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.setupComplete || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.hands.cursorSpeed || true
+	guest /bin/cp "$model_log" "$GUEST_RESULTS/" || true
+}
+trap cleanup EXIT
+
+# Setup's buttons, as FlyHigh's own live map sees them: SwiftUI's buttons carry their title
+# only in the text inside them, which System Events does not name. A disabled button fails.
+press() {
+	pressed() { drive reply --app FlyHigh --as-person "click {button:$1}" | jq -e '.failed == false' >/dev/null; }
+	within 15 pressed "$1" || fail "setup's \"$1\" could not be pressed"
+}
+has_button() {
+	drive map --app FlyHigh | jq -e --arg name "$1" '[.elements[] | select(.role == "button" and .name == $name)] | length > 0' >/dev/null
+}
+
+# Every text that shows in setup's window, one per line. System Events' "entire contents" of
+# the window is empty for SwiftUI's content, so the tree is walked by hand.
+walker='on walk(el, out)
+	tell application "System Events"
+		repeat with e in (UI elements of el)
+			try
+				if role of e is "AXStaticText" then set end of out to (value of e as text)
+			end try
+			my walk(e, out)
+		end repeat
+	end tell
+	return out
+end walk
+tell application "System Events" to tell process "FlyHigh" to set w to window "FlyHigh Setup"
+set AppleScript'"'"'s text item delimiters to (ASCII character 30)
+-- An empty last item: osascript ends its output with a line break, which stays off the last text.
+return (walk(w, {}) & {""}) as text'
+guest_sh "printf '%s' $(printf '%q' "$walker") >/tmp/practice-walk.applescript"
+# Whether the text $1 shows. A text of several lines is compared with its line breaks as "|".
+shows() {
+	guest /usr/bin/osascript /tmp/practice-walk.applescript 2>/dev/null | tr '\n\036' '|\n' | grep -qxF -- "${1//$'\n'/|}"
+}
+
+# The stand-in needs no key; setup accepts a local model with a name.
+settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.model.settings -data "$settings"
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.setupComplete -bool false
+# The slowest pointer, so the recording shows FlyHigh's feather travel to the sample.
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.hands.cursorSpeed deliberate
+dark false
+
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port >'$model_log' 2>&1" &
+within 10 guest /usr/bin/grep -q listening "$model_log" || fail "the stand-in model did not start"
+
+guest /usr/bin/open "$GUEST_APP"
+within 15 has_button "Get started" || fail "setup did not open"
+press "Get started"
+press "Continue"
+press "Next"
+within 10 has_button "Record shortcut" || fail "setup did not reach the shortcut"
+press "Continue"
+within 10 has_button "Mark “Order prints” complete" || fail "setup did not reach the practice"
+within 5 has_button "Skip practice" || fail "setup does not offer Skip practice before a task"
+guest_screenshot practice-light
+
+# Sample Reminders, recorded. screencapture takes about a second to start recording.
+guest_sh "/usr/sbin/screencapture -x -V 12 '$GUEST_RESULTS/practice.mov'" &
+recorder=$!
+sleep 2
+press "Mark “Order prints” complete"
+within 20 shows "Done in the sample app." ||
+	{ guest /bin/cat "$model_log"; fail "the sample Reminders was not marked done"; }
+shows "✓ Order prints
+○ Call the studio" || fail "the sample does not show “Order prints” ticked"
+within 5 has_button "Finish" || fail "setup does not offer Finish after a practice task"
+guest_screenshot practice-reminders-done
+guest /usr/bin/grep -q 'answered: move #1 | click #1 | open TextEdit | done' "$model_log" ||
+	fail "the stand-in was not asked for the Reminders task"
+wait "$recorder" || true
+
+# Sample Mail, in dark mode.
+dark true
+press "Mail"
+within 10 shows "Empty draft" || fail "the sample Mail did not show"
+guest_screenshot practice-dark
+press "Draft a thank-you"
+within 20 shows "$thanks" || { guest /bin/cat "$model_log"; fail "the sample Mail does not hold the thank-you"; }
+within 20 shows "Done in the sample app." || fail "the sample Mail was not marked done"
+guest_screenshot practice-mail-done
+
+# The lines that reached outside the sample did nothing.
+if guest /usr/bin/pgrep -qx TextEdit; then fail "TextEdit opened during the practice"; fi
+guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh quit during the practice"
+echo "Both practice tasks were carried out in the samples, and nothing outside them changed."

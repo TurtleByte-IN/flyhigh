@@ -13,6 +13,15 @@ public enum CursorSpeed: String, Sendable, Codable, CaseIterable {
         case .fast: nil
         }
     }
+
+    /// How long a move of `distance` points takes: `speed` points per second when the command
+    /// names one, else this preset's rate. The rate holds for a move of 600 points; a longer
+    /// move is faster and a shorter one slower, as a hand's is.
+    public func seconds(toMove distance: Double, speed: Double? = nil) -> Double {
+        if let speed { return distance / speed }
+        guard let rate = pointsPerSecond else { return 0 }
+        return 600 / rate * log2(1 + distance / 600)
+    }
 }
 
 /// The settings Hands owns. Stored in `UserDefaults` under keys starting `flyhigh.hands.`.

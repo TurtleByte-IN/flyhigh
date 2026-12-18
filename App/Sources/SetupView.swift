@@ -7,8 +7,6 @@ struct SetupView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var report = PermissionReport.current
     @State private var restartError: String?
-    @State private var practice = 0
-    @State private var completed: Set<Int> = []
     @State private var recordingConfirmed = false
     private var access: SetupAccess {
         SetupAccess(recordingAtLaunch: shell.recordingAtLaunch, recording: report.screenRecording.granted,
@@ -36,6 +34,8 @@ struct SetupView: View {
     private func advance(_ direction: Int) {
         forward = direction > 0
         if shell.step == 1 { shell.permissionHelper.close() }
+        // Back, Skip practice and Finish leave the practice step, and stop a practice task.
+        if shell.step == 4 { shell.practiceDriver?.stopPractice() }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) { shell.step += direction }
     }
 
@@ -51,7 +51,10 @@ struct SetupView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { SetupGlass() }
         .clipped()
-        .onDisappear { shell.permissionHelper.close() }
+        .onDisappear {
+            shell.permissionHelper.close()
+            shell.practiceDriver?.stopPractice()
+        }
     }
 
     private var page: some View {
@@ -150,7 +153,7 @@ struct SetupView: View {
             if shell.step == 5 { shell.closeSetup?() } else { advance(1) }
         } label: {
             if shell.step == 4 {
-                reserved(["Skip practice", "Finish"], index: completed.isEmpty ? 0 : 1)
+                reserved(["Skip practice", "Finish"], index: shell.practice.completed.isEmpty ? 0 : 1)
             } else {
                 Text(nextTitle)
             }
@@ -266,23 +269,21 @@ struct SetupView: View {
 
     // All alternatives participate in layout, but only the visible one is read aloud.
     private func reserved(_ labels: [LocalizedStringKey], index: Int) -> some View {
-        ZStack(alignment: .leading) {
-            ForEach(labels.indices, id: \.self) { i in
-                Text(labels[i]).fixedSize(horizontal: false, vertical: true)
-                    .opacity(i == index ? 1 : 0).accessibilityHidden(i != index)
-            }
-        }
+        ReservedText(labels: labels, index: index)
     }
 
     private var practiceTasks: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let sample = shell.practice
+        return VStack(alignment: .leading, spacing: 14) {
             Heading(title: "Try a task")
             let ink = SetupInk(scheme)
             HStack(spacing: 12) {
                 ForEach(0..<2) { index in
-                    let selected = practice == index
+                    let selected = sample.shown == index
                     Button {
-                        practice = index
+                        // The task's sample goes out of sight: the task stops.
+                        if index != sample.shown { shell.practiceDriver?.stopPractice() }
+                        sample.shown = index
                     } label: {
                         Text(index == 0 ? "Reminders" : "Mail")
                             .frame(maxWidth: .infinity)
@@ -293,23 +294,13 @@ struct SetupView: View {
             }
             .frame(width: 280)
             .accessibilityElement(children: .contain).accessibilityLabel("Sample app")
-            let done = completed.contains(practice)
+            let done = sample.completed.contains(sample.shown)
             VStack(alignment: .leading, spacing: 14) {
-                reserved(["Today · Studio", "Drafts · To Mira"], index: practice).bold()
-                reserved(["○ Order prints\n○ Call the studio", "✓ Order prints\n○ Call the studio",
-                          "Empty draft", "Thanks for reviewing the layouts, Mira!"], index: practice * 2 + (done ? 1 : 0))
-                    .foregroundStyle(ink.text).padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(ink.soft, in: RoundedRectangle(cornerRadius: 8))
-                Button { completed.insert(practice) } label: {
-                    reserved(["Mark “Order prints” complete", "Draft a thank-you"], index: practice)
-                }.buttonStyle(FormActionStyle(.practice)).disabled(done)
-                    .overlay(alignment: .trailing) {
-                        if done && !reduceMotion {
-                            Image("MenuBarQuill").resizable().frame(width: 24, height: 24)
-                                .foregroundStyle(Color.current).modifier(PracticePointer())
-                                .allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
+                PracticeSampleView(sample: sample)
+                // The task is carried out by the task loop, with FlyHigh's pointer, as a real one.
+                Button { shell.practiceDriver?.practice(sample) } label: {
+                    reserved(["Mark “Order prints” complete", "Draft a thank-you"], index: sample.shown)
+                }.buttonStyle(FormActionStyle(.practice)).disabled(done || sample.running)
                 reserved(["Only the sample app changes.", "Done in the sample app."], index: done ? 1 : 0).font(.callout)
             }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
                 .background(ink.surface, in: RoundedRectangle(cornerRadius: 16))
@@ -421,14 +412,5 @@ private struct ReadySeal: ViewModifier {
     func body(content: Content) -> some View {
         content.scaleEffect(appeared || reduced ? 1 : 0)
             .onAppear { withAnimation(reduced ? nil : .spring(duration: 0.56).delay(0.36)) { appeared = true } }
-    }
-}
-
-private struct PracticePointer: ViewModifier {
-    @State private var arrived = false
-    func body(content: Content) -> some View {
-        content.offset(x: arrived ? 8 : 100, y: arrived ? 4 : -56)
-            .opacity(arrived ? 0 : 1)
-            .onAppear { withAnimation(.easeInOut(duration: 0.92)) { arrived = true } }
     }
 }

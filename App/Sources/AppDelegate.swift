@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         commandPanel.models = shell.models
         commandPanel.driver = tasks
         shell.voice = tasks
+        shell.practiceDriver = tasks
         commandPanel.openModels = { [weak self] in
             self?.commandPanel.show(.hidden)
             self?.settings()
@@ -134,6 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             window = panel
             shell.permissionHelper.setupWindow = panel
             shell.screenRecording.setupWindow = panel
+            shell.practice.window = panel
         }
         window?.fit(shell.windowSize, animate: false)
         window?.title = setup ? String(localized: "FlyHigh Setup") : String(localized: "FlyHigh Settings")
