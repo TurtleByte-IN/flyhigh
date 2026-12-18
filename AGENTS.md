@@ -65,6 +65,7 @@ another program between seeing and acting. `Scripts/check-boundaries` enforces t
 | `make shortcut-check` | Builds the app and tries the shortcut helper on this Mac; options go in `ARGS` |
 | `make vm-test` | Runs the checks that really click and type, inside a virtual Mac; `ARGS` names checks or options |
 | `make vm-setup` | Makes that virtual Mac's clean state, once per Mac |
+| `make vm-test ARGS='bar-bench'` | Times the command bar opening from its shortcut, in the virtual Mac ("The bar bench") |
 | `make bench ARGS='live'` | Times both engines on the same spoken requests; needs model keys |
 | `make check` | Everything a pull request must pass: module boundaries, the list of virtual Mac checks in this file, tests, app build |
 | `make project` | Generates `FlyHigh.xcodeproj`, to open in Xcode |
@@ -513,7 +514,9 @@ Every one of those six tasks finished, with the fixture reporting the words subm
 - The panel uses [nonactivatingPanel](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/nonactivatingpanel)
   and [fullScreenAuxiliary](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct/fullscreenauxiliary).
   Capture's exclusion of this process, not the window's sharing setting, hides it from the model.
-- The bar keeps its hosting view across transitions. Only the completed hide removes it.
+- The bar keeps its hosting view across transitions, and while it is hidden. It is built once,
+  right after launch, and a completed hide leaves it laid out for typing without the keyboard,
+  so an opening only lays it out where it opens and gives the field the keyboard (FLY-65).
   A display link drives the window opacity, fold and editor width. A transition applied
   before the hosting view's first draw can otherwise skip the opening frames.
   The empty field is 240 by 36 points. The editor widens to 429 before wrapping and scrolls
@@ -525,8 +528,8 @@ Every one of those six tasks finished, with the fixture reporting the words subm
   keyboard while that item is highlighted (`CommandPanel.prepareForTyping`), still hidden or
   showing a task's result, and gives it back when the menu closes without it. Keys that
   reach the bar before its editor does are held and put into the field in order. When it
-  opens from hidden it takes the keyboard before its view is built. It looks and opens as
-  before.
+  opens from hidden it takes the keyboard before its view is laid out, and the kept field
+  takes the keyboard only once the bar opens. It looks and opens as before.
 - Setup uses [window bounds](https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:))
   to place the permission card beside System Settings. The
   [drag session](https://developer.apple.com/documentation/appkit/nsview/begindraggingsession(with:event:source:))
@@ -915,6 +918,78 @@ Measured on a Mac17,8 (M5 Pro), macOS 27.2.1, one 5120 by 2880 display at 60 Hz,
 2026, 20 runs, while other apps were drawing: `capture_to_ready_ms` p50 1.37, p95 1.49;
 `jpeg_encode_ms` p50 1.28; `heic_encode_ms` p50 26.6; JPEG 156 KB, HEIC 86 KB; 60.0 frames a
 second; untouched for 5 seconds with 265 frames arriving, 0.87 % of one core.
+
+### The bar bench
+
+`flyhigh-bench bar` times FlyHigh's command bar opening from its shortcut (FLY-65). It presses
+Control+Space through Hands and the bar takes the keyboard, so it runs only in the virtual Mac:
+`make vm-test ARGS='bar-bench'`. The check starts FlyHigh five times. Each time it waits until
+FlyHigh's processor time has stopped growing, as when a person presses the shortcut some time
+after FlyHigh opened, and times the first opening since the start; after the first start it
+times 20 more, a second apart. It prints FlyHigh's memory (`vmmap`'s physical footprint) before
+the bar was first opened and after. Every span starts when the bench posted the shortcut's first
+key. The names are `Clocks.BarSpan`.
+
+| Name | → | Read |
+|---|---|---|
+| `press_to_hot_key_ms` | FlyHigh's shortcut handler ran | by FlyHigh |
+| `press_to_window_key_ms` | the bar's window was key and in front, still transparent | by FlyHigh |
+| `press_to_view_built_ms` | its view was built, or the kept one laid out | by FlyHigh |
+| `press_to_shown_ms` | `show` returned; the opening motion's clock starts here | by FlyHigh |
+| `press_to_takes_keys_ms` | the field had the keyboard and the main thread was free: a key typed now goes straight in | by FlyHigh |
+| `press_to_first_frame_ms` | the first frame of the opening motion was on the display | by FlyHigh |
+| `press_to_drawn_ms` | the motion's last frame was on the display: the bar fully drawn | by FlyHigh |
+| `press_to_listed_ms` | the window server listed the bar | from outside |
+| `press_to_opaque_ms` | the window server held it fully opaque | from outside |
+
+- FlyHigh notes its moments only while its setting `flyhigh.app.barTimingLog` names a file,
+  one JSON line per opening by the shortcut, written after the bar is fully drawn
+  (`App/Sources/BarTiming.swift`). The two spans read from outside time any build:
+  `BAR_TIMING=external make vm-test ARGS='--app <FlyHigh.app> bar-bench'`.
+- Keys typed before `press_to_takes_keys_ms` are not lost: the bar holds them and puts them
+  in (FLY-55). The span says when typing goes straight into the field.
+- `press_to_drawn_ms` cannot be shorter than `press_to_shown_ms` plus the 400 ms of the
+  approved opening motion; its last frame lands within one frame of the motion's end. The
+  first frame comes about 25 ms after `show` returns: the display link's first frame. The
+  motion's clock has started by then, so the first frame shows the motion a little way in.
+
+Measured in the virtual Mac (macOS 26.6.2, 1024 by 768 points at 60 Hz), 18 December 2026, so
+these are not a real Mac's speed. p50 / p95 of 20 openings, two runs each where two are given;
+the first opening after a start is the p50 of five, with the slowest in brackets. "Before #34"
+is the build before the bar stopped resting on screen (FLY-60): its shortcut showed the idle
+bar, which had no field.
+
+| Span | Before #34 | Main, 4ce6737 | Kept bar (this change) |
+|---|---|---|---|
+| `press_to_takes_keys_ms` | no field | 6.4 / 8.3; 7.6 / 18.7 | 3.1 / 6.1; 3.4 / 6.7 |
+| `press_to_drawn_ms` | | 417.2 / 421.6; 419.6 / 427.5 | 410.6 / 417.7; 411.3 / 419.1 |
+| `press_to_listed_ms` | 6.1 / 15.4 | 12.9 / 17.5; 17.5 / 39.1 | 8.1 / 16.7; 12.2 / 18.7 |
+| `press_to_opaque_ms` | 401.7 / 410.4 | 405.3 / 413.5; 408.6 / 418.1 | 401.1 / 411.0; 402.5 / 411.0 |
+| first opening, `press_to_takes_keys_ms` | no field | 37.0 (56.4); 36.0 (54.1) | 36.8 (55.1); 36.6 (52.9) |
+| first opening, `press_to_drawn_ms` | | 444.1 (466.2); 447.5 (465.7) | 444.2 (466.8); 446.7 (463.5) |
+| first opening, `press_to_opaque_ms` | 419.4 (431.8) | 436.2 (458.2); 440.5 (453.2) | 431.5 (455.9); 439.9 (451.2) |
+
+- Where a warm opening's time went on main (p50, first run): the shortcut reached FlyHigh in
+  0.9 ms, the window was key at 1.7, the view was built by 6.3, the first frame showed at 34,
+  the last at 417. Building the view was the one stretch outside the motion. The bar now keeps
+  its view while hidden and lays it out again (window key at 2.2 ms, view ready at 3.0), so
+  the field takes keys and the motion starts about 3 ms sooner, and the bar is fully drawn
+  about 7 ms sooner.
+- The first opening after a start is about 30 ms slower, with this change as before: the
+  shortcut reached FlyHigh in 7.8 ms, the window was key at 15.4, the field at 36.6. Building
+  the view at launch, in the hidden window, did not shorten it (the view is now built then
+  anyway), nor did creating the window at launch (`defer: false`, tried and taken out). Nor is
+  it idleness: openings 20 s apart stayed as fast as openings a second apart, with App Nap on
+  and off. What is left is the first time the window becomes key and the field takes the
+  keyboard, which FlyHigh cannot do ahead without taking the keyboard from the app in front.
+- Memory: FlyHigh's footprint before the bar was ever opened was 10.3 to 11.0 MB with the bar
+  built at launch and 10.3 to 11.0 MB without; after the openings 17.5 to 18.2 MB either way.
+  Keeping the view costs less than this measure can tell. The first opening adds about 7.5 MB,
+  kept or not; before #34, whose bar had no field and got no task loop ready
+  (`CommandDriver.warmUp`), it added about 4.4 MB.
+- Before #34 the bar was listed about 6 ms and opaque about 4 ms sooner than on main: its idle
+  bar had no field and did not take the keyboard. The kept bar is fully opaque as soon as the
+  idle bar was, within a millisecond, while it opens straight into the field.
 
 ## The model connection
 
@@ -1603,6 +1678,7 @@ was measured in the guest and is not a speed number.
 | Check | What it proves when it passes |
 |---|---|
 | `app-icon` | Finder draws FlyHigh's own icon, not the generic one, at 16 to 512 points, a white shape on a blue tile, and FlyHigh's menu bar item is a picture, not a word. Pictures: Finder with large icons, small icons and a list, and the menu bar item, each light and dark |
+| `bar-bench` | The bar bench: the command bar opened by Control+Space 20 times, and the first time after each of five starts of FlyHigh, every opening timed from outside and by FlyHigh's own marks, with FlyHigh's memory before and after |
 | `command-bar-hides` | The command bar is on screen only while it is in use: none at launch; Control+Space opens it ready for typing (the time to open is printed); Escape empties a field with text and closes an empty one; a click elsewhere closes it and the text comes back when it opens again; a typed task's Done shows and goes by itself; a failure the person can only read (no commands, a model that cannot be reached) goes by itself; a missing key stays until dismissed |
 | `fixture-typing` | A click, a typed sentence and a second click, posted through Hands, arrive in the fixture app in that order |
 | `full-screen` | In a full-screen space FlyHigh maps the app whole, types by accessibility and by keys, clicks by picture coordinates and leaves the pointer where it was; an app whose window is in another space still takes accessibility actions |

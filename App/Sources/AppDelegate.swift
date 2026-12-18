@@ -30,7 +30,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             UserDefaults.standard.set(true, forKey: "flyhigh.app.setupComplete")
             self?.window?.close()
         }
-        shell.shortcut.controller.onPressed = { [weak self] in self?.commandPanel.toggle() }
+        shell.shortcut.controller.onPressed = { [weak self] in
+            guard let self else { return }
+            if commandPanel.state == .hidden { BarTiming.pressed() }
+            commandPanel.toggle()
+        }
         if CommandLine.arguments.contains("--resume-permissions") {
             present(setup: true, step: 1)
         } else if !UserDefaults.standard.bool(forKey: "flyhigh.app.setupComplete"), commandPanel.state == .hidden {
@@ -39,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // After setup's window, so that an answered question brings it back to the front.
         shell.screenRecording.idle = { [weak self] in self?.commandPanel.state == .hidden }
         shell.screenRecording.start()
+        // Once launching is through, so it delays neither the menu bar item nor setup.
+        DispatchQueue.main.async { [commandPanel] in commandPanel.prepareFirstOpening() }
     }
 
     func menuWillOpen(_ menu: NSMenu) {

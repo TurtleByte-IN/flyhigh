@@ -1,5 +1,6 @@
 import SwiftUI
 import QuartzCore
+import Clocks
 
 /// The loop owns authorization, expiry, and execution. The panel only presents its deadline.
 @MainActor protocol CommandDriver: AnyObject {
@@ -28,12 +29,15 @@ private final class FloatingPanel: NSPanel {
 
     private var link: CADisplayLink?
     private var update: ((Double) -> Void)?
+    /// When the frame being prepared will be on the display, in `CACurrentMediaTime` seconds.
+    private(set) var frameTime: CFTimeInterval = 0
 
     func animate(duration: Double, update: @escaping (Double) -> Void) {
         link?.invalidate()
         link = nil
         self.update = nil
         guard let contentView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            frameTime = CACurrentMediaTime()
             update(1)
             return
         }
@@ -53,6 +57,7 @@ private final class FloatingPanel: NSPanel {
     }
 
     @objc private func tick(_ timer: CADisplayLink) {
+        frameTime = timer.targetTimestamp
         update?(timer.targetTimestamp)
     }
 }
@@ -73,6 +78,10 @@ private final class FloatingPanel: NSPanel {
     private(set) var editorWidth = ComposerLayout.narrow
     private var targetWidth = ComposerLayout.narrow
     private var anchor = CGPoint.zero
+    /// The size the bar's view last asked for: a kept view is fitted to it when it opens again.
+    @ObservationIgnored private var contentSize = CGSize.zero
+    /// The field of the view built for typing, while there is one.
+    @ObservationIgnored fileprivate weak var editor: NSTextView?
     /// Takes a result away once it has been on screen for `BarPresence.readingTime`.
     private var leaving: Task<Void, Never>?
 
@@ -146,6 +155,7 @@ private final class FloatingPanel: NSPanel {
 
     fileprivate func fit(_ size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
+        contentSize = size
         let frame = CGRect(x: anchor.x - size.width / 2, y: anchor.y - size.height,
                            width: size.width, height: size.height)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
@@ -168,12 +178,21 @@ private final class FloatingPanel: NSPanel {
             reveal = from + ((hiding ? 0 : 1) - from) * p
             editorWidth = width + (targetWidth - width) * p
             panel.alphaValue = reveal
+            if !hiding {
+                let shown = BarTiming.instant(mediaTime: panel.frameTime)
+                BarTiming.note(.firstFrame, at: shown)
+                if t == 1 { BarTiming.drawn(at: shown) }
+            }
             if hiding && t == 1 {
                 panel.orderOut(nil)
-                panel.contentView = nil
-                // The draft stays: text typed but not sent is there when the bar opens again.
+                // The bar stays built, ready for typing but without the keyboard: the next
+                // opening only lays it out where it opens (FLY-65). The draft stays too: text
+                // typed but not sent is there when the bar opens again.
+                panel.makeFirstResponder(nil)
+                displayed = .typing
                 editorWidth = ComposerLayout.narrow
                 targetWidth = ComposerLayout.narrow
+                panel.contentView?.layoutSubtreeIfNeeded()
             }
         }
     }
@@ -210,6 +229,23 @@ private final class FloatingPanel: NSPanel {
         }
     }
 
+    /// Builds the bar for typing right after launch, unseen and without the keyboard, so the
+    /// first opening finds it ready as every later one does (FLY-65).
+    func prepareFirstOpening() {
+        guard state == .hidden, panel.contentView == nil else { return }
+        displayed = .typing
+        build()
+        panel.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    private func build() {
+        let host = NSHostingView(rootView: Pill(bar: self).fixedSize())
+        let size = host.fittingSize
+        host.sizingOptions = []
+        panel.contentView = host
+        fit(size)
+    }
+
     func toggle() {
         switch state {
         case .hidden: show(.typing)
@@ -229,6 +265,7 @@ private final class FloatingPanel: NSPanel {
         if next == .hidden {
             guard state != .hidden else { return }
             state = .hidden
+            BarTiming.abandon()
             heldKeys.removeAll()
             panel.ignoresMouseEvents = true
             move(duration: 0.24)
@@ -260,16 +297,25 @@ private final class FloatingPanel: NSPanel {
             // time: keys typed meanwhile went to the app in front (FLY-55). Still transparent.
             panel.alphaValue = reveal
             panel.makeKeyAndOrderFront(nil)
+            BarTiming.note(.windowKey)
         }
         if rebuild {
-            displayed = next
             panel.alphaValue = reveal
-            let host = NSHostingView(rootView: Pill(bar: self).fixedSize())
-            let size = host.fittingSize
-            host.sizingOptions = []
-            panel.contentView = host
-            fit(size)
-            host.layoutSubtreeIfNeeded()
+            if let host = panel.contentView, displayed == next, next == .typing, let editor {
+                // Built and kept since the bar last hid or FlyHigh started: laid out where it
+                // opens now, and given what a new field starts with.
+                host.layoutSubtreeIfNeeded()
+                fit(contentSize)
+                targetWidth = ComposerLayout(draft: draft).width
+                editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+                editor.enclosingScrollView?.contentView.scroll(to: .zero)
+                panel.makeFirstResponder(editor)
+            } else {
+                displayed = next
+                build()
+            }
+            panel.contentView?.layoutSubtreeIfNeeded()
+            BarTiming.note(.viewBuilt)
         } else {
             withAnimation(reduced ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.32)) { displayed = next }
         }
@@ -281,7 +327,11 @@ private final class FloatingPanel: NSPanel {
             if panel.isKeyWindow { panel.orderOut(nil) }
             panel.orderFrontRegardless()
         }
-        if appearing { move(duration: 0.4) }
+        if appearing {
+            move(duration: 0.4)
+            BarTiming.note(.shown)
+            if next == .typing, panel.isKeyWindow, editorHasKeyboard { BarTiming.note(.takesKeys) }
+        }
         if briefly {
             leaving = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: BarPresence.readingTime)
@@ -322,6 +372,16 @@ private final class FloatingPanel: NSPanel {
     }
 }
 
+private extension ComposerLayout {
+    @MainActor static let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+
+    /// The layout the field takes for `draft`.
+    @MainActor init(draft: String) {
+        self.init(textWidth: (draft as NSString).size(withAttributes: [.font: Self.font]).width,
+                  lineBreak: draft.contains(where: \.isNewline))
+    }
+}
+
 /// Keep one native editor as the bar widens. A field editor can keep the width
 /// it had when it became key, clipping a line after the bar has already expanded.
 private struct CommandEditor: NSViewRepresentable {
@@ -331,9 +391,13 @@ private struct CommandEditor: NSViewRepresentable {
     final class Scroll: NSScrollView {
         weak var bar: CommandPanel?
 
+        /// Built while the bar is hidden, the field waits for the bar to open to take the keyboard.
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window, window.makeFirstResponder(documentView) { bar?.releaseHeldKeys() }
+            if let window, bar?.state != .hidden, window.makeFirstResponder(documentView) {
+                BarTiming.note(.takesKeys)
+                bar?.releaseHeldKeys()
+            }
         }
     }
 
@@ -395,6 +459,7 @@ private struct CommandEditor: NSViewRepresentable {
         editor.setAccessibilityLabel(String(localized: "Ask FlyHigh"))
         editor.delegate = context.coordinator
         scroll.documentView = editor
+        bar.editor = editor
         return scroll
     }
 
@@ -457,11 +522,8 @@ private struct Pill: View {
     }
 
     private var composer: some View {
-        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        let text = bar.draft as NSString
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        let layout = ComposerLayout(textWidth: text.size(withAttributes: attributes).width,
-                                    lineBreak: bar.draft.contains(where: \.isNewline))
+        let font = ComposerLayout.font
+        let layout = ComposerLayout(draft: bar.draft)
         let stack = layout.multiline
             ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 10))

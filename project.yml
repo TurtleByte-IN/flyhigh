@@ -32,6 +32,9 @@ targets:
             subpath: Contents/Library/LaunchAgents
       - App/State
     dependencies:
+      # The uptime clock and the names of what is measured, for the bar bench's marks.
+      - package: FlyHighModules
+        product: Clocks
       - package: FlyHighModules
         product: Capture
       - package: FlyHighModules
