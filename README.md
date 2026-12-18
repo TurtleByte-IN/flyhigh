@@ -51,12 +51,16 @@ Under **Models**, choose how to connect. **Data sharing** says who receives your
 exceptions. Allowing System Settings covers the whole app, not just Privacy & Security.
 Payment, permanent deletion and password entry always pause.
 
-Press Control+Space by default to show the command bar. Click the field to type. It widens
+Press Control+Space by default to show the command bar, ready for typing. It widens
 as you type, wraps longer requests and scrolls after eight lines. Shift+Return inserts a line
 break. Return submits the request, and FlyHigh starts on it at once in the app in front. The
 bar shows what it does, counts down before a risky step (press Now to go ahead, Cancel to
 stop), and says why when it stops. Moving or typing yourself hands the task back to you;
 **Resume** in the bar or the feather menu carries on. Escape twice stops everything.
+The bar is there only while you use it. Escape empties the field, and closes the bar once
+the field is empty; a click elsewhere closes it too, and what you typed is there when it
+opens again. A finished task, or a failure you can only read, shows for five seconds and
+goes; a failure you must fix, such as a missing key, stays until you fix or dismiss it.
 FlyHigh includes a small helper that keeps the shortcut working after you quit FlyHigh:
 pressing it opens FlyHigh again. The helper is off until you switch it on, does nothing but
 listen for the shortcut while FlyHigh is not running, and needs no permission. macOS lists it

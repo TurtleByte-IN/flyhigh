@@ -53,6 +53,16 @@ public struct TaskFailure: Error, Sendable, Equatable {
         /// The task ran longer than a task may.
         case tooLong
         case setting
+
+        /// Whether the person must do something before a task can run again: add a key, sign
+        /// in, grant a permission, change a setting. Such a failure stays on screen until they
+        /// act on it or dismiss it; any other is shown long enough to read and then goes (FLY-60).
+        public var needsPerson: Bool {
+            switch self {
+            case .missingKey, .plan, .provider, .permissionLost, .screen, .setting: true
+            case .network, .notCommands, .refused, .appQuit, .ownWindowsVisible, .tooLong: false
+            }
+        }
     }
 
     public var kind: Kind
@@ -101,6 +111,8 @@ extension TaskFailure {
             self.init(.provider, "The provider reported an error: \(message)")
         case .interrupted:
             self.init(.network, "The connection to the model broke off. Check your internet connection and try again.")
+        case .unreachable:
+            self.init(.network, "FlyHigh could not reach the model. Check your internet connection and try again.")
         case .unknownProvider(let name):
             self.init(.setting, "FlyHigh does not know the provider \"\(name)\". Choose a model in Settings.")
         case .unsupportedEngine:

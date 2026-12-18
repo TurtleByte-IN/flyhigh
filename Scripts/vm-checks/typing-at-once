@@ -9,13 +9,13 @@
 # 2. the same in a FlyHigh that has shown its bar before;
 # 3. the same, chosen with a click of the guest's pointer instead of an assistive app's press;
 # 4. the same, chosen with the arrow keys and Return;
-# 5. Control+Space, then "Type a command", with the idle bar showing;
-# 6. Control+Space, then a click on the idle bar's field;
+# 5. Control+Space, then "Type a command", with the bar already open for typing;
+# 6. Control+Space alone, which opens the bar ready for typing (FLY-60);
 # 7. "Type a command" again the moment the bar was closed with Escape;
 # 8. with FlyHigh quit, Control+Space makes the helper open it, then "Type a command".
 # And once the menu is left with Escape while "Type a command" is highlighted: then the keys
 # go to TextEdit, as they did before the menu opened.
-# Control+Space alone opens the idle bar, which does not take the keyboard by design.
+# Escape empties a field with text first, and closes the bar once it is empty (FLY-60).
 # TextEdit is in front all the while, and must hold nothing afterwards: no key went to it.
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
@@ -48,8 +48,10 @@ bar_text() {
 	guest_keys cmd+a cmd+c
 	guest /usr/bin/pbpaste
 }
+# The document by its name: while FlyHigh shares TextEdit with the model, macOS adds a window of
+# its own to TextEdit ("Window", the sharing indicator in its title bar), which can be window 1.
 textedit_text() {
-	guest /usr/bin/osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"'
+	guest /usr/bin/osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window "Untitled" of process "TextEdit"'
 }
 type_a_command() {
 	guest /usr/bin/osascript \
@@ -73,10 +75,6 @@ click_type_a_command() {
 		-e 'return ((x + w / 2) as text) & "," & ((y + h / 2) as text)' \
 		-e 'end tell')" || fail "the feather menu could not be opened ($1)"
 	guest_keys "$(awk -F, -v s="$screen" 'BEGIN { split(s, d, ",") } { printf "click@%.5f,%.5f", $1 / d[1], $2 / d[2] }' <<<"$item")"
-}
-click_field() {
-	reply "$1-click" --app "$domain" 'click {button:Ask FlyHigh}'
-	holds "$1-click" '(.failed | not) and all(.lines[]; .ran)' || fail "the idle bar's field could not be clicked ($1)"
 }
 chords=()
 for ((index = 0; index < ${#task}; index++)); do
@@ -114,6 +112,8 @@ restart_flyhigh() {
 }
 close_bar() {
 	bars_shown 0 && return
+	guest_keys escape
+	within 2 bars_shown 0 && return
 	guest_keys escape
 	within 5 bars_shown 0 || fail "Escape did not close the command bar ($1)"
 }
@@ -178,13 +178,13 @@ holds_task shortcut-menu
 close_bar shortcut-menu
 
 guest_keys ctrl+space
-within 5 bars_shown 1 || fail "Control+Space did not open the command bar (shortcut-click)"
-click_field shortcut-click
+within 5 bars_shown 1 || fail "Control+Space did not open the command bar (shortcut)"
 type_task
-holds_task shortcut-click
+holds_task shortcut
 
-# Closed and opened again at once: no wait for the bar to finish hiding.
-guest_keys escape
+# Closed and opened again at once: no wait for the bar to finish hiding. The first Escape
+# empties the field, the second closes the bar.
+guest_keys escape escape
 type_a_command reopen
 type_task
 holds_task reopen

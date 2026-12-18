@@ -15,6 +15,8 @@ final class ScriptedTransport: ModelTransport, Sendable {
         case dropped(after: String)
         /// Sends the body, then stays open until the request is cancelled.
         case open(after: String)
+        /// Fails before any answer, as a request to a server that cannot be reached does.
+        case unreachable(URLError.Code)
     }
 
     private let state: Mutex<(steps: [Step], requests: [URLRequest])>
@@ -57,6 +59,8 @@ final class ScriptedTransport: ModelTransport, Sendable {
             try play(200, body)
             try await Task.sleep(for: .seconds(60))
             return 200
+        case .unreachable(let code):
+            throw URLError(code)
         }
     }
 }

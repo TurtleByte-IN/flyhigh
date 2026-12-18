@@ -410,6 +410,18 @@ rules and model settings.
   ScreenCaptureKit lists it only once its window is up; one that shows no window keeps the
   picture on the app before, and fails the task only when there is none. A chosen app is
   never followed away from, and when it is not running the task fails saying so.
+- **When the bar is on screen** (FLY-60, Tilak, 18 December 2026: "it should only show up
+  when I hold or when it's working, if idle it should go away"). It shows while the person
+  types, while it listens, and while a task works, pauses, waits for a prompt or is taken
+  over. Nothing rests in it: there is no idle bar, at launch, after setup or after a task.
+  The shortcut and Type a command open it ready for typing. Escape in a field with text
+  empties it; Escape in an empty field, the shortcut, or a click elsewhere closes it with its
+  hide motion. Text typed and not sent stays, and is there when the bar opens again; Done
+  clears it, and a failure keeps it for Try again. Done, and a failure the person can only
+  read (`TaskFailure.Kind.needsPerson` false: network, no commands, refusals, the app quit,
+  too long), stay `BarPresence.readingTime`, five seconds, then go by themselves. A failure
+  the person must act on (a key, a plan, the provider, a permission, the screen, a setting)
+  stays until they act on it, Cancel it or press the shortcut.
 
 ### What a second engine and a second way in must implement
 
@@ -500,16 +512,17 @@ Every one of those six tasks finished, with the fixture reporting the words subm
 - The bar keeps its hosting view across transitions. Only the completed hide removes it.
   A display link drives the window opacity, fold and editor width. A transition applied
   before the hosting view's first draw can otherwise skip the opening frames.
-  The idle field is 240 by 36 points. The editor widens to 429 before wrapping and scrolls
+  The empty field is 240 by 36 points. The editor widens to 429 before wrapping and scrolls
   after eight lines. [AnyLayout](https://developer.apple.com/documentation/swiftui/anylayout)
   keeps the same field focused as its controls move below the text.
 - No key typed for the command bar is lost or goes to another app (FLY-55). The feather menu
   sends "Type a command" only after it has flashed the item and faded, about a third of a
   second, and as it closes the keyboard goes back to the app in front. So the bar takes the
   keyboard while that item is highlighted (`CommandPanel.prepareForTyping`), still hidden or
-  idle, and gives it back when the menu closes without it. Keys that reach the bar before its
-  editor does are held and put into the field in order. When it opens from hidden it takes the
-  keyboard before its view is built. It looks and opens as before.
+  showing a task's result, and gives it back when the menu closes without it. Keys that
+  reach the bar before its editor does are held and put into the field in order. When it
+  opens from hidden it takes the keyboard before its view is built. It looks and opens as
+  before.
 - Setup uses [window bounds](https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:))
   to place the permission card beside System Settings. The
   [drag session](https://developer.apple.com/documentation/appkit/nsview/begindraggingsession(with:event:source:))
@@ -1586,6 +1599,7 @@ was measured in the guest and is not a speed number.
 | Check | What it proves when it passes |
 |---|---|
 | `app-icon` | Finder draws FlyHigh's own icon, not the generic one, at 16 to 512 points, a white shape on a blue tile, and FlyHigh's menu bar item is a picture, not a word. Pictures: Finder with large icons, small icons and a list, and the menu bar item, each light and dark |
+| `command-bar-hides` | The command bar is on screen only while it is in use: none at launch; Control+Space opens it ready for typing (the time to open is printed); Escape empties a field with text and closes an empty one; a click elsewhere closes it and the text comes back when it opens again; a typed task's Done shows and goes by itself; a failure the person can only read (no commands, a model that cannot be reached) goes by itself; a missing key stays until dismissed |
 | `fixture-typing` | A click, a typed sentence and a second click, posted through Hands, arrive in the fixture app in that order |
 | `full-screen` | In a full-screen space FlyHigh maps the app whole, types by accessibility and by keys, clicks by picture coordinates and leaves the pointer where it was; an app whose window is in another space still takes accessibility actions |
 | `global-shortcut` | Control+Space, pressed on the keyboard, opens the command bar and closes it again, on a first run and for a returning user. FlyHigh's setup window is not taken for the bar |
@@ -1608,7 +1622,7 @@ was measured in the guest and is not a speed number.
 | `shortcut-handover` | `flyhigh-shortcut-check --handover`: FlyHigh starts 24 times (4 rounds of six ways it meets its helper) and the shortcut ends with it every time, within 3 seconds, and stays so. Presses nothing |
 | `shortcut-helper` | `flyhigh-shortcut-check --press real` with the shortcut really pressed: with FlyHigh quit the helper opens it with the command bar, with FlyHigh running one press is one toggle; and its twenty steps of who holds the shortcut |
 | `speed-bench` | The speed bench's 20 turns of capture, stand-in model and hands complete and leave the pointer where it was; the capture bench's checks on real pictures hold |
-| `typing-at-once` | The task typed at once after each way the bar gets ready for typing arrives whole in the command bar and nothing in TextEdit: "Type a command" with the bar hidden (in a FlyHigh just started and in one that showed its bar before), chosen by an assistive app, a click of the pointer, or the arrow keys and Return; with the idle bar showing; a click on the idle field; the moment the bar closed; and after the helper opened FlyHigh. Left with Escape, the menu gives the keys back to TextEdit (FLY-55) |
+| `typing-at-once` | The task typed at once after each way the bar gets ready for typing arrives whole in the command bar and nothing in TextEdit: "Type a command" with the bar hidden (in a FlyHigh just started and in one that showed its bar before), chosen by an assistive app, a click of the pointer, or the arrow keys and Return; with the bar already open; Control+Space alone; the moment the bar closed; and after the helper opened FlyHigh. Left with Escape, the menu gives the keys back to TextEdit (FLY-55) |
 
 No step is marked as a known failure since 18 December 2026.
 

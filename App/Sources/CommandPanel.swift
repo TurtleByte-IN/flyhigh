@@ -18,6 +18,13 @@ import QuartzCore
 private final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    /// The person clicked elsewhere, or another window took the keyboard.
+    var onResignKey: (() -> Void)?
+
+    override func resignKey() {
+        super.resignKey()
+        onResignKey?()
+    }
 
     private var link: CADisplayLink?
     private var update: ((Double) -> Void)?
@@ -61,11 +68,13 @@ private final class FloatingPanel: NSPanel {
     var canListen = false
     var draft = ""
     private(set) var state: CommandState = .hidden
-    private(set) var displayed: CommandState = .idle
+    private(set) var displayed: CommandState = .hidden
     private(set) var reveal: CGFloat = 0
     private(set) var editorWidth = ComposerLayout.narrow
     private var targetWidth = ComposerLayout.narrow
     private var anchor = CGPoint.zero
+    /// Takes a result away once it has been on screen for `BarPresence.readingTime`.
+    private var leaving: Task<Void, Never>?
 
     // No key typed for the bar is lost (FLY-55). The feather menu sends "Type a command" only
     // after it has flashed the item and faded, and the keyboard then went back to the app in
@@ -162,7 +171,7 @@ private final class FloatingPanel: NSPanel {
             if hiding && t == 1 {
                 panel.orderOut(nil)
                 panel.contentView = nil
-                draft = ""
+                // The draft stays: text typed but not sent is there when the bar opens again.
                 editorWidth = ComposerLayout.narrow
                 targetWidth = ComposerLayout.narrow
             }
@@ -195,11 +204,15 @@ private final class FloatingPanel: NSPanel {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.passes(event) ?? true } ? event : nil
         }
+        panel.onResignKey = { [weak self] in
+            guard let self, BarPresence.hidesWhenLeft(state) else { return }
+            show(.hidden)
+        }
     }
 
     func toggle() {
         switch state {
-        case .hidden: show(.idle)
+        case .hidden: show(.typing)
         case .working: shrink()
         case .paused, .confirm: panel.orderFrontRegardless()
         case .listening: cancel()
@@ -207,7 +220,11 @@ private final class FloatingPanel: NSPanel {
         }
     }
 
-    func show(_ next: CommandState) {
+    /// Shows `next`. `briefly`: a result that goes by itself after `BarPresence.readingTime`;
+    /// anything else stays until the person or the task moves the bar on.
+    func show(_ next: CommandState, briefly: Bool = false) {
+        leaving?.cancel()
+        leaving = nil
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if next == .hidden {
             guard state != .hidden else { return }
@@ -226,7 +243,14 @@ private final class FloatingPanel: NSPanel {
             anchor = CGPoint(x: frame.midX, y: top + 10)
         }
         state = next
-        if next == .typing { driver?.warmUp() }
+        if next == .typing {
+            // After the bar is on screen: making the task loop the first time takes a moment,
+            // and the bar must not wait for it.
+            Task { @MainActor [weak self] in
+                guard let self, state == .typing else { return }
+                driver?.warmUp()
+            }
+        }
         preparing = false
         panel.ignoresMouseEvents = false
         let rebuild = panel.contentView == nil || !panel.isVisible || preparedHidden
@@ -258,6 +282,13 @@ private final class FloatingPanel: NSPanel {
             panel.orderFrontRegardless()
         }
         if appearing { move(duration: 0.4) }
+        if briefly {
+            leaving = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: BarPresence.readingTime)
+                guard let self, !Task.isCancelled, state == next else { return }
+                show(.hidden)
+            }
+        }
     }
 
     func shrink() {
@@ -269,7 +300,7 @@ private final class FloatingPanel: NSPanel {
     func cancel() {
         driver?.cancel()
         draft = ""
-        show(.idle)
+        show(.hidden)
     }
 
     func run() {
@@ -323,7 +354,11 @@ private struct CommandEditor: NSViewRepresentable {
                 } else {
                     bar.run()
                 }
-            case #selector(NSResponder.cancelOperation(_:)): bar.show(.hidden)
+            case #selector(NSResponder.cancelOperation(_:)):
+                switch BarPresence.escape(draft: bar.draft) {
+                case .clear: bar.draft = ""
+                case .hide: bar.show(.hidden)
+                }
             case #selector(NSResponder.insertTab(_:)): textView.window?.selectNextKeyView(nil)
             case #selector(NSResponder.insertBacktab(_:)): textView.window?.selectPreviousKeyView(nil)
             default: return false
@@ -382,16 +417,6 @@ private struct Pill: View {
         VStack(spacing: 6) {
             switch bar.displayed {
             case .hidden: EmptyView()
-            case .idle:
-                HStack(spacing: 10) {
-                    Button { bar.show(.typing) } label: {
-                        Text("Ask FlyHigh").foregroundStyle(placeholderColor).padding(.leading, 2)
-                            .frame(width: 188, height: 20, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    mic
-                }
-                .padding(6).padding(.leading, 6)
-                .modifier(PillSurface())
             case .typing: composer
             case .listening(let phrase): listening(phrase)
             default:
@@ -492,7 +517,7 @@ private struct Pill: View {
     @ViewBuilder private var status: some View {
         HStack(spacing: 6) {
             switch bar.displayed {
-            case .hidden, .idle, .typing, .listening: EmptyView()
+            case .hidden, .typing, .listening: EmptyView()
             case .working(let text, _):
                 if reduced { Image(systemName: "clock") } else { ProgressView().controlSize(.small) }
                 if text.isEmpty { Text("Working") } else { Text(text) }
@@ -518,7 +543,7 @@ private struct Pill: View {
 
     @ViewBuilder private var controls: some View {
         switch bar.displayed {
-        case .hidden, .idle, .typing, .listening: EmptyView()
+        case .hidden, .typing, .listening: EmptyView()
         case .working(_, true):
             Text("Working…")
             Spacer()

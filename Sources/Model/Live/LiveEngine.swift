@@ -674,7 +674,7 @@ actor LiveCore {
         case ModelError.failed(let message): .failed(Wire.scrub(message, key: key))
         case let error as ModelError: error
         case let error as KeyStoreError: .failed(error.description)
-        default: .failed(Wire.scrub(error.localizedDescription, key: key))
+        default: ModelError.reaching(error, key: key) ?? .failed(Wire.scrub(error.localizedDescription, key: key))
         }
     }
 

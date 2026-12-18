@@ -7,6 +7,8 @@
 // - A turn that holds "Request: Type <text> into the field" clicks the first text field of the
 //   live map, types <text> and clicks the button named Submit.
 // - Any other turn ends the task: "done".
+// - A task whose request starts with "chatter" is answered in plain words, never commands, on
+//   every turn: FlyHigh gives up on it as a model that does not answer in commands.
 //
 // It uses plain sockets, so it needs no network framework and no key.
 
@@ -90,8 +92,13 @@ func reply(to body: Data) -> [String] {
           let messages = json["messages"] as? [[String: Any]],
           let last = messages.last(where: { $0["role"] as? String == "user" })
     else { return ["done"] }
-    let parts = last["content"] as? [[String: Any]] ?? []
-    let text = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+    func words(of message: [String: Any]) -> String {
+        (message["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+    }
+    if messages.contains(where: { words(of: $0).lowercased().contains("request: chatter") }) {
+        return ["I would rather talk about it."]
+    }
+    let text = words(of: last)
     let lines = text.split(separator: "\n").map(String.init)
 
     guard let request = lines.first(where: { $0.hasPrefix("Request: ") }),

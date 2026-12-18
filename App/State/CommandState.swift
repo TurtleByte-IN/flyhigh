@@ -34,7 +34,7 @@ struct ComposerLayout: Equatable {
 }
 
 enum CommandState: Equatable {
-    case hidden, idle, typing, listening(String)
+    case hidden, typing, listening(String)
     case working(String, compact: Bool), paused(String)
     case confirm(String, ContinuousClock.Instant)
     case finished(String), error(String), missingKey
@@ -59,6 +59,28 @@ enum CommandState: Equatable {
         guard case .confirm(_, let deadline) = self, deadline > now else { return 0 }
         let remaining = now.duration(to: deadline).components
         return Int(remaining.seconds) + (remaining.attoseconds == 0 ? 0 : 1)
+    }
+}
+
+/// When the command bar is on screen (FLY-60). It shows only while it is in use: typing,
+/// listening, and a task working, pausing or taken over. Nothing rests in it.
+enum BarPresence {
+    /// How long a result stays before the bar goes by itself: Done, or a failure the person
+    /// cannot act on. Five seconds, as long as macOS shows a notification banner.
+    static let readingTime: Duration = .seconds(5)
+
+    enum Escape: Equatable { case clear, hide }
+
+    /// Escape in the field empties it first, so typed text goes only when the person sees it
+    /// go. Escape in an empty field hides the bar.
+    static func escape(draft: String) -> Escape {
+        draft.isEmpty ? .hide : .clear
+    }
+
+    /// Whether the bar goes when the person clicks elsewhere. Only an open field goes: what is
+    /// typed stays in it for the next time. A task and a result stay where they are.
+    static func hidesWhenLeft(_ state: CommandState) -> Bool {
+        state == .typing
     }
 }
 

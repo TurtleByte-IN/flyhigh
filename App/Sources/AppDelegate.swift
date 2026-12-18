@@ -29,7 +29,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         shell.closeSetup = { [weak self] in
             UserDefaults.standard.set(true, forKey: "flyhigh.app.setupComplete")
             self?.window?.close()
-            self?.commandPanel.show(.idle)
         }
         shell.shortcut.controller.onPressed = { [weak self] in self?.commandPanel.toggle() }
         if CommandLine.arguments.contains("--resume-permissions") {
