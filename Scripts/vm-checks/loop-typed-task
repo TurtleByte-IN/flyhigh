@@ -79,8 +79,8 @@ guest_sh "/usr/sbin/screencapture -x -V 25 '$GUEST_RESULTS/task.mov'" &
 recorder=$!
 
 guest_keys ctrl+space
-# The bar opens without taking the keyboard; a person clicks its field to type. The feather
-# menu's "Type a command" does the same, and needs no pointer.
+# The bar opens ready for typing; the feather menu's "Type a command" opens it the same way,
+# and is chosen too, as a person who reaches for the menu would.
 # shellcheck disable=SC2016
 guest /usr/bin/osascript \
 	-e 'tell application "System Events" to tell process "FlyHigh"' \

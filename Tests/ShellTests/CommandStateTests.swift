@@ -24,6 +24,17 @@ import Testing
     #expect(explicit.editorHeight(lines: 1) == 40)
 }
 
+@Test func barGoesWhenNothingIsLeftInItButKeepsWhatWasTyped() {
+    #expect(BarPresence.escape(draft: "open notes") == .clear)
+    #expect(BarPresence.escape(draft: "") == .hide)
+    #expect(BarPresence.hidesWhenLeft(.typing))
+    let busy: [CommandState] = [
+        .working("", compact: false), .paused(""), .confirm("Send?", .now), .listening(""),
+        .finished("Done"), .error("No network"), .missingKey,
+    ]
+    for state in busy { #expect(!BarPresence.hidesWhenLeft(state)) }
+}
+
 @Test func settingsVisitOutlivesTheDragCardButNotTheSettingsWindow() {
     var visit = SettingsVisit()
     let samples = [(false, 0.5), (true, 1.0), (true, 20.0), (false, 21.0)]

@@ -142,12 +142,18 @@ import Loop
             panel.show(.paused(""))
         case .finished(let summary):
             panel.draft = ""
-            panel.show(.finished(summary.isEmpty ? String(localized: "Done") : summary))
+            panel.show(.finished(summary.isEmpty ? String(localized: "Done") : summary), briefly: true)
         case .failed(let failure):
-            panel.show(failure.kind == .missingKey ? .missingKey : .error(failure.message))
+            // A failure the person must act on stays until they do or dismiss it; the bar keeps
+            // the task's text either way, for Try again or the next time it opens.
+            if failure.kind == .missingKey {
+                panel.show(.missingKey)
+            } else {
+                panel.show(.error(failure.message), briefly: !failure.kind.needsPerson)
+            }
         case .stopped:
-            // Cancel already put the bar back; a stop from the keyboard has not.
-            if !panel.canCompose { panel.show(.idle) }
+            // Cancel already took the bar away; a stop from the keyboard has not.
+            if !panel.canCompose { panel.show(.hidden) }
         }
     }
 }

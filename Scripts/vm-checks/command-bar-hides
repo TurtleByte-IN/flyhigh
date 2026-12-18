@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# FlyHigh's command bar is on screen only while it is in use (FLY-60): while the person types,
+# and while a task works. Nothing rests in it. In the guest, with setup done:
+# 1. FlyHigh starts with no command bar, and none comes by itself;
+# 2. Control+Space opens the bar ready for typing; how long it takes is printed;
+# 3. Escape on an empty bar closes it; Escape with text empties the field first;
+# 4. a click elsewhere closes the bar, and the text typed comes back when it opens again;
+# 5. a typed task runs to Done, the bar shows it, then goes by itself;
+# 6. a failure the person can only read (the model answers in no commands) goes by itself;
+# 7. a failure the person must act on (no key saved) stays, until Control+Space dismisses it.
+# Steps 5 and 6 talk to flyhigh-scripted-model, as loop-typed-task does; step 7 to FlyHigh's
+# default model, for which the guest has no key.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+domain=in.turtlebyte.flyhigh
+port=18081
+fixture_log="/tmp/bar-fixture.jsonl"
+model_log="/tmp/bar-model.log"
+# BarPresence.readingTime: a result goes after five seconds.
+reading=5
+
+cleanup() {
+	guest /usr/bin/pkill -x FlyHigh || true
+	guest /usr/bin/pkill -f flyhigh-fixture || true
+	guest /usr/bin/pkill -f flyhigh-scripted-model || true
+	guest_sh "for key in flyhigh.model.settings flyhigh.app.wholeScreen flyhigh.app.setupComplete; do defaults delete $domain \$key >/dev/null 2>&1; done; true"
+	for log in "$fixture_log" "$model_log"; do guest /bin/cp "$log" "$GUEST_RESULTS/" || true; done
+}
+trap cleanup EXIT
+
+bars_shown() { [ "$(command_bars)" = "$1" ]; }
+# What the command bar holds, copied out as a person would (screen-recording-question).
+bar_text() {
+	guest_sh "pbcopy </dev/null"
+	guest_keys cmd+a cmd+c
+	guest /usr/bin/pbpaste
+}
+# The keys that type $1: lowercase letters and spaces.
+type_words() {
+	local text="$1" index char chords=()
+	for ((index = 0; index < ${#text}; index++)); do
+		char="${text:index:1}"
+		[ "$char" = " " ] && chords+=(space) || chords+=("$char")
+	done
+	guest_keys "${chords[@]}"
+}
+# Opens the bar with Control+Space and waits until its field has the keyboard (FLY-55).
+open_bar() {
+	guest_keys ctrl+space
+	within 5 bars_shown 1 || { guest_screenshot "$1-not-open"; fail "Control+Space did not open the command bar ($1)"; }
+	sleep 1
+}
+# Uses the model named by $1: "scripted" (the stand-in at $port) or "default" (FlyHigh's own
+# default, for which the guest has no key). Restarts FlyHigh to read it.
+use_model() {
+	guest_quit FlyHigh
+	gone() { ! guest /usr/bin/pgrep -qx FlyHigh; }
+	within 5 gone || fail "FlyHigh did not quit"
+	case "$1" in
+	default) guest_sh "defaults delete $domain flyhigh.model.settings >/dev/null 2>&1; true" ;;
+	*)
+		local settings
+		settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
+		guest /usr/bin/defaults write "$domain" flyhigh.model.settings -data "$settings"
+		;;
+	esac
+	guest /usr/bin/open "$GUEST_APP"
+	within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start ($1)"
+}
+# Waits until the bar has gone, and prints how many seconds that took.
+goes_after() {
+	local start=$SECONDS
+	within $((reading + 10)) bars_shown 0 || return 1
+	echo $((SECONDS - start))
+}
+
+guest /usr/bin/defaults write "$domain" flyhigh.app.setupComplete -bool true
+guest /usr/bin/defaults write "$domain" flyhigh.app.wholeScreen -bool true
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port >'$model_log' 2>&1" &
+within 10 guest /usr/bin/grep -q listening "$model_log" || fail "the stand-in model did not start"
+
+echo "== 1. Nothing at launch"
+use_model scripted
+for _ in 1 2 3 4 5 6; do
+	bars_shown 0 || { guest_screenshot launch; fail "a command bar showed after FlyHigh started"; }
+	sleep 0.5
+done
+guest_screenshot launch
+echo "FlyHigh started and showed no command bar for three seconds."
+
+echo "== 2. Opening"
+# Time from the key to the bar on screen, read in the guest: the window server lists the bar,
+# and its opening motion has ended (fully opaque). The poller's clock starts before the key is
+# sent from outside, so both times include that lead; compare builds by the same method only.
+# Guest times are not a real Mac's.
+cat >"$RESULTS/bar-open.js" <<'JS'
+ObjC.import("CoreGraphics")
+ObjC.import("Foundation")
+function bar() {
+	const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)).js
+	for (const w of list) {
+		const info = w.js
+		if (info.kCGWindowOwnerName && info.kCGWindowOwnerName.js === "FlyHigh" && info.kCGWindowName && info.kCGWindowName.js === "FlyHigh command bar") return info.kCGWindowAlpha.js
+	}
+	return -1
+}
+function run() {
+	const start = $.NSDate.date
+	let listed = -1, opaque = -1
+	while (start.timeIntervalSinceNow > -5 && opaque < 0) {
+		const alpha = bar()
+		const ms = Math.round(-start.timeIntervalSinceNow * 1000)
+		if (alpha >= 0 && listed < 0) listed = ms
+		if (alpha >= 0.999) opaque = ms
+	}
+	return `listed ${listed} ms, fully open ${opaque} ms`
+}
+JS
+guest_sh "osascript -l JavaScript '$GUEST_RESULTS/bar-open.js' >'$GUEST_RESULTS/bar-open.txt' 2>&1" &
+poller=$!
+sleep 0.3
+guest_keys ctrl+space
+wait "$poller" || true
+echo "Control+Space to the command bar, in the guest: $(cat "$RESULTS/bar-open.txt")"
+within 5 bars_shown 1 || fail "Control+Space did not open the command bar"
+sleep 1
+
+echo "== 3. Escape"
+type_words "open notes"
+[ "$(bar_text)" = "open notes" ] || fail "the bar holds \"$(bar_text)\", not what was typed"
+guest_keys escape
+within 5 bars_shown 1 || fail "Escape with text in the field closed the bar; it should empty the field"
+[ -z "$(bar_text)" ] || fail "Escape with text left \"$(bar_text)\" in the field"
+guest_keys escape
+within 5 bars_shown 0 || { guest_screenshot escape; fail "Escape on an empty bar did not close it"; }
+echo "Escape emptied the field, and a second Escape closed the bar."
+
+echo "== 4. A click elsewhere"
+open_bar click
+type_words "write hello"
+# A click on the desktop, through FlyHigh's own hands, from outside FlyHigh.
+reply click-desktop --app Finder "click {@pt:700,400}"
+within 5 bars_shown 0 || { guest_screenshot click-elsewhere; fail "a click elsewhere did not close the command bar"; }
+open_bar reopen
+[ "$(bar_text)" = "write hello" ] || fail "the text typed before the click is gone: the bar holds \"$(bar_text)\""
+guest_keys escape escape
+within 5 bars_shown 0 || fail "Escape did not close the command bar after the click"
+echo "A click elsewhere closed the bar, and the text typed was there when it opened again."
+
+echo "== 5. A task to Done"
+guest_sh "'$GUEST_BUILD/flyhigh-fixture' >'$fixture_log' 2>&1" &
+within 10 guest /usr/bin/grep -q '"ready"' "$fixture_log" || fail "the fixture window did not open"
+guest_front flyhigh-fixture
+words="flyhigh carried this out"
+open_bar task
+type_words "type $words into the field"
+guest_keys return
+within 20 guest /usr/bin/grep -q 'answered: done' "$model_log" || { guest_screenshot task; fail "the task did not reach its end"; }
+bars_shown 1 || { guest_screenshot done; fail "the bar did not show the task's end"; }
+guest_screenshot done
+took=$(goes_after) || { guest_screenshot done-stays; fail "the bar still shows the finished task"; }
+[ "$took" -ge $((reading - 2)) ] || fail "the finished task went after ${took}s, before it could be read"
+echo "The task finished, the bar showed it, and went by itself after about ${took}s."
+guest /usr/bin/pkill -f flyhigh-fixture || true
+
+echo "== 6. A failure to read"
+chattered() { [ "$(guest /usr/bin/grep -c 'answered: I would rather' "$model_log" || true)" -ge 3 ]; }
+open_bar chatter
+type_words "chatter please"
+guest_keys return
+within 20 chattered || { guest_screenshot chatter; fail "the stand-in was not asked three times"; }
+bars_shown 1 || { guest_screenshot chatter-gone; fail "the bar went before it said why the task failed"; }
+guest_screenshot chatter
+took=$(goes_after) || { guest_screenshot chatter-stays; fail "a failure the person can only read stayed on screen"; }
+[ "$took" -ge $((reading - 2)) ] || fail "the failure went after ${took}s, before it could be read"
+echo "The model answered in no commands; the bar said so, and went by itself after about ${took}s."
+
+echo "== 7. A failure to act on"
+use_model default
+open_bar no-key
+type_words "open notes"
+guest_keys return
+sleep $((reading + 4))
+bars_shown 1 || { guest_screenshot no-key-gone; fail "the bar went while it asked for a key"; }
+guest_screenshot no-key
+guest_keys ctrl+space
+within 5 bars_shown 0 || fail "Control+Space did not dismiss the missing key"
+echo "With no key saved, the bar asked for one for $((reading + 4))s and more, until Control+Space dismissed it."

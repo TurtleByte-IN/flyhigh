@@ -55,6 +55,7 @@ bar_text() {
 	guest /usr/bin/pbpaste
 }
 bar_holds_task() { [ "$(bar_text)" = "$task" ]; }
+bar_holds_nothing() { [ -z "$(bar_text)" ]; }
 bars_shown() { [ "$(command_bars)" = "$1" ]; }
 
 # Answers macOS's question as the person would, with its Allow button.
@@ -64,9 +65,9 @@ answer() {
 }
 
 # Opens the command bar for typing and types the task on the guest's keyboard, a key at a
-# time, then checks every letter is in the bar and nothing else came up meanwhile. The bar
-# opened by Control+Space does not take the keyboard until its field is clicked; the feather
-# menu's "Type a command" opens it ready for typing, as the task loop's check does.
+# time, then checks every letter is in the bar and nothing else came up meanwhile. Control+Space
+# opens the bar ready for typing; the feather menu's "Type a command" is chosen too, as the
+# task loop's check does.
 type_task() {
 	guest_keys ctrl+space
 	within 5 bars_shown 1 || fail "Control+Space did not open the command bar ($1)"
@@ -86,6 +87,9 @@ type_task() {
 	within 5 bar_holds_task || { guest_screenshot "$1-bar"; setup_elements; fail "the command bar holds \"$(bar_text)\", not \"$task\" ($1)"; }
 	guest_screenshot "$1-typed"
 	echo "$1: every letter of \"$task\" is in the command bar; no question and no System Settings came."
+	# The first Escape empties the field, the second closes the bar (FLY-60).
+	guest_keys escape
+	within 5 bar_holds_nothing || fail "Escape did not empty the command bar ($1)"
 	guest_keys escape
 	within 5 bars_shown 0 || fail "Escape did not close the command bar ($1)"
 }
