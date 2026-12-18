@@ -168,6 +168,9 @@ final class ScriptedEyes: Eyes {
         var size = (width: 1280, height: 720)
         var longEdge: Int?
         var questionDue = false
+        /// The apps the loop said it works in, one per turn.
+        var followed: [SeenApp?] = []
+        var followError: EyesError?
     }
 
     let state = Mutex(State())
@@ -181,6 +184,14 @@ final class ScriptedEyes: Eyes {
             state.opened += 1
             state.longEdge = longEdge(5120, 2880, 1568)
             return state.openError
+        }
+        if let error { throw error }
+    }
+
+    func follow(_ app: SeenApp?) async throws(EyesError) {
+        let error = state.withLock { state -> EyesError? in
+            state.followed.append(app)
+            return state.followError
         }
         if let error { throw error }
     }

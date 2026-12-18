@@ -10,22 +10,30 @@
 //
 // It uses plain sockets, so it needs no network framework and no key.
 
+import CoreGraphics
 import Foundation
+import ImageIO
 
 let usage = """
-    usage: flyhigh-scripted-model [--port N]
+    usage: flyhigh-scripted-model [--port N] [--frames DIR]
 
     Serves http://127.0.0.1:<port>/v1/chat/completions (default port 18080) until it is ended.
-    Prints one line per request: what it answered.
+    Prints one line per request: what it answered. With --frames, also saves the picture of
+    the screen each request carried into DIR, and prints whether its top strip, where the
+    menu bar is, is black: it is only when FlyHigh shares one app and not the whole screen.
     """
 
 var port: UInt16 = 18080
+var framesFolder: URL?
 var arguments = CommandLine.arguments.dropFirst()
 while let flag = arguments.popFirst() {
     switch flag {
     case "--port":
         guard let value = arguments.popFirst().flatMap(UInt16.init) else { fail(usage) }
         port = value
+    case "--frames":
+        guard let value = arguments.popFirst() else { fail(usage) }
+        framesFolder = URL(fileURLWithPath: value, isDirectory: true)
     case "--help":
         print(usage)
         exit(0)
@@ -33,10 +41,47 @@ while let flag = arguments.popFirst() {
         fail(usage)
     }
 }
+var framesSaved = 0
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("flyhigh-scripted-model: \(message)\n".utf8))
     exit(64)
+}
+
+/// Saves the picture of the last turn, and says whether its top strip is black.
+@MainActor func keepFrame(of body: Data) {
+    guard let framesFolder,
+          let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+          let messages = json["messages"] as? [[String: Any]],
+          let last = messages.last(where: { $0["role"] as? String == "user" }),
+          let url = (last["content"] as? [[String: Any]])?
+              .compactMap({ ($0["image_url"] as? [String: Any])?["url"] as? String }).last,
+          let comma = url.firstIndex(of: ","),
+          let data = Data(base64Encoded: String(url[url.index(after: comma)...]))
+    else { return }
+    framesSaved += 1
+    try? data.write(to: framesFolder.appendingPathComponent("frame-\(framesSaved).jpg"))
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { return print("frame \(framesSaved): unreadable") }
+    // The menu bar is about 3% of a display's height. Drawn into plain RGBA, a black strip
+    // holds no channel above JPEG's noise, but for the pointer, which the picture may show:
+    // so the strip counts as black while under a tenth of it is bright.
+    let width = image.width, strip = max(1, image.height * 3 / 100)
+    var pixels = [UInt8](repeating: 0, count: width * strip * 4)
+    let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+        guard let context = CGContext(
+            data: buffer.baseAddress, width: width, height: strip, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return false }
+        // The context's origin is at the bottom: shift the image so its top rows land in it.
+        context.draw(image, in: CGRect(x: 0, y: strip - image.height, width: width, height: image.height))
+        return true
+    }
+    guard drawn else { return print("frame \(framesSaved): unreadable") }
+    let lit = stride(from: 0, to: pixels.count, by: 4).count { max(pixels[$0], pixels[$0 + 1], pixels[$0 + 2]) > 24 }
+    let bright = lit * 10 > width * strip
+    print("frame \(framesSaved): top strip \(bright ? "not black" : "black")")
 }
 
 /// The command lines to answer one request with.
@@ -69,7 +114,7 @@ func chunk(_ object: [String: Any]) -> String {
     return "data: \(String(decoding: data, as: UTF8.self))\n\n"
 }
 
-func answer(_ connection: Int32) {
+@MainActor func answer(_ connection: Int32) {
     var received = Data()
     var buffer = [UInt8](repeating: 0, count: 65536)
     var headerEnd: Range<Data.Index>?
@@ -96,6 +141,7 @@ func answer(_ connection: Int32) {
         let models = #"{"object":"list","data":[{"id":"scripted","object":"model"}]}"#
         response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(models.utf8.count)\r\nConnection: close\r\n\r\n\(models)"
     } else {
+        keepFrame(of: body)
         let lines = reply(to: body)
         print("answered: \(lines.joined(separator: " | "))")
         response = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"

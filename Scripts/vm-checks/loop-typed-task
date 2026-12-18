@@ -7,9 +7,13 @@
 #
 # It passes when the fixture reports Submit pressed with the task's words, and FlyHigh's command
 # bar then says the task is done. The whole task is recorded as task.mov.
+#
+# FlyHigh shares the whole screen here. With SHARING=fresh (the check loop-first-task) nothing
+# about sharing is set, as on a new Mac: FlyHigh then looks at the app in front, the fixture.
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
 
+sharing="${SHARING:-whole}"
 words="flyhigh carried this out"
 task="Type $words into the field"
 port=18080
@@ -23,6 +27,7 @@ cleanup() {
 	guest /usr/bin/pkill -f flyhigh-scripted-model || true
 	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.model.settings || true
 	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.wholeScreen || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.application || true
 	for log in "$fixture_log" "$model_log"; do guest /bin/cp "$log" "$GUEST_RESULTS/" || true; done
 	guest /bin/cp "$GUEST_HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist" "$GUEST_RESULTS/" || true
 	guest /usr/bin/pkill -x "System Settings" || true
@@ -42,12 +47,18 @@ chords() {
 	done
 }
 
-# FlyHigh talks to the stand-in, and shares the whole screen with it.
+# FlyHigh talks to the stand-in, and shares the whole screen with it or, from fresh settings,
+# the app in front.
 settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
 guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.model.settings -data "$settings"
-guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.wholeScreen -bool true
+guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.application || true
+if [ "$sharing" = fresh ]; then
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.wholeScreen || true
+else
+	guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.wholeScreen -bool true
+fi
 
-guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port >'$model_log' 2>&1" &
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port --frames '$GUEST_RESULTS' >'$model_log' 2>&1" &
 within 10 guest /usr/bin/grep -q listening "$model_log" || fail "the stand-in model did not start"
 
 guest /usr/bin/open "$GUEST_APP"
@@ -91,5 +102,18 @@ within 10 guest /usr/bin/grep -q 'answered: done' "$model_log" || fail "the task
 sleep 1
 guest_screenshot done
 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh quit during the task"
+
+# What FlyHigh sent: from fresh settings the app in front alone, so the menu bar is black in
+# every picture; with the whole screen it is there.
+frames=$(guest /usr/bin/grep -c '^frame ' "$model_log" || true)
+[ "${frames:-0}" -gt 0 ] || fail "the stand-in model received no picture of the screen"
+if [ "$sharing" = fresh ]; then
+	! guest /usr/bin/grep -q 'top strip not black' "$model_log" ||
+		fail "a picture FlyHigh sent shows more than the app in front"
+	echo "Each of the $frames pictures FlyHigh sent shows the app in front alone."
+else
+	guest /usr/bin/grep -q 'top strip not black' "$model_log" ||
+		fail "sharing the whole screen, no picture FlyHigh sent shows the menu bar"
+fi
 wait "$recorder" || true
 echo "FlyHigh carried out the typed task: \"$task\"."

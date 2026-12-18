@@ -156,6 +156,7 @@ enum LoopBench {
         let questionMayBeDue: Bool
 
         func open(longEdge: @Sendable (Int, Int, Int) -> Int) async throws(EyesError) { try await real.open(longEdge: longEdge) }
+        func follow(_ app: SeenApp?) async throws(EyesError) { try await real.follow(app) }
         var ownWindowsHidden: Bool { true }
         func frame(after: Instant?, patience: Duration, masking: [CGRect]) async throws(EyesError) -> SeenFrame {
             try await real.frame(after: after, patience: patience, masking: masking)

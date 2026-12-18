@@ -365,6 +365,11 @@ public actor TaskLoop {
             let map = await parts.hands.map()
             let mapRead = Instant.now
             await parts.showing.secure(map.secureFrames)
+            do {
+                try await parts.eyes.follow(map.app)
+            } catch {
+                return .failed(Self.failure(error))
+            }
             let frame: SeenFrame
             do {
                 frame = try await frameWithoutOwnWindows(after: task.lastAction, masking: map.secureFrames)

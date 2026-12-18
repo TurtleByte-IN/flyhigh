@@ -349,7 +349,8 @@ scripted screen (`Tests/LoopTests`). The real parts are thin adapters under `Loo
 rules and model settings.
 
 - **One turn.** Unless stopped or handed to the user, the loop reads the live map, tells the
-  overlay where password fields are, and takes a frame with those fields painted black. No
+  overlay where password fields are, tells the eyes the app the map is of (`Eyes.follow`),
+  and takes a frame with those fields painted black. No
   frame is sent while FlyHigh's own windows could be in it (`ownWindowsHidden`). Meanwhile
   it checks Accessibility and the permission prompts on screen. It builds one `FrameMapping`
   in the scale the model writes in, and sends the request, frame, map lines, held keys,
@@ -396,8 +397,19 @@ rules and model settings.
   status; a pause with its deadline; working, with the reason, while a prompt waits; paused
   when taken over; done with the model's summary; failed with the reason; Add key. The feather
   menu's Show pointer and On-screen notes switch the overlay's pointer and notes
-  (`flyhigh.app.showPointer`, `flyhigh.app.showNotes`). One-app sharing with no app chosen
-  shares nothing, so the bar says so and no task starts.
+  (`flyhigh.app.showPointer`, `flyhigh.app.showNotes`).
+- **What is shared** is Settings' Privacy choice (`ScreenEyes.Sharing.Scope`): the whole
+  screen (`flyhigh.app.wholeScreen`), one chosen app (`flyhigh.app.application`), or, with
+  neither, as on a new Mac, the app the task works in (`appInFront`, FLY-58). That is what
+  setup and Settings promise ("See the app you're working in", "selected app only"). It is
+  Capture's one-app mode for the app in front as the task starts, and it follows the task:
+  each turn the loop names the live map's app, which follows the front app and is never
+  FlyHigh, and `ScreenEyes` moves the stream to that app alone before the frame is taken.
+  So after "Open Calculator" the next picture is Calculator, and never the desktop, the menu
+  bar or another app. An app just opened is waited for up to a second, because
+  ScreenCaptureKit lists it only once its window is up; one that shows no window keeps the
+  picture on the app before, and fails the task only when there is none. A chosen app is
+  never followed away from, and when it is not running the task fails saying so.
 
 ### What a second engine and a second way in must implement
 
@@ -1574,9 +1586,10 @@ was measured in the guest and is not a speed number.
 | `hands-bench` | The Hands bench, 20 runs with the pointer left alone and 20 with it taken over: every command ran, the pointer was back after every step, none of FlyHigh's events was taken for the user's; the maps of Finder and TextEdit were walked whole |
 | `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
 | `loop-bench` | The loop bench with its stand-in model: 20 tasks on the fixture, each carried out by the app's own loop and parts, finish with the words submitted, and every span of a turn is measured |
-| `loop-real-model` | The same with GPT-6.1 Terra and with Gemini 4 Hydrogen, three tasks each, all finished. Only with `FLYHIGH_LIVE=1`: it bills our keys, which reach the guest from Doppler on standard input |
+| `loop-first-task` | `loop-typed-task` from fresh sharing settings, as on a new Mac: the typed task runs to Done with no app chosen and the whole screen not shared, and every picture FlyHigh sent shows the fixture alone, the menu bar black (FLY-58) |
+| `loop-real-model` | `loop-bench` with GPT-6.1 Terra and with Gemini 4 Hydrogen, three tasks each, all finished. Only with `FLYHIGH_LIVE=1`: it bills our keys, which reach the guest from Doppler on standard input |
 | `loop-question-due` | With macOS's screen recording question falling due while FlyHigh runs, a task typed with spaces stays in the command bar letter for letter, with no alert and no System Settings; once sent, macOS asks before FlyHigh acts and nothing reaches the fixture; once answered, the task is carried out and FlyHigh notes that macOS asked (FLY-57) |
-| `loop-typed-task` | A task typed into FlyHigh's command bar on the guest's keyboard is carried out on the fixture: the fixture reports Submit pressed with the task's words, and the bar says done. The model is `flyhigh-scripted-model`, a stand-in Chat Completions server. The task is recorded as `task.mov` |
+| `loop-typed-task` | A task typed into FlyHigh's command bar on the guest's keyboard is carried out on the fixture, sharing the whole screen: the fixture reports Submit pressed with the task's words, the bar says done, and the pictures FlyHigh sent show the menu bar. The model is `flyhigh-scripted-model`, a stand-in Chat Completions server, which keeps each picture (`frame-N.jpg`). The task is recorded as `task.mov` |
 | `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
 | `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back. With the fixture behind TextEdit, a password and a shortcut with text typed for it arrive in the fixture and never show in TextEdit |
 | `permission-notifications` | A click is allowed on a posted notification and refused on the question whether an app may notify and on the background-activity notice |

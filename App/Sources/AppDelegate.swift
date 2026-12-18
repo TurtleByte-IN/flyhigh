@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let commandPanel = CommandPanel()
     private let shell = Shell(shortcut: ShortcutController())
     private var window: ShellWindow?
-    private lazy var tasks = TaskController(panel: commandPanel, privacy: shell.privacy)
+    private lazy var tasks = TaskController(panel: commandPanel)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let image = NSImage(named: "MenuBarQuill") {

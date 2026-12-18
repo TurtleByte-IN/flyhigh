@@ -7,7 +7,6 @@ import Loop
 /// Pause, Resume, Cancel and Now. The loop decides everything; this only presents it.
 @MainActor final class TaskController: CommandDriver {
     private let panel: CommandPanel
-    private let privacy: PrivacyChoice
     private var hands: RealHands?
     private var showing: OverlayShowing?
     private var loop: TaskLoop?
@@ -27,19 +26,19 @@ import Loop
         }
     }
 
-    init(panel: CommandPanel, privacy: PrivacyChoice) {
+    init(panel: CommandPanel) {
         self.panel = panel
-        self.privacy = privacy
     }
 
-    /// What the user chose to share, in Settings under Privacy.
+    /// What the user chose to share, in Settings under Privacy. With no app chosen, FlyHigh
+    /// looks at the app the task works in, as setup and Settings promise.
     private nonisolated static func sharing() -> ScreenEyes.Sharing {
         let defaults = UserDefaults.standard
-        let app = defaults.string(forKey: "flyhigh.app.application")
+        let app = defaults.string(forKey: "flyhigh.app.application") ?? ""
         let whole = defaults.bool(forKey: "flyhigh.app.wholeScreen")
         return ScreenEyes.Sharing(
             settings: CaptureSettings(defaults: defaults),
-            scope: whole ? .everything : .application(bundleIdentifier: app ?? "")
+            scope: whole ? .everything : app.isEmpty ? .appInFront : .application(bundleIdentifier: app)
         )
     }
 
@@ -75,7 +74,7 @@ import Loop
     // MARK: - CommandDriver
 
     func warmUp() {
-        guard !privacyBlocks, let loop = ready() else { return }
+        guard let loop = ready() else { return }
         Task {
             await applySettings()
             await loop.prepare()
@@ -87,16 +86,7 @@ import Loop
         Task { await loop.standDown() }
     }
 
-    /// One-app sharing with no app chosen shares nothing: the task cannot start.
-    private var privacyBlocks: Bool {
-        !privacy.wholeScreen && (privacy.app ?? "").isEmpty
-    }
-
     func submit(_ text: String) {
-        guard !privacyBlocks else {
-            panel.show(.error(String(localized: "Choose the app to share in Settings, under Privacy, or share the whole screen.")))
-            return
-        }
         guard let loop = ready() else {
             panel.show(.error(String(localized: "FlyHigh needs the Accessibility permission. Allow it in System Settings, under Privacy & Security.")))
             return
