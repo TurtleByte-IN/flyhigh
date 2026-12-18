@@ -7,6 +7,8 @@ public enum StopReason: Sendable, Equatable, CaseIterable {
     case escapePressedTwice
     case stopShortcut
     case stopButton
+    /// The user said "stop" while a task ran.
+    case spoken
 }
 
 /// The single place that says whether FlyHigh may keep acting.

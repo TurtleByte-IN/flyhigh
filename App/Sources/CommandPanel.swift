@@ -10,6 +10,10 @@ import Clocks
     func standDown()
     func submit(_ text: String)
     func listen()
+    /// Run, while listening: the spoken request is over.
+    func finishSpeaking()
+    /// The last task, or the last try to listen, was spoken rather than typed.
+    var lastAskedBySpeech: Bool { get }
     func pause()
     func resume()
     func cancel()
@@ -354,7 +358,15 @@ private final class FloatingPanel: NSPanel {
     }
 
     func run() {
-        if case .listening(let phrase) = state { draft = phrase }
+        if case .listening = state, let driver {
+            driver.finishSpeaking()
+            return
+        }
+        // Try again, after a task that was spoken: listen again.
+        if case .error = state, let driver, driver.lastAskedBySpeech {
+            driver.listen()
+            return
+        }
         guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { show(.typing); return }
         guard let driver else {
             Task {

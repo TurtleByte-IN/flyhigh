@@ -61,6 +61,7 @@ another program between seeing and acting. `Scripts/check-boundaries` enforces t
 | `make bench` | Runs the speed bench; options go in `ARGS`, for example `make bench ARGS='--runs 50'` |
 | `make bench ARGS='hands'` | Runs the Hands bench: every command of the grammar, and the live map |
 | `make bench ARGS='loop --dry'` | Times one turn of the task loop on this Mac without acting; without `--dry` it acts and belongs in the virtual Mac |
+| `make bench ARGS='loop --dry --voice'` | The same for a spoken request, played from a recording made with the system voice; `--live-stand-in` for the always-listening engine |
 | `make bench-hearing` | Times speech to text on the recorded phrases; options go in `ARGS` |
 | `make shortcut-check` | Builds the app and tries the shortcut helper on this Mac; options go in `ARGS` |
 | `make vm-test` | Runs the checks that really click and type, inside a virtual Mac; `ARGS` names checks or options |
@@ -80,13 +81,13 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 | Module | Owns | Only it may use | State |
 |---|---|---|---|
 | `Capture` | The screen | ScreenCaptureKit, CoreMedia, CoreVideo, VideoToolbox, the Screen Recording permission | A stream of one display, scaled on the graphics chip to the picture a model is sent; what changed per frame; stills as JPEG or HEIC with masked rectangles; one-app mode; thumbnails of other displays |
-| `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis, the Microphone permission | Microphone capture with echo cancellation, speech to text on the Mac, open listening and push to talk, mute, the raw 16 kHz stream. The app does not use it yet |
-| `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security), starting another program (`Process`) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; Claude on a key or through the user's Claude Code; and the always-listening engine for OpenAI's Realtime models and Gemini Live 1, on a key only. The app runs whichever engine the settings name through `Loop`, for typed tasks; the always-listening engine is not yet fed voice (FLY-50) |
+| `Hearing` | Microphone and speech | AVFoundation, AVFAudio, Speech, SoundAnalysis, the Microphone permission | Microphone capture with echo cancellation, speech to text on the Mac, open listening and push to talk, mute, the raw 16 kHz stream. The loop listens through it for spoken tasks (`RealEars`) |
+| `Model` | Talking to model providers, the user's model keys, and Sign in with ChatGPT | Any provider SDK or type, `URLSession`, Network, the Keychain (Security), starting another program (`Process`) | The turn-based engine for OpenAI, Anthropic, Gemini and OpenAI-compatible local servers; OpenAI on a key or on a ChatGPT plan; Claude on a key or through the user's Claude Code; and the always-listening engine for OpenAI's Realtime models and Gemini Live 1, on a key only. The app runs whichever engine the settings name through `Loop`, for typed and spoken tasks |
 | `Hands` | The live map of the front app, carrying out commands, watching the user's own input, telling which permission prompts are on screen and which notifications may ask for a permission | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
 | `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (macOS's permission prompts, off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. `Loop` asks them before every action |
 | `Overlay` | FlyHigh's pointer and drawings | | Quill, drawing parser, marks and text answers over each display |
-| `Loop` | The task loop: one task from the request to its end | Nothing of its own: only FlyHigh's modules, Foundation, Synchronization, CoreGraphics and AppKit | Built for typed tasks: see "The task loop" below |
+| `Loop` | The task loop: one task from the request to its end | Nothing of its own: only FlyHigh's modules, Foundation, Synchronization, CoreGraphics and AppKit | Built for typed and spoken tasks, on either engine: see "The task loop" below |
 | `Clocks` | Timing | | The uptime clock, the names of what is measured, percentiles |
 
 - `Scripts/check-boundaries` fails when a framework in the third column is used outside its
@@ -349,9 +350,10 @@ that turns a parsed command into an action. `TaskLoop` talks only to the plain p
 handed in as `LoopParts`; so it runs in a test with a scripted model, scripted hands and a
 scripted screen (`Tests/LoopTests`). The real parts are thin adapters under `Loop/Live/`:
 `ScreenEyes` (Capture), `RealHands` (the live map, the command runner, the user's input),
-`RealSurroundings` (front app, parts, prompts, notifications, permissions) and
-`OverlayShowing` (Overlay). `LoopParts.live(eyes:hands:showing:)` joins them with the user's
-rules and model settings.
+`RealSurroundings` (front app, parts, prompts, notifications, permissions),
+`OverlayShowing` (Overlay) and `RealEars` (Hearing; the plain protocol is `Ears`, in
+`Voice.swift`). `LoopParts.live(eyes:hands:showing:ears:)` joins them with the user's rules
+and model settings.
 
 - **One turn.** Unless stopped or handed to the user, the loop reads the live map, tells the
   overlay where password fields are, tells the eyes the app the map is of (`Eyes.follow`),
@@ -364,8 +366,8 @@ rules and model settings.
   An action is described to Safety by `Proposal` with what is true at that moment, then
   refused, paused or handed to Hands. A failed or refused line ends the reply: the rest is
   skipped, held keys are let go, and the model is told why with the next frame.
-- **A task ends** when the model writes `done`, when the user stops it (Cancel, or Escape
-  twice within a second), when a permission is gone, or on one of the errors below. Whatever
+- **A task ends** when the model writes `done`, when the user stops it (Cancel, Escape
+  twice within a second, or "stop" said aloud), when a permission is gone, or on one of the errors below. Whatever
   ends it, everything held is let go, FlyHigh's pointer is hidden and the screen stream
   closes.
 - **The engine** is read from the settings when a task starts: one engine per task, the one
@@ -395,14 +397,20 @@ rules and model settings.
   Claude Code missing, outdated or signed out, no network or a broken connection, a refused
   key or a reached limit, three replies in a row with no command in them, the model
   declining, the app FlyHigh worked in quitting, a lost permission, the screen that can no
-  longer be seen, and more than 120 turns.
+  longer be seen, more than 120 turns, and for a spoken task: the microphone not allowed,
+  missing or stopped (also mid-task, since "stop" could then no longer be heard), no speech
+  model for the language, and the always-listening connection lost after its own retries.
 - **The app** (`App/Sources/TaskController.swift`) makes the loop the first time a task needs
   it, since watching input needs Accessibility. It passes the bar's Return, Pause, Resume,
-  Cancel and Now to the loop and shows its states: working, with a refusal's reason as the
+  Cancel and Now to the loop and shows its states: listening, with what was understood so
+  far; working, with a refusal's reason as the
   status; a pause with its deadline; working, with the reason, while a prompt waits; paused
   when taken over; done with the model's summary; failed with the reason; Add key. The feather
   menu's Show pointer and On-screen notes switch the overlay's pointer and notes
-  (`flyhigh.app.showPointer`, `flyhigh.app.showNotes`).
+  (`flyhigh.app.showPointer`, `flyhigh.app.showNotes`). The bar's microphone and the feather
+  menu's Start listening call `listen()`; Run while listening calls `endTalking()`; Cancel
+  while listening calls `stop()`, which ends listening. Settings, under Voice, switches voice
+  on and off (`flyhigh.app.voice`, on unless switched off).
 - **What is shared** is Settings' Privacy choice (`ScreenEyes.Sharing.Scope`): the whole
   screen (`flyhigh.app.wholeScreen`), one chosen app (`flyhigh.app.application`), or, with
   neither, as on a new Mac, the app the task works in (`appInFront`, FLY-58). That is what
@@ -428,20 +436,47 @@ rules and model settings.
   the person must act on (a key, a plan, the provider, a permission, the screen, a setting)
   stays until they act on it, Cancel it or press the shortcut.
 
-### What a second engine and a second way in must implement
+### A spoken task
 
-Voice and the always-listening engine (FLY-50), and the practice tasks in setup (FLY-51),
-join the loop here. Nothing in `TaskLoop` assumes typed input or the turn-based engine.
+`listen()` starts listening: the overlay and the screen open as `prepare()` opens them, the
+microphone goes on, and the bar shows `.listening` with what Hearing understood so far. The
+task the request gives keeps the microphone until it ends, then the microphone goes off; so
+the indicator is on only while FlyHigh listens or carries out what it heard.
+
+- **The way of talking** is Hearing's setting. Push to talk runs from `listen()` to
+  `endTalking()` (the bar's Run); open listening ends the request on a pause. Once the task
+  starts, Hearing listens openly until the task ends, so "stop" is heard without the talk
+  key.
+- **On the turn-based engine** the final phrase is the request's text, as if typed
+  (`.spoken`). A request carried on after its pause (Hearing gives it the same number, with
+  the earlier text) replaces the task with the whole text, as Hearing's contract asks.
+- **On the always-listening engine** the loop feeds `ListeningEngine.send(_:)` every chunk of
+  sound and each moment speech starts and ends. As speech starts it reads the live map and a
+  frame and sends them (`.state`, `.frame`) after the moment, so the engine streams them. The
+  engine's reply to the speech arrives on `events()`; the loop carries it out as the task's
+  first turn (`.heard`), against that same map and frame, through the same gate, checks and
+  rules as any turn. Later turns go through `respond(to:)` with what ran. When the user
+  speaks during a task, the engine drops its running reply, and the next turn waits for the
+  reply to the speech (at most `spokenPatience`, 10 seconds after the speech ended) instead of
+  asking. One engine per task: the one `listen()` opened, closed when the task ends.
+  `LiveEngine` is the real `ListeningEngine`; Gemini Live 1 stays not offered.
+- **"Stop" said aloud** stops the task at once (`StopReason.spoken`), heard in any phrase,
+  partial or final, wherever it stands among other words (`Safety.SpokenStop`; the word is
+  English only). Only words said after the task began count: a request whose speech began
+  before the task is the task's own ("Stop the timer" does not stop itself), and of it only
+  what it carries on with after its pause. With no task, a request that is only "stop" ends
+  listening. The always-listening engine's reply is cancelled too.
+- **The microphone is never asked for while listening**: `Microphone` throws
+  `.microphoneNotPermitted` when the permission is not granted, also when it was never asked
+  (FLY-56). Asking is `MicrophonePermission.request()`, at a moment the user expects it.
+
+### What a second way in must implement
+
+The practice tasks in setup (FLY-51) join the loop here. Nothing in `TaskLoop` assumes typed
+input or the turn-based engine.
 
 - **A way in** calls `start(_ instruction:)` with the request's text, after `prepare()` when
-  it can open early. A spoken request is its final phrase from Hearing. The spoken "stop"
-  calls `stop(.stopButton)` (or a new `StopReason`), never `start`.
-- **The always-listening engine** already works for typed tasks: `LiveEngine.respond(to:)`
-  takes the turn. For voice the voice piece must also feed `LiveEngine.send(_:)` with
-  Hearing's audio and speech marks ("What the loop wires from Hearing"). It must also carry
-  out a reply that arrives on `LiveEngine.events()` as `.reply`: run its lines through the
-  same `handle` path as a turn's, inside the same gate, frame and Safety checks. Taking that
-  reply as a turn whose request came by voice keeps one path for both.
+  it can open early, or `listen()` for a spoken one.
 - **The practice tasks** draw their sample app inside FlyHigh's setup window, which the
   screen stream leaves out. They need `Eyes` that capture that window alone, and `HandsPort`
   over a live map of that window, handed in as their own `LoopParts`; the loop itself needs
@@ -502,6 +537,28 @@ tasks each (`loop-real-model`), the model's own wait was nearly all of the turn:
 |Gemini 4 Hydrogen|2770|2772|2930|
 
 Every one of those six tasks finished, with the fixture reporting the words submitted.
+
+A spoken turn is timed by `--voice`: the request is recorded with the system voice and played
+to Hearing as if from the microphone, in open listening, and `speech_end_to_first_action_ms`
+runs from the last sound of the request, as Hearing's endpointer places it, to the first
+action. `--live-stand-in` runs the always-listening engine with a stand-in that answers the
+moment Hearing says speech ended. On the same Mac and day, `--dry`, 20 tasks each, milliseconds:
+
+|Way in|`speech_end_to_first_action_ms` p50 / p95|`turn_to_first_action_ms` p50 / p95|
+|---|---|---|
+|Typed (for comparison)|n/a|6.7 / 8.0|
+|Spoken, turn-based engine|655 / 665|6.4 / 10.5|
+|Spoken, always-listening engine|604 / 608|2.0 / 5.7|
+
+- Nearly all of a spoken turn is waiting for the end of speech: open listening ends a
+  request after a 600 ms pause (`pauseSeconds`). The turn-based engine then waits about 50 ms
+  more for the final text; the always-listening engine needs no text. Push to talk takes the
+  pause away: the request ends as the talk key comes up ("The hearing bench").
+- The turn itself is no slower than a typed one: listening opens the screen as `prepare()`
+  does. Before that was added, the spoken turn's `frame_take_ms` was 44 (p50, 3 tasks), the
+  first frame of a new stream. On the always-listening engine the frame was taken as speech
+  started, so the turn starts with it in hand.
+- The typed turn was 7.0 ms (p50) before this change and 6.7 after it.
 
 ## The interface is designed before it is coded
 
@@ -622,13 +679,16 @@ Every one of those six tasks finished, with the fixture reporting the words subm
 
 ## Hearing
 
-`SpeechListener` is the listener the app will use. It captures the microphone, finds where a
-request starts and ends, and turns it into text on the Mac. Nothing in the module opens a
-network connection.
+`SpeechListener` is the listener the app uses, through the loop's `RealEars` ("A spoken
+task"). It captures the microphone, finds where a request starts and ends, and turns it into
+text on the Mac. Nothing in the module opens a network connection.
 
 - **Microphone.** `AVAudioEngine` with voice processing on the input node, which removes the
   Mac's own sound from what the microphone hears. `Microphone` gives 16 kHz mono 16-bit chunks
-  of about 10 ms, each stamped with when it was captured (`Clocks.Instant`).
+  of about 10 ms, each stamped with when it was captured (`Clocks.Instant`). It never asks for
+  the permission: one not granted, or never asked for, throws `.microphoneNotPermitted`, so
+  macOS's question cannot come up in the middle of a spoken task and take the keyboard
+  (FLY-56). `MicrophonePermission.request()` asks, at a moment the user expects it.
 - **Speech to text.** Apple's `SpeechAnalyzer` (new in macOS 26) with one of two transcribers,
   chosen by the setting `engine`:
   - `speech`, the default: `SpeechTranscriber` with `fastResults`. The newer model. It answers
@@ -1685,12 +1745,14 @@ was measured in the guest and is not a speed number.
 | `global-shortcut` | Control+Space, pressed on the keyboard, opens the command bar and closes it again, on a first run and for a returning user. FlyHigh's setup window is not taken for the bar |
 | `hands-apps` | Every kind of line of the grammar does what it says in TextEdit and Calculator, read back from outside; the pointer is back after every reply. A menu of the menu bar opens with the pointer left alone, also with it resting on the bar, and no other menu opens; clicked with the borrowed pointer after keys, the menu keeps the pointer until a menu item closes it; a live map started while a menu is open lists its items. Prints which lines borrowed the pointer |
 | `hands-bench` | The Hands bench, 20 runs with the pointer left alone and 20 with it taken over: every command ran, the pointer was back after every step, none of FlyHigh's events was taken for the user's; the maps of Finder and TextEdit were walked whole |
+| `listen-without-voice` | The feather menu's Start listening, on a Mac that cannot hear (no microphone, no speech model): the bar listens, then ends in its error look with the reason, seen in `no-voice.png`; FlyHigh keeps running and macOS shows no question about the microphone. The bar's text cannot be read back through accessibility, so the picture is the proof of the words |
 | `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
 | `loop-bench` | The loop bench with its stand-in model: 20 tasks on the fixture, each carried out by the app's own loop and parts, finish with the words submitted, and every span of a turn is measured |
 | `loop-first-task` | `loop-typed-task` from fresh sharing settings, as on a new Mac: the typed task runs to Done with no app chosen and the whole screen not shared, and every picture FlyHigh sent shows the fixture alone, the menu bar black (FLY-58) |
 | `loop-real-model` | `loop-bench` with GPT-6.1 Terra and with Gemini 4 Hydrogen, three tasks each, all finished. Only with `FLYHIGH_LIVE=1`: it bills our keys, which reach the guest from Doppler on standard input |
 | `loop-permission-prompt` | A real permission prompt (the camera alert) comes in the middle of a typed task, while the stand-in model holds its last line: the command bar says macOS asks, with the prompt's own first line; no click or key reaches the fixture or the prompt and the model is not asked while it is up; once its process is ended the model is asked again with a new frame and the note that the user answered, and the task finishes. A second task holds shift when the prompt comes and is stopped with Cancel: shift is let go, nothing is clicked and the model is asked nothing more. Each failure names its part |
 | `loop-question-due` | With macOS's screen recording question falling due while FlyHigh runs, a task typed with spaces stays in the command bar letter for letter, with no alert and no System Settings; once sent, macOS asks before FlyHigh acts and nothing reaches the fixture; once answered, the task is carried out and FlyHigh notes that macOS asked (FLY-57) |
+| `loop-spoken-bench` | Spoken tasks on the always-listening engine: a request recorded with the system voice is played to Hearing in place of the microphone, Hearing's sound and speech marks reach the engine through the loop, and the loop carries out its reply on the fixture with the hands acting for real; five tasks with a stand-in model, all finished, with `speech_end_to_first_action_ms` measured. Sound only, since the guest cannot turn speech into text ("What the virtual Mac cannot do"). With `FLYHIGH_LIVE=1` also GPT-Realtime-2.1, three spoken tasks |
 | `loop-typed-task` | A task typed into FlyHigh's command bar on the guest's keyboard is carried out on the fixture, sharing the whole screen: the fixture reports Submit pressed with the task's words, the bar says done, and the pictures FlyHigh sent show the menu bar. The model is `flyhigh-scripted-model`, a stand-in Chat Completions server, which keeps each picture (`frame-N.jpg`). The task is recorded as `task.mov` |
 | `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
 | `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back. With the fixture behind TextEdit, a password and a shortcut with text typed for it arrive in the fixture and never show in TextEdit |
@@ -1721,7 +1783,10 @@ No step is marked as a known failure since 18 December 2026.
 - **The consent windows.** The guest's grants are written directly; nobody has clicked Allow
   for Screen Recording, Accessibility or the microphone in a window.
 - **The microphone, a second display, a trackpad.** The guest has none
-  ("What the virtual Mac cannot do").
+  ("What the virtual Mac cannot do"). A spoken task is checked in the guest only with sound
+  played from a file to Hearing (`loop-spoken-bench`): the real microphone, its echo
+  cancellation while the Mac plays sound, a person's own voice and accent, "stop" said over
+  FlyHigh at work, and the indicator going out when the task ends need a person at a Mac.
 - **How it looks.** A check brings pictures back; whether the icon, the glyph and the command
   bar look right is for a person to say.
 
@@ -1787,6 +1852,7 @@ No step is marked as a known failure since 18 December 2026.
 | Speed numbers | The guest has no hardware JPEG encoder: a still takes 13.5 ms there against 1.3 ms here (capture bench in the guest, 17 December 2026; it still captures 60 frames a second) | None. Quote speed only from a real Mac |
 | The benches' numbers | The speed bench, the Hands bench and the capture bench run in the guest (`speed-bench`, `hands-bench`), and pass or fail there; what they print is slower than a real Mac and uneven from run to run | None. They prove the benches run |
 | The microphone | The guest is started with `--no-audio` and has an output that goes nowhere and no input. With audio on, Tart joins the guest to this Mac's own microphone and speakers (`Sources/tart/VM.swift`) | Feed `Hearing` recorded audio. A loopback sound driver in the guest: not tried |
+| Speech to text | The guest has no speech model, and fetching one fails: `SpeechLanguages.download` gave "Cannot check the download status, flyhigh-bench is not subscribed to transcription.en", also after `AssetInventory.reserve(locale:)` (macOS 26.6.2, 18 December 2026). Not tried from FlyHigh.app itself | `loop-spoken-bench` runs the always-listening engine on the sound and the speech marks alone (`--sound-only`); the turn-based engine's spoken path and "stop" said aloud are checked by the tests and on a real Mac |
 | A global shortcut pressed by posted keys, as a user's Mac would treat them | In the guest, keys posted by a process that holds the Accessibility grant do fire global shortcuts (`posted-shortcut`), but System Integrity Protection is off there, and unsigned tools on a real Mac were refused ("What we learnt") | `guest_keys`, which presses the virtual keyboard from outside, for what a person presses |
 | More than one display | Tart gives a guest exactly one (`Sources/tart/Platform/Darwin.swift`) | None with Tart |
 | Real pointer feel: acceleration, gestures, Force Touch | A guest with no window has nobody at a trackpad; posted events carry exact positions | None needed for what FlyHigh posts |

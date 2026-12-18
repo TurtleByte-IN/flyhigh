@@ -18,12 +18,13 @@ extension LoopSettings {
 }
 
 extension LoopParts {
-    /// The parts of the real app: the screen, the hands, the overlay, the user's rules, and
-    /// whichever engine the model setting names. Every setting is read when a task starts.
+    /// The parts of the real app: the screen, the hands, the overlay, the ears, the user's
+    /// rules, and whichever engine the model setting names. Every setting is read when a task
+    /// starts.
     @MainActor
     public static func live(
-        eyes: ScreenEyes, hands: RealHands, showing: OverlayShowing, defaults: UserDefaults = .standard,
-        keys: any ModelKeyStore = KeychainKeyStore()
+        eyes: ScreenEyes, hands: RealHands, showing: OverlayShowing, ears: RealEars? = nil,
+        defaults: UserDefaults = .standard, keys: any ModelKeyStore = KeychainKeyStore()
     ) -> LoopParts {
         // UserDefaults is safe to use from any thread; the type is just not marked so.
         nonisolated(unsafe) let defaults = defaults
@@ -38,7 +39,8 @@ extension LoopParts {
                     engine: try Engines.engine(settings: model, keys: keys),
                     settings: LoopSettings(model: model, hands: hands), identity: "\(identity)|\(hands)"
                 )
-            }
+            },
+            ears: ears
         )
     }
 }

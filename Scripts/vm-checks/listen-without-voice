@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# In the guest: the feather menu's Start listening, on a Mac that cannot hear: the guest has no
+# microphone and no speech model. The command bar shows that it is listening, then ends in its
+# error look, with Cancel and Try again, and a sentence saying why (seen in the picture
+# no-voice.png: its text cannot be read back through accessibility). FlyHigh keeps running, and
+# macOS shows no question about the microphone. That a real microphone is heard is checked with
+# a recording instead (loop-spoken-bench) and by a person (AGENTS.md, "What still needs a real
+# Mac and a person").
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+cleanup() {
+	guest_sh "cp ~/Library/Logs/DiagnosticReports/FlyHigh*.ips '$GUEST_RESULTS/' 2>/dev/null" || true
+	guest /usr/bin/pkill -x FlyHigh || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.wholeScreen || true
+}
+trap cleanup EXIT
+
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.wholeScreen -bool true
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+
+# The command bar's buttons, read the way FlyHigh reads any app: its live map.
+bar_buttons() {
+	drive map --app FlyHigh 2>/dev/null | jq -r '.elements[] | select(.role == "button") | .name' 2>/dev/null || true
+}
+
+within 10 guest /usr/bin/osascript \
+	-e 'tell application "System Events" to tell process "FlyHigh"' \
+	-e 'click menu bar item 1 of menu bar 2' \
+	-e 'click menu item "Start listening" of menu 1 of menu bar item 1 of menu bar 2' \
+	-e 'end tell' >/dev/null || fail "the feather menu's \"Start listening\" could not be chosen"
+
+shows_error() { bar_buttons | grep -qx 'Try again'; }
+within 15 shows_error ||
+	{ echo "The bar's buttons: $(bar_buttons)"; guest_screenshot at-failure; fail "the bar did not end in its error look"; }
+guest_screenshot no-voice
+echo "The bar's buttons: $(bar_buttons | tr '\n' ' ')"
+
+# No question about the microphone came up: macOS's privacy alerts are drawn by this process.
+if guest /usr/bin/pgrep -qx UserNotificationCenter && guest /usr/bin/osascript \
+	-e 'tell application "System Events" to count windows of process "UserNotificationCenter"' 2>/dev/null | grep -qv '^0$'; then
+	fail "macOS showed an alert while FlyHigh tried to listen"
+fi
+guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh quit"
+echo "Start listening on a Mac that cannot hear ended cleanly and said why."

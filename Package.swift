@@ -38,7 +38,7 @@ let package = Package(
         .target(name: "Overlay"),
         // The task loop: joins the modules through their public interfaces. It owns no system
         // framework of its own.
-        .target(name: "Loop", dependencies: ["Clocks", "Commands", "Capture", "Hands", "Model", "Safety", "Overlay"]),
+        .target(name: "Loop", dependencies: ["Clocks", "Commands", "Capture", "Hands", "Hearing", "Model", "Safety", "Overlay"]),
         .target(name: "ShellState", dependencies: ["Model"], path: "App/State"),
 
         // What the fixture app writes and the bench reads. Bench tooling, never linked into the app.

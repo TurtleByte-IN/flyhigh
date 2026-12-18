@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         installEditingMenu()
         commandPanel.models = shell.models
         commandPanel.driver = tasks
+        shell.voice = tasks
         commandPanel.openModels = { [weak self] in
             self?.commandPanel.show(.hidden)
             self?.settings()

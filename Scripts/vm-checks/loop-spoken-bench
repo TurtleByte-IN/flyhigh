@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# In the guest: spoken tasks carried out by the loop, end to end, on the always-listening engine,
+# with the request played to Hearing from a recording made with the system voice (the guest has
+# no microphone). Five tasks with a stand-in model that answers the moment speech ends, through
+# the same loop, ears and parts the app uses, and the hands acting for real. With FLYHIGH_LIVE=1
+# also three with GPT-Realtime-2.1 hearing the recording itself; its key comes from Doppler as in
+# loop-real-model.
+#
+# Speech to text cannot run in the guest: it has no speech model and cannot fetch one (AGENTS.md,
+# "What the virtual Mac cannot do"). So the ears give the sound and the moments speech starts and
+# ends only (--sound-only), and the turn-based engine, which needs the text, is not run here. The
+# numbers are the guest's and are not quoted as FlyHigh's speed.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+trap 'guest /usr/bin/pkill -f flyhigh-fixture || true' EXIT
+echo "== always-listening stand-in"
+guest "$GUEST_BUILD/flyhigh-bench" loop --voice --sound-only --live-stand-in --runs 5 \
+	--output "$GUEST_RESULTS/loop-voice-live.json" | tee "$RESULTS/table-live.txt"
+
+if [ "${FLYHIGH_LIVE:-}" != 1 ]; then
+	echo "The real model was skipped: it bills our key. Run with FLYHIGH_LIVE=1."
+	exit 0
+fi
+command -v doppler >/dev/null || fail "doppler is not installed: the keys are in Doppler"
+echo "== GPT-Realtime-2.1, spoken"
+# shellcheck disable=SC2016
+doppler run --project flyhigh --config prd -- /bin/bash -c 'printf "%s\n" "$OPENAI_API_KEY"' |
+	tart exec -i "$VM" /bin/bash -c "read -r OPENAI_API_KEY; export OPENAI_API_KEY; \
+		exec '$GUEST_BUILD/flyhigh-bench' loop --voice --sound-only --model realtime --runs 3 --output '$GUEST_RESULTS/loop-voice-realtime.json'" |
+	tee "$RESULTS/table-realtime.txt"

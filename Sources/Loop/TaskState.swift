@@ -6,6 +6,8 @@ import Model
 /// quotes text read from the screen, except `waitingForPrompt.words`, which is the prompt's own
 /// text shown beside the reason so the user knows which prompt to answer.
 public enum TaskState: Sendable, Equatable {
+    /// Listening for a spoken task; `heard` is what was understood so far. No task runs yet.
+    case listening(heard: String)
     /// Working. `status` says what on, and is empty when there is nothing to add.
     case working(status: String)
     /// A safety pause: the action runs at `until` unless the user cancels, or sooner when they
@@ -53,13 +55,17 @@ public struct TaskFailure: Error, Sendable, Equatable {
         /// The task ran longer than a task may.
         case tooLong
         case setting
+        /// The microphone is not allowed, missing, or stopped.
+        case microphone
+        /// Speech cannot be turned into text: no speech model for the language on this Mac.
+        case speechModel
 
         /// Whether the person must do something before a task can run again: add a key, sign
         /// in, grant a permission, change a setting. Such a failure stays on screen until they
         /// act on it or dismiss it; any other is shown long enough to read and then goes (FLY-60).
         public var needsPerson: Bool {
             switch self {
-            case .missingKey, .plan, .provider, .permissionLost, .screen, .setting: true
+            case .missingKey, .plan, .provider, .permissionLost, .screen, .setting, .microphone, .speechModel: true
             case .network, .notCommands, .refused, .appQuit, .ownWindowsVisible, .tooLong: false
             }
         }
@@ -76,8 +82,13 @@ public struct TaskFailure: Error, Sendable, Equatable {
 }
 
 extension TaskFailure {
-    /// A model error in plain words. Provider messages are already scrubbed of keys by `Model`.
+    /// A model error, or trouble hearing, in plain words. Provider messages are already scrubbed
+    /// of keys by `Model`.
     init(_ error: any Error) {
+        if let hearing = error as? EarsError {
+            self.init(hearing: hearing)
+            return
+        }
         guard let error = error as? ModelError else {
             let network = error is URLError || (error as NSError).domain == NSURLErrorDomain
             self = network
@@ -119,6 +130,25 @@ extension TaskFailure {
             self.init(.setting, "The chosen model cannot run this way. Choose a model in Settings.")
         case .badSetting(let what):
             self.init(.setting, "A model setting cannot be used: \(what)")
+        }
+    }
+}
+
+extension TaskFailure {
+    init(hearing error: EarsError) {
+        switch error {
+        case .microphoneNotAllowed:
+            self.init(.microphone, "FlyHigh is not allowed to use the microphone. Allow it in System Settings, under Privacy & Security, then try again.")
+        case .microphoneMissing:
+            self.init(.microphone, "FlyHigh found no microphone. Connect one, or type the task instead.")
+        case .microphoneFailed(let message):
+            self.init(.microphone, "The microphone stopped working: \(message)")
+        case .speechModelMissing(let language):
+            self.init(.speechModel, "The speech model for \(language) is not on this Mac yet.")
+        case .languageUnsupported(let language):
+            self.init(.speechModel, "FlyHigh cannot understand speech in \(language). Type the task instead.")
+        case .speechFailed(let message):
+            self.init(.speechModel, "FlyHigh could not understand the speech: \(message)")
         }
     }
 }

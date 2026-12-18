@@ -1,16 +1,28 @@
 import AppKit
 import Capture
 import Hands
+import Hearing
 import Loop
 
-/// Joins the command bar to the task loop: starts a task, shows where it stands, and passes on
-/// Pause, Resume, Cancel and Now. The loop decides everything; this only presents it.
-@MainActor final class TaskController: CommandDriver {
+/// Joins the command bar to the task loop: starts a task, typed or spoken, shows where it
+/// stands, and passes on Pause, Resume, Cancel and Now. The loop decides everything; this only
+/// presents it.
+@MainActor @Observable final class TaskController: CommandDriver, VoiceControls {
     private let panel: CommandPanel
     private var hands: RealHands?
     private var showing: OverlayShowing?
     private var loop: TaskLoop?
     private var feeds: [Task<Void, Never>] = []
+    private let ears = RealEars()
+
+    /// Settings, under Voice: whether FlyHigh listens at all. The microphone button and the
+    /// feather menu's Start listening follow it.
+    var enabled = UserDefaults.standard.object(forKey: "flyhigh.app.voice") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(enabled, forKey: "flyhigh.app.voice")
+            panel.canListen = enabled
+        }
+    }
 
     /// The feather menu's "Show pointer" and "On-screen notes".
     var showsPointer = UserDefaults.standard.object(forKey: "flyhigh.app.showPointer") as? Bool ?? true {
@@ -28,6 +40,7 @@ import Loop
 
     init(panel: CommandPanel) {
         self.panel = panel
+        panel.canListen = enabled
     }
 
     /// What the user chose to share, in Settings under Privacy. With no app chosen, FlyHigh
@@ -51,7 +64,7 @@ import Loop
         showing.showsPointer = showsPointer
         showing.showsNotes = showsNotes
         let loop = TaskLoop(parts: .live(
-            eyes: ScreenEyes(sharing: { Self.sharing() }), hands: hands, showing: showing
+            eyes: ScreenEyes(sharing: { Self.sharing() }), hands: hands, showing: showing, ears: ears
         ))
         self.hands = hands
         self.showing = showing
@@ -75,9 +88,13 @@ import Loop
 
     func warmUp() {
         guard let loop = ready() else { return }
+        let ears = ears, voice = enabled
         Task {
             await applySettings()
             await loop.prepare()
+            // The microphone's audio engine and the speech model take most of a second the
+            // first time; the bar opening is the moment to pay it, not the first word.
+            if voice { await ears.prepare() }
         }
     }
 
@@ -86,7 +103,10 @@ import Loop
         Task { await loop.standDown() }
     }
 
+    private(set) var lastAskedBySpeech = false
+
     func submit(_ text: String) {
+        lastAskedBySpeech = false
         guard let loop = ready() else {
             panel.show(.error(String(localized: "FlyHigh needs the Accessibility permission. Allow it in System Settings, under Privacy & Security.")))
             return
@@ -98,7 +118,25 @@ import Loop
         }
     }
 
-    func listen() {}
+    func listen() {
+        guard enabled, panel.canCompose else { return }
+        lastAskedBySpeech = true
+        guard let loop = ready() else {
+            panel.show(.error(String(localized: "FlyHigh needs the Accessibility permission. Allow it in System Settings, under Privacy & Security.")))
+            return
+        }
+        panel.show(.listening(""))
+        Task {
+            await applySettings()
+            await loop.listen()
+        }
+    }
+
+    /// Run, while listening: the request is over.
+    func finishSpeaking() {
+        guard let loop else { return }
+        Task { await loop.endTalking() }
+    }
 
     func pause() {
         guard let loop else { return }
@@ -124,6 +162,8 @@ import Loop
 
     private func show(_ state: TaskState) {
         switch state {
+        case .listening(let heard):
+            panel.show(.listening(heard))
         case .working(let status):
             if case .working(_, let compact) = panel.state {
                 panel.show(.working(status, compact: compact))

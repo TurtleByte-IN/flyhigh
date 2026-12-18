@@ -30,6 +30,10 @@ public enum LoopSpan: String, Sendable, CaseIterable, Codable {
     /// The task was sent → the first action of its first turn, measured by the bench around
     /// `TaskLoop.start`: with opening the screen, when it was not opened ahead of the task.
     case sentToFirstAction = "sent_to_first_action_ms"
+    /// A spoken request: its last sound reached the microphone → the first action. Includes
+    /// what tells that speech has ended (a pause in open listening) and, on the always-listening
+    /// engine, the model's whole reply until its first line.
+    case speechEndToFirstAction = "speech_end_to_first_action_ms"
     /// The next turn began → it had its frame: how long the loop waited to see the result.
     case nextFrame = "next_frame_ms"
 }

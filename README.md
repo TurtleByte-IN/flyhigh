@@ -4,10 +4,10 @@ Talk to your Mac, or type, and FlyHigh works your apps for you. An open-source m
 uses your own model key, your ChatGPT plan or your installed Claude Code. No account with us,
 no server of ours, nothing to pay us.
 
-**FlyHigh is early.** Type a task into the command bar and FlyHigh carries it out in the app in
-front, with its own pointer, pausing before anything risky and stopping when you take over.
-It does not listen to speech yet. You can choose a model and connect a plan or verify a
-provider key. Setup includes practice tasks that change only the sample app.
+**FlyHigh is early.** Type a task into the command bar, or press its microphone and say it,
+and FlyHigh carries it out in the app in front, with its own pointer, pausing before anything
+risky and stopping when you take over or say "stop". You can choose a model and connect a
+plan or verify a provider key. Setup includes practice tasks that change only the sample app.
 
 `make vm-test ARGS=overlay` tries FlyHigh's separate feather pointer and on-screen notes
 inside a virtual Mac. It types only in the guest, compares input times with and without
@@ -155,6 +155,16 @@ prints how long each takes from the end of speech to the first command. It needs
 `OPENAI_API_KEY` or `GEMINI_API_KEY`, and every request is billed to your key. It clicks and
 types nothing and does not use the microphone. See
 [AGENTS.md](AGENTS.md#the-engine-bench).
+
+```sh
+make bench ARGS='loop --dry --voice'   # one spoken task end to end, from the end of speech
+```
+
+With `--voice` the loop bench speaks its request with the system voice into a file and plays
+that to FlyHigh in place of the microphone, then times from the end of the speech to FlyHigh's
+first action. `--live-stand-in` does the same on the always-listening engine. `--dry` acts on
+nothing, so it can run while you use the Mac. See
+[AGENTS.md](AGENTS.md#how-fast-a-turn-is).
 
 ```sh
 make bench ARGS='safety'    # time the safety rules; touches nothing
