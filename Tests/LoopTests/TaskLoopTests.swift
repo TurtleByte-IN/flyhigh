@@ -442,6 +442,21 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(harness.hands.state.withLock { $0.stops } >= 1)
     }
 
+    @Test func stopWhileTheFrameIsTakenEndsTheTaskBeforeTheModelIsAsked() async throws {
+        // A model that would never finish its reply: waiting on it would hang the task.
+        let harness = Harness(ScriptedEngine([[.hold(Latch())]]))
+        let frame = Latch()
+        harness.eyes.state.withLock { $0.frameHold = frame }
+        await harness.loop.start("Go")
+        try await harness.until("the frame to be asked for") { harness.eyes.state.withLock { $0.frames } == 1 }
+
+        await harness.loop.stop(.stopButton)
+        frame.open()
+
+        #expect(await harness.finished().last == .stopped)
+        #expect(harness.engine.turns.withLock { $0.isEmpty })
+    }
+
     @Test func escapeTwiceWithinASecondStopsAndOnceDoesNot() async throws {
         let rest = Latch()
         let harness = Harness(ScriptedEngine([[.line("move 5,5"), .hold(rest), .line("done")]]))

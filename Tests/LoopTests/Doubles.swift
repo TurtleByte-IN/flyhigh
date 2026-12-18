@@ -167,6 +167,8 @@ final class ScriptedEyes: Eyes {
         var frameError: EyesError?
         var size = (width: 1280, height: 720)
         var longEdge: Int?
+        /// The next frame is held until this opens, as a slow screen would.
+        var frameHold: Latch?
         var questionDue = false
         /// The apps the loop said it works in, one per turn.
         var followed: [SeenApp?] = []
@@ -197,12 +199,14 @@ final class ScriptedEyes: Eyes {
     }
 
     func frame(after: Instant?, patience: Duration, masking: [CGRect]) async throws(EyesError) -> SeenFrame {
-        let (error, size) = state.withLock { state -> (EyesError?, (width: Int, height: Int)) in
+        let (error, size, hold) = state.withLock { state -> (EyesError?, (width: Int, height: Int), Latch?) in
             state.frames += 1
             state.masks.append(masking)
             state.afters.append(after)
-            return (state.frameError, state.size)
+            defer { state.frameHold = nil }
+            return (state.frameError, state.size, state.frameHold)
         }
+        await hold?.wait()
         if let error { throw error }
         return SeenFrame(
             data: Data([1, 2, 3]), mediaType: "image/jpeg", pixelWidth: size.width, pixelHeight: size.height,

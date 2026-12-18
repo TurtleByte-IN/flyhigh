@@ -33,11 +33,15 @@ public final class Microphone: AudioSource, @unchecked Sendable {
         }
     }
 
+    /// Starts capture. Never asks for the permission: macOS's question would come up in the
+    /// middle of whatever the user is doing. A microphone not allowed, or never asked for,
+    /// throws `.microphoneNotPermitted`; ask with `MicrophonePermission.request()` first, at a
+    /// moment the user expects it.
     public func chunks() -> AsyncThrowingStream<AudioChunk, any Error> {
         let id = UUID()
         return AsyncThrowingStream { continuation in
             let starting = Task {
-                guard await MicrophonePermission.request() else {
+                guard MicrophonePermission.isGranted else {
                     continuation.finish(throwing: HearingError.microphoneNotPermitted)
                     return
                 }

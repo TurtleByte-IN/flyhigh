@@ -243,6 +243,10 @@ public enum SpeechLanguages {
         }
         let module = AppleSpeech(engine: engine, locale: locale).module().any
         do {
+            // A process that never used the language is "not subscribed" to its model and may
+            // not even ask about it: it takes one of its reservations first. The documentation
+            // says this happens by itself; for a tool it did not (macOS 26.6.2, 18 December 2026).
+            try await AssetInventory.reserve(locale: locale)
             guard let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) else {
                 return
             }

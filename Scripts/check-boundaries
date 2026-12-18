@@ -55,7 +55,7 @@ fi
 # belongs to one of them: besides FlyHigh's own modules only Foundation, Synchronization,
 # CoreGraphics (points and rectangles) and AppKit (running apps, the main thread).
 hits=$(grep -rnE --include='*.swift' "${import}" Sources/Loop \
-	| grep -vE "import[[:space:]]+(Foundation|Synchronization|CoreGraphics|AppKit|Clocks|Commands|Capture|Hands|Model|Safety|Overlay)$" || true)
+	| grep -vE "import[[:space:]]+(Foundation|Synchronization|CoreGraphics|AppKit|Clocks|Commands|Capture|Hands|Hearing|Model|Safety|Overlay)$" || true)
 if [ -n "$hits" ]; then
 	echo "Boundary broken: Loop may import only FlyHigh's modules, Foundation, Synchronization, CoreGraphics and AppKit."
 	echo "$hits"

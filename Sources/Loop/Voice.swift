@@ -1,0 +1,61 @@
+import Clocks
+import Model
+
+// What the loop needs to take a task by voice, as plain protocols and values, like `Ports.swift`.
+// The real ears are `RealEars`, over Hearing; the real listening engine is `LiveEngine`.
+
+/// Something the ears heard, in the order it was heard.
+public enum Heard: Sendable, Equatable {
+    /// What the user said, as far as it is understood. `request` counts requests from 1; a
+    /// phrase with the number of a request that was already final carries it on after a pause,
+    /// and holds the earlier text too. `speechStart` is when the first sound of the request
+    /// reached the microphone; `speechEnd`, the last sound of a final phrase.
+    case phrase(text: String, isFinal: Bool, request: Int, speechStart: Instant?, speechEnd: Instant?)
+    /// Microphone audio, 16 kHz mono 16-bit, for an engine that takes sound.
+    case audio([Int16])
+    /// Speech started, or ended, at the instant its sound did.
+    case speechStarted(Instant)
+    case speechEnded(Instant)
+}
+
+/// Why the ears cannot hear.
+public enum EarsError: Error, Sendable, Equatable {
+    /// The microphone is not allowed, or was never asked for. The ears never ask: macOS's
+    /// question would come up in the middle of a task.
+    case microphoneNotAllowed
+    case microphoneMissing
+    case microphoneFailed(String)
+    /// The speech model for the language is not on this Mac yet.
+    case speechModelMissing(language: String)
+    case languageUnsupported(String)
+    case speechFailed(String)
+}
+
+/// The microphone and speech to text, as the loop uses them.
+public protocol Ears: Sendable {
+    /// Push to talk: a request runs from `beginTalking()` to `endTalking()`. Otherwise a
+    /// request ends on a pause.
+    var pushToTalk: Bool { get async }
+    /// Starts the microphone and gives what is heard, until the stream is dropped, which stops
+    /// the microphone. `audio` adds the raw sound. Throws an `EarsError` when hearing cannot go on.
+    func hear(audio: Bool) -> AsyncThrowingStream<Heard, any Error>
+    func beginTalking() async
+    func endTalking() async
+    /// Listens without the talk key from now on, until the stream is dropped: while a spoken
+    /// task runs, so that "stop" is heard whatever the user's way of talking.
+    func listenOpenly() async
+}
+
+/// An engine that hears the user itself: the always-listening engine. The loop feeds it sound
+/// and the screen, and carries out the replies it gives to speech.
+public protocol ListeningEngine: ModelEngine {
+    /// Opens the connection ahead of the first request.
+    func start()
+    func send(_ input: LiveInput)
+    /// Replies to speech and the state of the connection; throws when the session cannot go on.
+    func events() -> AsyncThrowingStream<LiveEvent, any Error>
+    func cancel()
+    func stop()
+}
+
+extension LiveEngine: ListeningEngine {}

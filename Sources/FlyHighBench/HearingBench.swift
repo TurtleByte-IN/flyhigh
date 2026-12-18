@@ -325,7 +325,8 @@ enum HearingBench {
 
     /// The manual check: the real microphone, open listening, what is heard printed as it comes.
     private static func listenToMicrophone(seconds: Double, options: Options) async throws {
-        guard MicrophonePermission.state != .denied else {
+        // A person asked for this check, so this is the moment to ask macOS.
+        guard await MicrophonePermission.request() else {
             throw HearingError.microphoneNotPermitted
         }
         var settings = HearingSettings()

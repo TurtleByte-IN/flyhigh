@@ -5,6 +5,7 @@ import Commands
 import FixtureWire
 import Foundation
 import Hands
+import Hearing
 import Loop
 import Model
 import Safety
@@ -35,7 +36,19 @@ enum LoopBench {
         var model: ModelChoice?
         var output: String?
         var fixture: String?
+        /// The request is spoken instead of typed: these words, recorded with the system voice
+        /// and played to Hearing in place of the microphone.
+        var voice: String?
+        /// The stand-in is the always-listening engine: it replies when speech ends.
+        var liveStandIn = false
+        /// Sound and speech marks only, no speech to text: the always-listening engine on a
+        /// Mac without a speech model.
+        var soundOnly = false
+        /// Prints every line the model wrote, what came of it, and every state of the task.
+        var trace = false
     }
+
+    static let spokenRequest = "Type hello into the text field, then press the Submit button."
 
     static let models: [String: ModelChoice] = [
         "terra": .terra, "hydrogen": .hydrogen, "haiku": .haiku, "realtime": .realtime, "gemini-live": .geminiLive,
@@ -51,12 +64,18 @@ enum LoopBench {
           --model NAME          a real model instead of the stand-in: \(models.keys.sorted().joined(separator: ", "))
                                 (its key is read from the environment: OPENAI_API_KEY, GEMINI_API_KEY,
                                 ANTHROPIC_API_KEY; every request is billed to it)
-          --first-token-ms MS   stand-in model: delay before its first line (default 0)
           --dry                 act on nothing and open the fixture behind every window: safe on a
                                 Mac somebody is using. Times a turn up to the hand-over to the hands.
           --question-due        as if macOS's screen recording question were due, so the screen is
                                 not opened while the command field is typed into but when the task
                                 is sent; with --dry only
+          --voice [WORDS]       speak the request instead of typing it: the words, recorded with
+                                the system voice and played to Hearing in place of the microphone,
+                                in open listening (default: "\(spokenRequest)")
+          --live-stand-in       the stand-in model is the always-listening engine (with --voice)
+          --sound-only          no speech to text, only the sound and when speech starts and ends:
+                                for the always-listening engine on a Mac with no speech model
+          --trace               print every line run or refused and every state of the task
           --output PATH         where to write the raw turns as JSON
           --fixture PATH        the fixture app's executable (default: beside this one)
 
@@ -76,6 +95,16 @@ enum LoopBench {
             case "--warmups": options.warmups = max(0, Int(try value()) ?? 1)
             case "--dry": options.dry = true
             case "--question-due": options.questionDue = true
+            case "--voice":
+                if let next = rest.first, !next.hasPrefix("--") {
+                    options.voice = String(next)
+                    rest = rest.dropFirst()
+                } else {
+                    options.voice = spokenRequest
+                }
+            case "--live-stand-in": options.liveStandIn = true
+            case "--sound-only": options.soundOnly = true
+            case "--trace": options.trace = true
             case "--first-token-ms": options.firstTokenMs = Double(try value()) ?? 0
             case "--model":
                 let name = try value()
@@ -104,15 +133,16 @@ enum LoopBench {
             map.first(where: matches).flatMap { $0.split(separator: " ").first.map(String.init) }
         }
 
+        /// The lines that work the fixture, from its live map.
+        static func lines(for map: [String], typing text: String) -> [String] {
+            let field = id(in: map) { $0.contains(" field ") && !$0.contains(" secure") }
+            let button = id(in: map) { $0.contains(" button \"Submit\"") }
+            return field.flatMap { field in button.map { ["click \(field)", "text \(text)", "click \($0)"] } }
+                ?? ["say The fixture is not in the live map", "done"]
+        }
+
         func respond(to turn: TurnInput) -> AsyncThrowingStream<ModelEvent, any Error> {
-            var lines = ["done"]
-            if !turn.instruction.isEmpty {
-                let field = Self.id(in: turn.liveMap) { $0.contains(" field ") && !$0.contains(" secure") }
-                let button = Self.id(in: turn.liveMap) { $0.contains(" button \"Submit\"") }
-                lines = field.flatMap { field in button.map { ["click \(field)", "text \(text)", "click \($0)"] } }
-                    ?? ["say The fixture is not in the live map", "done"]
-            }
-            let reply = lines
+            let reply = turn.instruction.isEmpty ? ["done"] : Self.lines(for: turn.liveMap, typing: text)
             return AsyncThrowingStream { continuation in
                 let task = Task {
                     try? await Task.sleep(for: firstTokenDelay)
@@ -123,6 +153,68 @@ enum LoopBench {
                 continuation.onTermination = { _ in task.cancel() }
             }
         }
+    }
+
+    /// The always-listening engine as a stand-in: it keeps the live map it is shown as the user
+    /// begins to speak, and the moment speech ends it replies from it, as the fixture task.
+    final class LiveStandIn: ListeningEngine, @unchecked Sendable {
+        private let text: String
+        private let firstTokenDelay: Duration
+        private let lock = NSLock()
+        private var map: [String] = []
+        private let stream: AsyncThrowingStream<LiveEvent, any Error>
+        private let sink: AsyncThrowingStream<LiveEvent, any Error>.Continuation
+
+        init(text: String, firstTokenDelay: Duration) {
+            self.text = text
+            self.firstTokenDelay = firstTokenDelay
+            (stream, sink) = AsyncThrowingStream.makeStream()
+        }
+
+        func start() {}
+        func cancel() {}
+        func stop() { sink.finish() }
+        func events() -> AsyncThrowingStream<LiveEvent, any Error> { stream }
+
+        func send(_ input: LiveInput) {
+            switch input {
+            case .state(let liveMap, _, _): lock.withLock { map = liveMap }
+            case .speechEnded:
+                let lines = StandIn.lines(for: lock.withLock { map }, typing: text)
+                let events = sink, delay = firstTokenDelay
+                Task {
+                    try? await Task.sleep(for: delay)
+                    events.yield(.replyStarted)
+                    for line in lines { events.yield(.reply(.commandLine(line))) }
+                    events.yield(.reply(.replyEnded(.completed)))
+                }
+            default: break
+            }
+        }
+
+        func respond(to turn: TurnInput) -> AsyncThrowingStream<ModelEvent, any Error> {
+            StandIn(text: text, firstTokenDelay: firstTokenDelay).respond(to: TurnInput(instruction: ""))
+        }
+    }
+
+    /// Hands that print what they are handed, for `--trace`.
+    struct TracingHands: HandsPort {
+        let inner: any HandsPort
+
+        func map() async -> SeenMap { await inner.map() }
+        func lines(of map: SeenMap, in mapping: FrameMapping) async -> [String] { await inner.lines(of: map, in: mapping) }
+        func beginReply(mapping: FrameMapping, shown: SeenMap) async { await inner.beginReply(mapping: mapping, shown: shown) }
+        func run(line: String, command: Command?) async -> ActionResult {
+            let result = await inner.run(line: line, command: command)
+            print("  ran: \(line) → \(result.failure.map { "failed: \($0.message)" } ?? "ok")")
+            return result
+        }
+        func refuse(line: String, reason: String) async {
+            print("  refused: \(line) → \(reason)")
+            await inner.refuse(line: line, reason: reason)
+        }
+        func finishReply() async -> [String] { await inner.finishReply() }
+        func stop() async { await inner.stop() }
     }
 
     /// Hands that see for real and act on nothing.
@@ -198,7 +290,37 @@ enum LoopBench {
             ms[.turnToFirstAction] = action.milliseconds(since: timing.began)
         }
         if let last = timing.lastAction { ms[.frameToLastAction] = last.milliseconds(since: timing.frameTaken) }
+        if let heard = timing.heard, let action = timing.firstAction {
+            ms[.speechEndToFirstAction] = action.milliseconds(since: heard)
+        }
         return ms
+    }
+
+    /// Records the words with the system voice, as the hearing bench's samples were, and gives
+    /// ears that hear the recording in real time in place of the microphone, in open listening.
+    static func spokenEars(saying words: String, transcribes: Bool) async throws -> RealEars {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("flyhigh-loop-request.wav")
+        let say = Process()
+        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        say.arguments = ["-o", url.path, "--file-format=WAVE", "--data-format=LEI16@16000", words]
+        try say.run()
+        say.waitUntilExit()
+        guard say.terminationStatus == 0 else { throw BenchError("say could not record the request") }
+        var settings = HearingSettings()
+        settings.mode = .open
+        settings.language = "en-US"
+        // The speech model has to be on the Mac, as setup makes sure it is for a person.
+        let state = await SpeechLanguages.state(language: "en-US", engine: settings.engine)
+        if transcribes, state != .installed {
+            print("The speech model for en-US is \(state); downloading it…")
+            try await SpeechLanguages.download(language: "en-US", engine: settings.engine)
+            print("Now it is \(await SpeechLanguages.state(language: "en-US", engine: settings.engine)).")
+        }
+        let source = AudioFileSource(url: url, realTime: true, leadingSilence: 0.5, trailingSilence: 2)
+        let fixed = settings
+        let ears = RealEars(source: source, settings: { fixed }, transcribes: transcribes)
+        await ears.prepare()
+        return ears
     }
 
     static func run(_ arguments: [String]) async throws {
@@ -220,7 +342,10 @@ enum LoopBench {
         if !options.dry { try await bringForward(fixture.processIdentifier) }
 
         let real = try RealHands(settings: HandsSettings(), following: options.dry ? fixture.processIdentifier : nil)
-        let hands: any HandsPort = options.dry ? DryHands(real: real) : real
+        let acting: any HandsPort = options.dry ? DryHands(real: real) : real
+        let hands: any HandsPort = options.trace ? TracingHands(inner: acting) : acting
+        // Printed lines reach a pipe at once, so a run that is stopped still shows how far it got.
+        if options.trace { setvbuf(stdout, nil, _IOLBF, 0) }
         // Dry, nothing is shown either: the run puts no window over the Mac's own.
         let overlay = options.dry ? nil : OverlayShowing(hands: real)
         let showing: any Showing = overlay ?? NoShowing()
@@ -232,18 +357,26 @@ enum LoopBench {
         let word = WordBox()
         // The bench is not FlyHigh.app: macOS's question about FlyHigh's recording is not its own.
         let screen = ScreenEyes(sharing: { ScreenEyes.Sharing(settings: CaptureSettings()) }, questionMayBeDue: { false })
+        let live = options.liveStandIn
+        var ears: RealEars?
+        if let voice = options.voice { ears = try await spokenEars(saying: voice, transcribes: !options.soundOnly) }
+        let spoken = ears
         let loop = TaskLoop(parts: LoopParts(
             eyes: options.dry ? DryEyes(real: screen, questionMayBeDue: options.questionDue) : screen, hands: hands,
             surroundings: RealSurroundings(), showing: showing, rules: { LocalRules() },
             model: {
                 let loopSettings = LoopSettings(model: settings, hands: HandsSettings())
                 guard chosen != nil else {
-                    return LoopModel(engine: StandIn(text: word.value, firstTokenDelay: delay), settings: loopSettings)
+                    let engine: any ModelEngine = live
+                        ? LiveStandIn(text: word.value, firstTokenDelay: delay)
+                        : StandIn(text: word.value, firstTokenDelay: delay)
+                    return LoopModel(engine: engine, settings: loopSettings)
                 }
                 return LoopModel(
                     engine: try Engines.engine(settings: settings, keys: ModelBench.EnvironmentKeys()), settings: loopSettings
                 )
-            }
+            },
+            ears: spoken
         ))
 
         // The live map has to hold the fixture before the first task.
@@ -262,17 +395,26 @@ enum LoopBench {
         var records: [TurnRecord] = []
         var completed = 0
         for number in (1 - options.warmups)...options.runs {
-            let text = "fly\(abs(number))"
+            // A spoken request says "hello"; the words of the recording cannot change per run.
+            let text = ears == nil ? "fly\(abs(number))" : "hello"
             word.value = text
             let instruction = chosen == nil ? "Type \(text) and submit it"
                 : "In the window titled FlyHigh Fixture, type \(text) into the text field, then press the Submit button."
-            // As in the app: the command field opens, the loop gets ready, the person types.
-            await loop.prepare()
-            try await Task.sleep(for: .seconds(1))
-            let sent = Instant.now
-            await loop.start(instruction)
+            let sent: Instant
+            if ears != nil {
+                // As in the app: the microphone button, then the request is spoken.
+                sent = .now
+                await loop.listen()
+            } else {
+                // As in the app: the command field opens, the loop gets ready, the person types.
+                await loop.prepare()
+                try await Task.sleep(for: .seconds(1))
+                sent = .now
+                await loop.start(instruction)
+            }
             var end: TaskState?
             while let state = await states.next() {
+                if options.trace { print("  state: \(state)") }
                 if state.isFinal {
                     end = state
                     break
@@ -284,7 +426,8 @@ enum LoopBench {
             }
             if !options.dry {
                 _ = try await fixture.next(from: &events, within: .seconds(5), expecting: "the press of Submit with \(text)") {
-                    if case .button(text, _) = $0 { true } else { false }
+                    // Speech to text writes the word as it heard it.
+                    if case .button(let value, _) = $0 { value.lowercased().contains(text) } else { false }
                 }
             }
             // Every turn of the task was published before the task ended; the collector reads
@@ -296,7 +439,8 @@ enum LoopBench {
             for (index, timing) in turns.enumerated() {
                 var ms = spans(timing)
                 if index > 0 { ms[.nextFrame] = timing.frameTaken.milliseconds(since: timing.began) }
-                if index == 0, let action = timing.firstAction { ms[.sentToFirstAction] = action.milliseconds(since: sent) }
+                // A spoken request is sent while it is still being said: the span is for typing.
+                if index == 0, ears == nil, let action = timing.firstAction { ms[.sentToFirstAction] = action.milliseconds(since: sent) }
                 records.append(TurnRecord(
                     run: number, turn: timing.turn, lines: timing.lines,
                     ms: Dictionary(uniqueKeysWithValues: ms.map { ($0.key.rawValue, $0.value) })
@@ -363,11 +507,11 @@ enum LoopBench {
         func pad(_ text: String, _ width: Int) -> String {
             text + String(repeating: " ", count: max(0, width - text.count))
         }
-        print("  " + pad("span", 28) + pad("p50", 10) + pad("p95", 10) + pad("min", 10) + "max")
+        print("  " + pad("span", 32) + pad("p50", 10) + pad("p95", 10) + pad("min", 10) + "max")
         for span in spans {
             guard let summary = Summary(of: records.compactMap { $0.ms[span.rawValue] }) else { continue }
             let numbers = [summary.p50, summary.p95, summary.min, summary.max].map { pad(String(format: "%.3f", $0), 10) }
-            print("  " + pad(span.rawValue, 28) + numbers.joined())
+            print("  " + pad(span.rawValue, 32) + numbers.joined())
         }
     }
 }
