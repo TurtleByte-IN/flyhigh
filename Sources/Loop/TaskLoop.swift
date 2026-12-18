@@ -936,13 +936,16 @@ public actor TaskLoop {
 
         // As `prepare()` does for a typed task: the overlay, then the screen, so the first turn
         // does not wait for them. The engine that hears is also shown the screen as the user
-        // begins to speak.
+        // begins to speak. Not while macOS's screen recording question may be due: its alert
+        // would take the keyboard while the user speaks (FLY-57); the first turn opens it then.
         await parts.showing.open()
-        do {
-            try await parts.eyes.open(longEdge: longEdge(for: settings.provider))
-        } catch {
-            await voiceFailed(Self.failure(error), session: session.id)
-            return
+        if !parts.eyes.questionMayBeDue {
+            do {
+                try await parts.eyes.open(longEdge: longEdge(for: settings.provider))
+            } catch {
+                await voiceFailed(Self.failure(error), session: session.id)
+                return
+            }
         }
         guard voice?.id == session.id else { return }
         let heard = ears.hear(audio: listening != nil)
@@ -1119,6 +1122,7 @@ public actor TaskLoop {
     /// The screen and the live map as the user begins to speak, sent to the engine that hears.
     private func screen(for listening: any ListeningEngine) async -> HeardTurn? {
         let map = await parts.hands.map()
+        guard !parts.eyes.questionMayBeDue, (try? await parts.eyes.follow(map.app)) != nil else { return nil }
         guard let frame = try? await frameWithoutOwnWindows(after: nil, masking: map.secureFrames),
             !Task.isCancelled, voice != nil
         else { return nil }
