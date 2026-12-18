@@ -125,10 +125,49 @@ import Loop
             panel.show(.error(String(localized: "FlyHigh needs the Accessibility permission. Allow it in System Settings, under Privacy & Security.")))
             return
         }
-        panel.show(.listening(""))
         Task {
+            // Whatever voice still needs is settled now, at the press, never in a task.
+            guard await readyToListen() else { return }
+            panel.show(.listening(""))
             await applySettings()
             await loop.listen()
+        }
+    }
+
+    /// Asks macOS for the microphone when the person has never been asked, which brings up
+    /// macOS's question at once, before any listening. Fetches the speech model when it is not
+    /// on this Mac yet, with the bar's working line saying so. `false` when voice cannot be had;
+    /// the bar then says why.
+    private func readyToListen() async -> Bool {
+        if MicrophonePermission.state == .undecided {
+            _ = await MicrophonePermission.request()
+        }
+        guard MicrophonePermission.isGranted else {
+            panel.show(.error(String(localized: "Allow the microphone for FlyHigh in System Settings, under Privacy & Security.")))
+            return false
+        }
+        let settings = HearingSettings.load()
+        guard let language = try? await SpeechLanguages.language(pinned: settings.language, engine: settings.engine) else {
+            panel.show(.error(String(localized: "FlyHigh cannot understand speech in your language. Type the task instead.")))
+            return false
+        }
+        // The language is one the transcriber reads. Anything but installed is fetched: the
+        // system also answers "unsupported" when it would not say, before a reservation.
+        switch await SpeechLanguages.state(language: language, engine: settings.engine) {
+        case .installed:
+            return true
+        case .downloadable, .unsupported:
+            panel.show(.working(String(localized: "Downloading the speech model"), compact: false))
+            do {
+                try await SpeechLanguages.download(language: language, engine: settings.engine)
+            } catch {
+                panel.show(.error(String(localized: "Could not download the speech model. Check your connection.")))
+                return false
+            }
+            // The person may have cancelled while it downloaded.
+            guard case .working = panel.state else { return false }
+            await ears.prepare()
+            return true
         }
     }
 

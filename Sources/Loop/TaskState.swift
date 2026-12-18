@@ -138,7 +138,7 @@ extension TaskFailure {
     init(hearing error: EarsError) {
         switch error {
         case .microphoneNotAllowed:
-            self.init(.microphone, "FlyHigh is not allowed to use the microphone. Allow it in System Settings, under Privacy & Security, then try again.")
+            self.init(.microphone, "Allow the microphone for FlyHigh in System Settings, under Privacy & Security.")
         case .microphoneMissing:
             self.init(.microphone, "FlyHigh found no microphone. Connect one, or type the task instead.")
         case .microphoneFailed(let message):

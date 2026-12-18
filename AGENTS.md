@@ -468,7 +468,11 @@ the indicator is on only while FlyHigh listens or carries out what it heard.
   listening. The always-listening engine's reply is cancelled too.
 - **The microphone is never asked for while listening**: `Microphone` throws
   `.microphoneNotPermitted` when the permission is not granted, also when it was never asked
-  (FLY-56). Asking is `MicrophonePermission.request()`, at a moment the user expects it.
+  (FLY-56). The press asks instead (Tilak's choice, 18 December 2026): before `listen()` the
+  app (`TaskController.readyToListen`) calls `MicrophonePermission.request()` when the person
+  was never asked, so macOS's question comes up at the press, before any listening; a refusal
+  shows the bar's error look pointing to System Settings. A speech model not on the Mac is
+  fetched then too, with the bar's working line reading "Downloading the speech model".
 
 ### What a second way in must implement
 
