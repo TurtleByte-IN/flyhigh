@@ -69,6 +69,9 @@ public struct PracticeEyes: Eyes {
 
     public func open(longEdge: @Sendable (Int, Int, Int) -> Int) async throws(EyesError) {}
 
+    /// The picture is always the sample alone, whatever app the live map names.
+    public func follow(_ app: SeenApp?) async throws(EyesError) {}
+
     /// The sample as it is now. Its view is redrawn in the same main-thread turn as the change
     /// an action made, so there is nothing to wait for. The sample has no password field, so
     /// there is nothing to mask either.
