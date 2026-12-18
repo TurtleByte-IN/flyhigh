@@ -27,7 +27,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
 
         let states = await harness.run("Press OK and type hello")
 
-        #expect(states.last == .finished(summary: "All set"))
+        #expect(states.last == .finished(summary: "Saved it"))
         #expect(harness.hands.ran == ["click #1", "text hello", "say Saved it", "done All set"])
         let turns = engine.turns.withLock { $0 }
         #expect(turns.count == 2)
@@ -39,10 +39,17 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(turns[1].confirmed == [
             ConfirmedCommand(line: "click #1", result: "ok"), ConfirmedCommand(line: "text hello", result: "ok"),
         ])
-        #expect(harness.showing.state.withLock { $0.said } == ["Saved it"])
         // Nothing stays held and the screen is no longer watched once the task is over.
         #expect(harness.hands.state.withLock { $0.stops } >= 1)
         #expect(harness.eyes.state.withLock { $0.closed } == 1)
+    }
+
+    @Test func aNoteStaysOnScreenAndTheAnswerGoesToTheBar() async {
+        let note = "label 10,10 : Expenses"
+        let harness = Harness(ScriptedEngine(lines: [[note, "say Gear was the largest expense.", "done"]]))
+        let states = await harness.run("Which expense was largest?")
+        #expect(states.last == .finished(summary: "Gear was the largest expense."))
+        #expect(harness.showing.state.withLock { $0.drawn } == [note])
     }
 
     @Test func actsOnTheFirstLineWhileTheReplyIsStillBeingWritten() async throws {

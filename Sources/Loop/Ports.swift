@@ -221,7 +221,7 @@ public enum Permission: String, Sendable, Equatable {
 
 // MARK: - Showing
 
-/// The pointer, the drawings and the short answers over the screen.
+/// The pointer and drawings over the screen. Answers belong to the task result.
 public protocol Showing: Sendable {
     /// Opens the overlay. Called before capture starts, so the screen stream leaves it out.
     func open() async
@@ -230,7 +230,6 @@ public protocol Showing: Sendable {
     /// A drawing line of the model, in the numbers of `mapping`. Throws the reason when the
     /// line cannot be drawn.
     func draw(line: String, mapping: FrameMapping, elements: [SeenElement]) async throws
-    func say(_ text: String) async
     /// The task waits (for a pause to end, for a prompt), or the user has taken over.
     func pointer(_ state: PointerState) async
     func close() async

@@ -2,7 +2,7 @@ import AppKit
 import Hands
 import Overlay
 
-/// The real overlay: FlyHigh's pointer, the model's drawings and its short answers over every
+/// The real overlay: FlyHigh's pointer and the model's drawings over every
 /// display, behind the loop's `Showing`. It is fed Hands's pointer events and the live map's
 /// password fields directly, so neither waits for the loop.
 @MainActor
@@ -21,7 +21,7 @@ public final class OverlayShowing: Showing {
         didSet { if !showsPointer { overlay?.posted(.hidden) } }
     }
 
-    /// Whether the model's drawings and answers are drawn: the feather menu's "On-screen notes".
+    /// Whether the model's drawings are shown: the feather menu's "On-screen notes".
     public var showsNotes = true {
         didSet { if !showsNotes { overlay?.removeAll() } }
     }
@@ -119,12 +119,6 @@ public final class OverlayShowing: Showing {
         }
     }
 
-    public func say(_ text: String) {
-        guard showsNotes else { return }
-        let display = Display.id(containing: InputPoster.pointerLocation)
-        if let display { overlay?.say(text, on: display) } else { overlay?.say(text) }
-    }
-
     public func pointer(_ state: PointerState) {
         guard showsPointer || state == .hidden else { return }
         switch state {
@@ -139,15 +133,5 @@ public final class OverlayShowing: Showing {
         feeds = []
         overlay?.close()
         overlay = nil
-    }
-}
-
-private enum Display {
-    /// The display a screen point is on.
-    static func id(containing point: CGPoint) -> CGDirectDisplayID? {
-        var display = CGDirectDisplayID()
-        var count: UInt32 = 0
-        guard CGGetDisplaysWithPoint(point, 1, &display, &count) == .success, count > 0 else { return nil }
-        return display
     }
 }

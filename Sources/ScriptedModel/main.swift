@@ -175,6 +175,10 @@ var lookingForSubmit = false
         lookingForSubmit = false
         opened = nil
     }
+    if request?.lowercased() == "request: answer" {
+        answer.lines = ["say Gear was the largest expense.", "done"]
+        return answer
+    }
     if let request, request.hasPrefix("Request: Open ") {
         let app = String(request.dropFirst("Request: Open ".count))
         opened = (app, 1, 0)

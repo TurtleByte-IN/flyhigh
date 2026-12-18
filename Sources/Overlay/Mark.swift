@@ -11,19 +11,18 @@ extension Ink {
 }
 
 extension Lettering {
-    @MainActor func attributed(_ text: String, answer: Bool) -> NSAttributedString {
+    @MainActor func attributed(_ text: String) -> NSAttributedString {
         let styles: [Style: NSFont.TextStyle] = [
             .largetitle: .largeTitle, .title1: .title1, .title2: .title2, .title3: .title3,
             .headline: .headline, .callout: .callout, .subheadline: .subheadline,
             .footnote: .footnote, .caption1: .caption1, .caption2: .caption2,
         ]
         let base = style.flatMap { styles[$0] }.map { NSFont.preferredFont(forTextStyle: $0) }
-            ?? NSFont.systemFont(ofSize: size ?? (answer ? 14 : 13))
+            ?? NSFont.systemFont(ofSize: size ?? 13)
         var face = font.flatMap { NSFont(name: $0, size: base.pointSize) } ?? base
         if emphasized { face = NSFontManager.shared.convert(face, toHaveTrait: .boldFontMask) }
-        let foreground = color?.color ?? (answer ? NSColor.labelColor : .white)
+        let foreground = color?.color ?? .white
         let result = NSMutableAttributedString(string: text, attributes: [.font: face, .foregroundColor: foreground])
-        guard !answer else { return result }
         for match in text.matches(of: /\[\[sf:([a-zA-Z0-9.\-]+)\]\]/).reversed() {
             let name = String(match.1)
             guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: name) else { continue }
@@ -62,26 +61,23 @@ final class Mark: NSView {
     var dismissCenter: CGPoint { endpoint ?? CGPoint(x: area.maxX, y: area.minY) }
     private var material: (view: NSView, tint: NSColor?, solid: Bool)?
 
-    init(_ drawing: Drawing, display: CGRect, answer: Bool = false) {
+    init(_ drawing: Drawing, display: CGRect) {
         id = drawing.id
         super.init(frame: CGRect(origin: .zero, size: display.size))
         bounds = display
         switch drawing {
         case .label(_, let point, let text, let style):
-            let content = style.attributed(text, answer: answer)
-            let inset: CGFloat = answer ? 12 : 4
+            let content = style.attributed(text)
+            let inset: CGFloat = 4
             let maxWidth = display.width * 0.6 - 24
             let field = NSTextField(wrappingLabelWithString: text)
             field.attributedStringValue = content
             field.preferredMaxLayoutWidth = maxWidth
             let size = field.fittingSize
             area = CGRect(origin: point, size: CGSize(width: ceil(size.width) + 24, height: ceil(size.height) + 2 * inset))
-            if answer {
-                area.origin = CGPoint(x: display.maxX - display.width * 0.06 - area.width, y: display.minY + display.height * 0.16)
-            }
             area.origin.x = max(display.minX, min(area.minX, display.maxX - area.width))
             area.origin.y = max(display.minY, min(area.minY, display.maxY - area.height))
-            let background = panel(radius: answer ? 12 : 10, tint: answer ? nil : .current, solid: !answer)
+            let background = panel(radius: 10, tint: .current, solid: true)
             field.frame = background.bounds.insetBy(dx: 12, dy: inset)
             field.setAccessibilityLabel(text)
             background.addSubview(field)

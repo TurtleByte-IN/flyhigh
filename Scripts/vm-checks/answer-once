@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# A short answer (say, then done) belongs only in the finished bar.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+domain=in.turtlebyte.flyhigh
+log=/tmp/answers.log
+appearance() { guest /usr/bin/osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1"; }
+cleanup() {
+	guest_quit FlyHigh
+	guest /usr/bin/pkill -f flyhigh-scripted-model || true
+	guest_sh "for key in flyhigh.model.settings flyhigh.app.wholeScreen flyhigh.app.setupComplete flyhigh.app.showNotes; do defaults delete $domain \$key >/dev/null 2>&1; done; true"
+	appearance false
+}
+trap cleanup EXIT
+settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:18081/v1"}' | xxd -p | tr -d '\n')
+guest /usr/bin/defaults write "$domain" flyhigh.model.settings -data "$settings"
+guest /usr/bin/defaults write "$domain" flyhigh.app.setupComplete -bool true
+guest /usr/bin/defaults write "$domain" flyhigh.app.wholeScreen -bool true
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port 18081 >'$log' 2>&1" &
+within 10 guest /usr/bin/grep -q listening "$log" || fail 'No scripted model'
+bars() { [ "$(command_bars)" = "$1" ]; }
+answered() {
+	guest /usr/bin/osascript -l JavaScript -e '
+		const found = []
+		for (const win of Application("System Events").processes.byName("FlyHigh").windows()) {
+			for (const item of win.entireContents()) {
+				try { if (item.role() === "AXStaticText") found.push(String(item.value())) } catch (error) {}
+			}
+		}
+		found.join("\n")' | grep -Fq 'Gear was the largest expense.'
+}
+capture() {
+	local name=$1
+	local dismiss=$2
+	guest /usr/bin/open "$GUEST_APP"
+	within 10 guest /usr/bin/pgrep -qx FlyHigh || fail 'No FlyHigh'
+	within 5 guest /usr/bin/osascript -e 'tell application "System Events" to get menu bar item 1 of menu bar 2 of process "FlyHigh"' >/dev/null || fail 'No feather menu'
+	guest_keys ctrl+space
+	within 5 bars 1 || fail 'No command bar'
+	guest_keys a n s w e r return
+	within 15 answered || fail 'No answer'
+	guest_screenshot "$name"
+	if [ "$dismiss" = shortcut ]; then
+		guest_keys ctrl+space
+		within 2 bars 0 || fail 'Shortcut did not dismiss the result'
+	else
+		local start=$SECONDS
+		within 8 bars 0 || fail 'Result stayed'
+		[ $((SECONDS - start)) -ge 3 ] || fail 'Result disappeared too early'
+	fi
+	guest_screenshot "$name-gone"
+	guest_quit FlyHigh
+}
+appearance false
+capture light timeout
+capture dismissed shortcut
+appearance true
+capture dark timeout
+guest /usr/bin/defaults write "$domain" flyhigh.app.showNotes -bool false
+capture notes-off shortcut
+
+# Read the rendered text, including anything drawn outside the bar's accessibility tree.
+swift - "$RESULTS" <<'SWIFT'
+import Foundation
+import Vision
+
+let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+for name in ["light", "dismissed", "dark", "notes-off"] {
+    for suffix in ["", "-gone"] {
+        let picture = folder.appendingPathComponent(name + suffix + ".png")
+        let request = VNRecognizeTextRequest()
+        try VNImageRequestHandler(data: Data(contentsOf: picture)).perform([request])
+        let answers = (request.results ?? []).filter {
+            $0.topCandidates(1).first?.string.lowercased().contains("largest expense") == true
+        }
+        guard answers.count == (suffix.isEmpty ? 1 : 0),
+              answers.allSatisfy({ abs($0.boundingBox.midX - 0.5) < 0.15 && $0.boundingBox.midY > 0.85 })
+        else {
+            print("\(picture.lastPathComponent): expected the answer only in the finished bar, found \(answers.map(\.boundingBox))")
+            exit(1)
+        }
+    }
+}
+SWIFT

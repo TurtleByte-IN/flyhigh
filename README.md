@@ -61,8 +61,9 @@ stop), and says why when it stops. Moving or typing yourself hands the task back
 **Resume** in the bar or the feather menu carries on. Escape twice stops everything.
 The bar is there only while you use it. Escape empties the field, and closes the bar once
 the field is empty; a click elsewhere closes it too, and what you typed is there when it
-opens again. A finished task, or a failure you can only read, shows for five seconds and
-goes; a failure you must fix, such as a missing key, stays until you fix or dismiss it.
+opens again. A task's answer appears only in the command bar, even with **On-screen notes**
+off. The result, or a failure you can only read, goes away after five seconds unless you
+dismiss it sooner. A failure you must fix, such as a missing key, stays until you fix or dismiss it.
 
 In the voice queue, **Up next** lists commands in the order you said them. **Queued** marks
 a new command; **Updated** means you changed the running one. **Still listening** means

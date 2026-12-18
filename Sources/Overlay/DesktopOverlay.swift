@@ -60,7 +60,6 @@ private final class Canvas: NSView {
     private var motion: Motion?
     private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
-    private let answerID = DrawingID(rawValue: UUID().uuidString)
 
     public init(regions: any SecureRegions, settings: OverlaySettings = .load()) {
         self.regions = regions
@@ -118,17 +117,10 @@ private final class Canvas: NSView {
         refresh()
     }
 
-    public func show(_ drawing: Drawing) { insert(drawing, answer: false) }
-
-    public func say(_ text: String, on display: CGDirectDisplayID = CGMainDisplayID()) {
-        guard let canvas = panels[display]?.contentView as? Canvas else { return }
-        insert(.label(id: answerID, at: canvas.desktop.origin, text: text), answer: true)
-    }
-
-    private func insert(_ drawing: Drawing, answer: Bool) {
+    public func show(_ drawing: Drawing) {
         remove(drawing.id)
         guard let anchor = drawing.anchor, let canvas = canvases.first(where: { $0.desktop.contains(anchor) }) else { return }
-        let mark = Mark(drawing, display: canvas.desktop, answer: answer)
+        let mark = Mark(drawing, display: canvas.desktop)
         mark.isHidden = true
         canvas.addSubview(mark, positioned: .below, relativeTo: mark.glass ? canvas.subviews.first : canvas.pointer)
         refresh()

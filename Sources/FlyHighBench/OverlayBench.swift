@@ -136,9 +136,9 @@ enum OverlayBench {
         guard canvas.subviews.count == count, button.window?.ignoresMouseEvents == true else {
             throw BenchError("dismiss left the mark or its hit target behind")
         }
-        overlay.say("Clear me")
+        overlay.show(.label(id: "label", at: mouse, text: "Clear me"))
         overlay.show(.circle(id: "second", center: mouse, radius: 10))
-        guard let menu = button.menu, canvas.subviews.count == count + 2 else { throw BenchError("missing mark or answer") }
+        guard let menu = button.menu, canvas.subviews.count == count + 2 else { throw BenchError("missing mark or label") }
         menu.performActionForItem(at: 0)
         guard canvas.subviews.count == count else { throw BenchError("clear all left a mark behind") }
         print("passive panel, hover, dismissal and clear all passed")
@@ -181,7 +181,6 @@ enum OverlayBench {
         for line in commands {
             if case .draw(let mark) = try parser.parse(line) { overlay.show(mark) }
         }
-        overlay.say("The field is ready for your answer.")
         let target: CGPoint
         switch option {
         case "--small":
