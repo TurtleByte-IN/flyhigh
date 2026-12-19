@@ -1566,6 +1566,10 @@ is the one place FlyHigh starts another program, and the slower route: `isSlower
   requests that count against that person's plan.
 - `FLYHIGH_LIVE_CLAUDE_CODE=1` adds to the live check Claude through the Claude Code installed
   and signed in on this Mac.
+- `FLYHIGH_LIVE_SIZES=1 doppler run --project flyhigh --config prd -- swift test --filter
+  GeminiLiveSizes` asks Gemini Live 1 for scrolls, circles and line widths the size of things
+  drawn on frames of three shapes, 30 requests, and prints what it wrote ("The scale a model
+  writes in"). It fails only when a scroll goes the wrong way. It is not part of the live check.
 - The Keychain test writes to the login keychain of whoever runs it, so it is also opt-in:
   `FLYHIGH_KEYCHAIN_TEST=1 swift test --filter Keychain`.
 - The model bench times real providers with a screenshot taken when it starts. It clicks and
@@ -1618,17 +1622,47 @@ down it. `Model` rewrites no command line and no live-map line.
   meant; `MapSnapshot.lines(in:)`, so the live map's boxes are in the numbers the model
   writes; and the drawing lines for Overlay. `EncodedFrame.pixelWidth` and `pixelHeight` stay
   the picture's real size. Never convert by rewriting a line.
-- **Not settled for a normalised scale:** `scroll` and the drawing sizes (a radius, a width)
-  are one number, and a 0 to 1000 scale is not the same length across as down. `Hands` scales
-  them by the mapping's two factors today. Nothing was measured about what Gemini Live 1
-  writes there.
+- **One-number sizes on a normalised scale (FLY-47).** A `scroll` amount and a drawing size
+  (a radius, a line width, a label's size, a platter's radius) are one number, and 0 to 1000
+  is not the same length across as down. Settled from what Gemini Live 1 wrote, and held by
+  `CommandRunnerTests` and `DrawingTests` with scripted lines:
+  - `scroll DY,DX` is read per axis: DY on the scale down the frame, DX on the scale across
+    (the mapping's two factors). `scroll 250` on a 16:9 screen moves a quarter of its height.
+  - A drawing size is read on the scale across the frame (`pointsPerPixel.width`): a radius
+    of 70 is 70 thousandths of the frame's width, whatever its shape.
+- **Measured, 19 December 2026,** Gemini Live 1 against drawn pictures of 1280 by 720, 800 by
+  800 and 600 by 900 pixels, two typed requests per shape and kind, each in a new session,
+  60 requests in all (`FLYHIGH_LIVE_SIZES=1 … swift test --filter GeminiLiveSizes`). Asked for a
+  size equal to something drawn, it wrote, against that size on the scale across and down:
+
+  |Asked for|With the prompt before|With the prompt now|
+  |---|---|---|
+  |A circle on a disc's outline: the radius|6 of 6 within 4 of the across value|4 of 6 within 1 of it; on 600 by 900, 90 and 140 for 125|
+  |A line as thick as an upright bar: the width|5 of 6 within 2 of across; one 60 for 100|5 of 6 within 2 of across; one 38 for 47|
+  |A line as thick as a lying bar: the width|42, 45 for 47 across (83 down); 34, 65 for 100 (67); 74, 37 for 75|60, 84 for 47 (83); 66, 66 for 100 (67); 50, 74 for 75: mostly the down value|
+  |Scroll down by a box's height|0 of 6 down: it wrote `scroll 0,N`, which scrolls right|6 of 6 down: 200, 200 for 250 down (141 across); 150, 222 for 200 (300); 200, 152 for 225|
+  |Scroll right by a box's width|5 of 6 right, each within 1 of the across value; one `scroll 200,0`, down|6 of 6 right: 5 within 1 of across, one 123 for 156|
+
+  A radius and an upright line's width follow the scale across; the width of a lying line
+  followed the scale down in 3 of the 4 replies on frames that are not square, so that one is
+  drawn too thick or thin by up to the frame's shape, 1.8 times on 16:9. It is a stroke's
+  thickness, and a line's direction is not one rule for every drawing, so it stays on the
+  scale across. Scrolling by a box's height was within 25 % of the down value in 5 of 6, and
+  the scale across would have been further off on every frame that is not square.
+  19 of the 36 drawing lines were not the grammar's: `line X1,Y1 X2,Y2` with a space,
+  the colour `none`, `#RED`, `337.5` (FLY-89).
 - **The prompt.** `SystemPrompt.text(for:)` gives the prompt for a scale. For frame pixels it
   is `SystemPrompt.text`, unchanged, so those models' caches keep matching. For a normalised
-  scale the three sentences that name the scale say 0 to 1000 instead; that text is fixed too.
-  Gemini Live 1 is sent it, because the live map it is shown is on its scale and the prompt
-  must say so. It did not make its clicks more exact: eight replies before (the prompt said
-  pixels) and eight after were all on the button but one, 0.3 of a unit outside its edge,
-  after; before, one line was `click 216, 815`, which is not the grammar's.
+  scale the four phrases that name the scale say 0 to 1000 instead; that text is fixed too:
+  coordinates, the live map's boxes, "A size is on the scale across the frame: 1000 is the
+  frame's width", and `scroll DY[,DX]`, which says DY goes down and DX right, 1000 is the
+  frame's height down and its width across, with `scroll 250` and `scroll 0,250` as examples.
+  The scroll line was needed: told "whole pixels", every scroll down was written as a scroll
+  to the right. Gemini Live 1 is sent this prompt, because the live map it is shown is on its
+  scale and the prompt must say so. It did not make its clicks more exact: eight replies
+  before (the prompt said pixels) and eight after were all on the button but one, 0.3 of a
+  unit outside its edge, after; before, one line was `click 216, 815`, which is not the
+  grammar's.
 - **Gemini's thinking levels.** `GeminiGenerate` sends only a level the model takes, from the
   table at https://ai.google.dev/gemini-api/docs/thinking (read 17 December 2026). Gemini 4
   refuses `minimal`, so thinking off, the default, is sent as `low`, its least (FLY-28).

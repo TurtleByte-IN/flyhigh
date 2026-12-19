@@ -87,6 +87,9 @@ public struct DrawingParser: Sendable {
         let verb = try token()
         if verb == "clear" && rest.isEmpty { return .clear }
         guard ["line", "box", "circle", "arc", "polyline", "label", "platter"].contains(verb) else { throw DrawingError.syntax }
+        // A one-number size (a radius, a width, a font size) is read on the scale across the
+        // frame. Frame pixels are square, so it is the same either way; Gemini Live 1, which
+        // writes on 0 to 1000 across and down, wrote its sizes on the scale across (FLY-47).
         let scale = frame.pointsPerPixel.width
         func number(_ word: Substring?) throws -> CGFloat {
             guard let word, let n = Double(word), n.isFinite else { throw DrawingError.size }

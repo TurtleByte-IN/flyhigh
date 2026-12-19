@@ -137,7 +137,11 @@ the service's own detection, so the service's is the default. The numbers are in
     choice states the scale and the loop maps by it (`AGENTS.md`, "The scale a model writes
     in").
   - Some of its lines are not the grammar's: `click 670, 962`, `click 41 121`,
-    `open -a Finder`, `hotkey desktop`.
+    `open -a Finder`, `hotkey desktop`. On 19 December 2026, 19 of 36 drawing lines were not
+    either: mostly `line X1,Y1 X2,Y2` with a space, and the colour `none` (FLY-89).
+  - Its scroll amounts and drawing sizes are one number on a scale that is not the same length
+    across as down. What it wrote, and how FlyHigh reads them, is in `AGENTS.md`, "The scale a
+    model writes in" (FLY-47).
   - A frame streamed just before a typed turn was not seen; the engine now puts the frame
     inside the turn. With push to talk it heard "Stop" as "star" three times out of three.
 - **Google refused the test key at first** with "The Gemini API free tier is not available for

@@ -8,6 +8,13 @@ private struct Frame: DrawingFrame {
     func screenPoint(x: Int, y: Int) -> CGPoint { CGPoint(x: x * 2 - 199, y: y * 2 + 1) }
 }
 
+/// A frame the model reads on 0 to 1000 across and down, shown on a 1280 by 720 point screen.
+private struct NormalizedFrame: DrawingFrame {
+    let pixelWidth = 1000, pixelHeight = 1000
+    let pointsPerPixel = CGSize(width: 1.28, height: 0.72)
+    func screenPoint(x: Int, y: Int) -> CGPoint { CGPoint(x: Double(x) * 1.28, y: Double(y) * 0.72) }
+}
+
 @Suite struct DrawingTests {
     let parser = DrawingParser(frame: Frame(), elements: ["42": (3, 4)])
 
@@ -38,5 +45,19 @@ private struct Frame: DrawingFrame {
     @Test(arguments: ["line 1,1,1,1", "line 1,1,100,10", "arc 0,0,2,nan,5", "circle 1,1,-1", "circle 1,1,1 #12", "box 9,9,0,0", "polyline 1,1 1,1", "label #5 : hi", "label 1,1 style title2 size 1 : hi", "label 1,1 : ", "label 1,1 font bad : test", "platter 1,1,2,2 radius -1", "clear id a", "line 0,0,1,1 fill red", "circle 1,1,1 width inf", "clear\nclear"])
     func rejectsInvalid(_ line: String) {
         #expect(throws: DrawingError.self) { try parser.parse(line) }
+    }
+
+    /// Gemini Live 1 wrote a circle's radius and a line's width on the scale across the frame
+    /// (FLY-47): a size of 70 is 70 thousandths of the frame's width, on any shape of frame.
+    @Test func aSizeOnANormalisedScaleIsReadAcrossTheFrame() throws {
+        let parser = DrawingParser(frame: NormalizedFrame())
+        guard case .draw(.circle(_, let centre, let radius, let paint)) = try parser.parse("circle 500,500,70 red width 5")
+        else { Issue.record(); return }
+        #expect(centre == CGPoint(x: 640, y: 360))
+        #expect(abs(radius - 89.6) < 1e-9)
+        #expect(abs(paint.width - 6.4) < 1e-9)
+        guard case .draw(.line(_, _, _, let line)) = try parser.parse("line 200,640,700,640 width 83")
+        else { Issue.record(); return }
+        #expect(abs(line.width - 106.24) < 1e-9)
     }
 }
