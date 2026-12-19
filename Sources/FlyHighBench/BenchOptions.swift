@@ -21,6 +21,7 @@ struct BenchOptions: Equatable, Codable {
                flyhigh-bench model [options]    times real model providers; see model --help
                flyhigh-bench safety [--runs N]  times Safety's verdict; see safety --help
                flyhigh-bench overlay [options]  draws and types into the fixture without moving the mouse
+               flyhigh-bench stalls [options]   how often screen capture stalls; see stalls --help
 
           --runs N              measured runs (default 20)
           --warmups N           unmeasured runs made first (default 1)

@@ -457,6 +457,10 @@ final class ScriptedEyes: Eyes {
         /// The apps the loop said it works in, one per turn.
         var followed: [SeenApp?] = []
         var followError: EyesError?
+        /// The next this many calls to open, or to follow, are not answered, as macOS's
+        /// screen capture that stalls.
+        var openStalls = 0
+        var followStalls = 0
     }
 
     let state = Mutex(State())
@@ -469,6 +473,10 @@ final class ScriptedEyes: Eyes {
         let error = state.withLock { state -> EyesError? in
             state.opened += 1
             state.longEdge = longEdge(5120, 2880, 1568)
+            if state.openStalls > 0 {
+                state.openStalls -= 1
+                return .notAnswering
+            }
             return state.openError
         }
         if let error { throw error }
@@ -477,6 +485,10 @@ final class ScriptedEyes: Eyes {
     func follow(_ app: SeenApp?) async throws(EyesError) {
         let error = state.withLock { state -> EyesError? in
             state.followed.append(app)
+            if state.followStalls > 0 {
+                state.followStalls -= 1
+                return .notAnswering
+            }
             return state.followError
         }
         if let error { throw error }

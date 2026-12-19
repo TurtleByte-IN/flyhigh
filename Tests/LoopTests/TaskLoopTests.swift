@@ -1030,6 +1030,44 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(harness.eyes.state.withLock { $0.opened } == 2)
     }
 
+    /// A stall of macOS's screen capture is met with one fresh start inside the task: the
+    /// person sees only the delay (FLY-88).
+    @Test func captureThatStallsOnceAsTheTaskOpensItIsStartedAfreshAndTheTaskGoesOn() async throws {
+        let harness = Harness(ScriptedEngine(lines: [["done"]]))
+        harness.eyes.state.withLock { $0.openStalls = 1 }
+        #expect(await harness.run().last == .finished(summary: ""))
+        // Closed before the fresh start, so front-app sharing starts from nothing; and at the end.
+        #expect(harness.eyes.state.withLock { ($0.opened, $0.closed) } == (2, 2))
+        #expect(harness.engine.turns.withLock { $0.count } == 1)
+    }
+
+    @Test func captureThatStallsOnceAsTheScreenMovesToTheTasksAppIsStartedAfresh() async throws {
+        let harness = Harness(ScriptedEngine(lines: [["done"]]))
+        harness.eyes.state.withLock { $0.followStalls = 1 }
+        #expect(await harness.run().last == .finished(summary: ""))
+        // The screen was opened once; moving it was asked again after the stall.
+        #expect(harness.eyes.state.withLock { ($0.opened, $0.followed.count) } == (1, 2))
+        #expect(harness.engine.turns.withLock { $0.count } == 1)
+    }
+
+    @Test func captureThatStallsTwiceInARowEndsTheTask() async throws {
+        let harness = Harness(ScriptedEngine(lines: [["done"]]))
+        harness.eyes.state.withLock { $0.openStalls = 2 }
+        let failure = try #require(await harness.run().failure)
+        #expect(failure == TaskFailure(.screen, "FlyHigh could not see the screen."))
+        #expect(harness.eyes.state.withLock { $0.opened } == 2)
+        #expect(harness.engine.turns.withLock { $0.isEmpty })
+    }
+
+    @Test func captureThatStallsTwiceAsTheScreenMovesEndsTheTask() async throws {
+        let harness = Harness(ScriptedEngine(lines: [["done"]]))
+        harness.eyes.state.withLock { $0.followStalls = 2 }
+        let failure = try #require(await harness.run().failure)
+        #expect(failure == TaskFailure(.screen, "FlyHigh could not see the screen."))
+        #expect(harness.eyes.state.withLock { $0.followed.count } == 2)
+        #expect(harness.engine.turns.withLock { $0.isEmpty })
+    }
+
     @Test func aNewTaskStartsCleanAfterAStoppedOne() async throws {
         let rest = Latch()
         let harness = Harness(ScriptedEngine([[.line("move 5,5"), .hold(rest)], [.line("done second")]]))

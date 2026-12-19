@@ -170,13 +170,17 @@ How `Capture` is used. The types are `ScreenStream`, `CapturedFrame`, `EncodedSt
   (what can be shared, start, stop) is given up on after `CaptureCall.patience`, 5 seconds,
   with `CaptureError.notAnswering`; none of them can be cancelled, and a stream that starts
   after it was given up on is stopped. A stream whose start was not answered holds nothing,
-  so the next start begins afresh. The loop ends the task with "FlyHigh could not see the
-  screen." Normal answers in the virtual Mac (capture bench, 19 December 2026, 20 starts and
+  so the next start begins afresh. The loop starts capture afresh once, at once, inside the
+  same task (FLY-88): the person sees only the 5 seconds, and only when the fresh start is
+  not answered either does the task end with "FlyHigh could not see the screen.", about
+  10 seconds after the first call. A start that is answered costs nothing more. Normal
+  answers in the virtual Mac (capture bench, 19 December 2026, 20 starts and
   stops, p50 / p95 / slowest): what can be shared 29 / 40 / 99 ms, start 35 / 56 / 60 ms,
   stop 3 / 7 / 7 ms; the first start of a process 57 and 56 ms. With `screencapture`
   recordings starting and ending beside it, in 11 runs of 150 starts that completed: at most
   855 ms for what can be shared and 1,145 ms for a start. In 2 of 37 such runs a call went
-  unanswered past 5 s, one of them known to be a start ("What we learnt").
+  unanswered past 5 s, one of them known to be a start. How often, and what a fresh start
+  does then, is in "What we learnt" (`flyhigh-bench stalls`).
 - Stills are JPEG by default. Measured on the Mac below, a 1568 by 882 still takes 1.3 ms as
   JPEG (VideoToolbox's hardware encoder) and 27 ms as HEIC (ImageIO), and is 156 KB against
   86 KB. OpenAI and Anthropic accept JPEG, PNG, GIF and WebP; only Gemini accepts HEIC
@@ -459,8 +463,8 @@ replies), so a test holds time still (`TestClock`) and none runs out by itself (
   Claude Code missing, outdated or signed out, no network or a broken connection, a refused
   key or a reached limit, three replies in a row with no command in them, the model
   declining, the app FlyHigh worked in quitting, a lost permission, the screen that can no
-  longer be seen (also macOS's screen capture not answering within 5 seconds, "Seeing the
-  screen"), more than 120 turns, and for a spoken task: the microphone not allowed,
+  longer be seen (also macOS's screen capture not answering twice in a row, 5 seconds each,
+  "Seeing the screen"), more than 120 turns, and for a spoken task: the microphone not allowed,
   missing or stopped (also mid-task, since "stop" could then no longer be heard), no speech
   model for the language, and the always-listening connection lost after its own retries.
 - **The app** (`App/Sources/TaskController.swift`) makes the loop the first time a task needs
@@ -1297,6 +1301,16 @@ moves the pointer and opens a small window of its own, so the same rule holds.
 It ends with checks on real pictures and fails if one does not hold: a masked rectangle is
 black, a thumbnail shows the display, the bench's own window is left out (and is in the picture
 when leaving out is switched off), one-app mode shows the fixture and nothing else.
+
+`flyhigh-bench stalls` starts and stops streams one after another for up to 30 minutes
+(`--minutes`), with one-second `screencapture` recordings starting and ending beside them
+unless `--no-recordings`, and after every start that is not answered within 5 s makes a fresh
+one at once, as the task loop does, and a second when that fails too (FLY-88). It prints each
+stall with what its fresh starts did, and the count of starts, stalls, fresh starts that
+worked and starts answered with no frame within 5 s. It posts no input and opens no window,
+but it wears out the capture service of the Mac it runs on ("What we learnt"): it runs only in
+the virtual Mac, through `tart exec` into a guest kept up with `make vm-test ARGS='--keep
+permissions'`.
 
 Measured on a Mac17,8 (M5 Pro), macOS 27.2.1, one 5120 by 2880 display at 60 Hz, 17 December
 2026, 20 runs, while other apps were drawing: `capture_to_ready_ms` p50 1.37, p95 1.49;
@@ -2272,10 +2286,31 @@ by git and must never be committed or published.
   stopping streams while `screencapture -x -V 3` recorded one clip after another, that happened
   in 2 of 37 runs of 150 starts, once known to be the start itself, and a screenshot taken
   right after that one did not end within 20 s.
-  What holds the start was not found. After such a stall, later streams often started but sent
-  no frame within 5 s. The recordings beside it that ran long (9 to 41 s for 3 s) do not show
-  a shared cause: `screencapture` stops only on a frame after its length, and a still screen
-  sends none (FLY-75).
+  What holds the start was not found. The recordings beside it that ran long (9 to 41 s for
+  3 s) do not show a shared cause: `screencapture` stops only on a frame after its length,
+  and a still screen sends none (FLY-75).
+- The stalls come mostly in outages of the whole capture service, which a fresh start does
+  not get past. Two runs of `flyhigh-bench stalls`, each in a new guest (macOS 26.6.2,
+  19 December 2026), every start answered or given up on before the next:
+
+  |Run|Starts|Stalls|First stall at start|Outages (stalls in a row) at start|Fresh start right after a stall worked|
+  |---|---|---|---|---|---|
+  |recordings beside, 45 min|44,440|73|2,364, alone|36,958 (5), 39,433 (15), 41,919 (36), 44,425 (16, to the end)|2 of 73|
+  |no recordings, 40 min|42,046|41|37,066|37,066 (3), 39,540 (12), 42,021 (26, to the end)|0 of 41|
+
+  The one stall alone was got past at once: the fresh start was answered in 98 ms and sent
+  its first frame 18 ms later. In an outage every call waits its 5 s, so each stall with its
+  two fresh starts took about 15 s, and an outage lasted from 45 s to 9 minutes; the two
+  fresh starts that worked came at an outage's end, answered after 3.5 and 4.8 s. Outages
+  began after about 37,000 starts in both guests, recordings or not, and came back every
+  2,480 starts or so, each longer than the one before. A new process started right after the
+  second run stalled on its first 8 starts too: the service is worn out, not the process.
+  Of the answered starts in the ten after each stall, which wait for their first frame, 1 of
+  60 sent none within 5 s, where the FLY-84 runs saw that often.
+  Normal answers stayed at p50 30 to 32 ms, p95 42 to 61 ms. Whether a person's Mac ever
+  reaches such an outage, through FlyHigh or other apps that record the screen, is not known.
+  So the loop tries once more, which gets past a stall alone and costs 5 s more before the
+  same failure in an outage.
 - VideoToolbox has a hardware JPEG encoder on Apple silicon
   (`com.apple.videotoolbox.videoencoder.jpeg.ajpeg`); its output is a complete JPEG file. It
   takes `420f` frames as they are, a third faster than `420v`. JPEG files hold BT.601 colour, so

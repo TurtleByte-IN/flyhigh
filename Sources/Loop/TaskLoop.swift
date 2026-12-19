@@ -427,6 +427,33 @@ public actor TaskLoop {
         { width, height, wanted in FrameLimits.longEdge(for: provider, nativeWidth: width, nativeHeight: height, wanted: wanted) }
     }
 
+    /// Opens the screen. When macOS's screen capture does not answer, it is started afresh
+    /// once before the task fails (FLY-88): a stall costs the person its 5 seconds, not their
+    /// task. Two in a row end it, as one did before.
+    private func openEyes(for provider: ProviderID?) async throws(EyesError) {
+        do {
+            try await parts.eyes.open(longEdge: longEdge(for: provider))
+        } catch {
+            guard error == .notAnswering, stopControl.stopped == nil else { throw error }
+            // Front-app sharing keeps what it was asked for until closed: close it, so the
+            // second open starts from nothing.
+            await parts.eyes.close()
+            try await parts.eyes.open(longEdge: longEdge(for: provider))
+        }
+    }
+
+    /// Moves the screen to the app the task works in, starting capture afresh once when it
+    /// does not answer, as `openEyes` does.
+    private func followEyes(_ app: SeenApp?) async throws(EyesError) {
+        do {
+            try await parts.eyes.follow(app)
+        } catch {
+            guard error == .notAnswering, stopControl.stopped == nil else { throw error }
+            // The eyes let go of a stream that did not answer: this starts a new one.
+            try await parts.eyes.follow(app)
+        }
+    }
+
     private func run(_ request: Request) async {
         emit(.working(status: ""))
         let end = await carryOut(request)
@@ -611,7 +638,7 @@ public actor TaskLoop {
         // The overlay first: the screen stream leaves out only windows that exist when it starts.
         await parts.showing.open()
         do {
-            try await parts.eyes.open(longEdge: longEdge(for: settings.provider))
+            try await openEyes(for: settings.provider)
         } catch {
             return .failed(Self.failure(error))
         }
@@ -660,7 +687,7 @@ public actor TaskLoop {
             let mapRead = Instant.now
             await parts.showing.secure(map.secureFrames)
             do {
-                try await parts.eyes.follow(map.app)
+                try await followEyes(map.app)
             } catch {
                 return .failed(Self.failure(error))
             }
@@ -1202,7 +1229,7 @@ public actor TaskLoop {
         await parts.showing.open()
         if !parts.eyes.questionMayBeDue {
             do {
-                try await parts.eyes.open(longEdge: longEdge(for: settings.provider))
+                try await openEyes(for: settings.provider)
             } catch {
                 await voiceFailed(Self.failure(error), session: session.id)
                 return
