@@ -582,10 +582,13 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
 
     @Test func stopEndsAnActionInFlightAndLetsGoOfEverything() async throws {
         let harness = harness([["sleep 60000", "click 5,5"]], elements: [])
-        harness.hands.state.withLock { $0.holds["sleep 60000"] = Latch() }
+        let started = Latch()
+        harness.hands.state.withLock {
+            $0.holds["sleep 60000"] = Latch()
+            $0.started["sleep 60000"] = started
+        }
         await harness.loop.start("Wait")
-        try await harness.until("the sleep to begin") { harness.engine.turns.withLock { $0.count } == 1 }
-        try await Task.sleep(for: .milliseconds(30))
+        await started.wait()
 
         await harness.loop.stop(.stopButton)
 
@@ -625,10 +628,13 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
 
     @Test func theUserTypingTakesTheTaskBackAndResumeCarriesOn() async throws {
         let harness = harness([["text one two three"], ["done"]], elements: [])
-        harness.hands.state.withLock { $0.holds["text one two three"] = Latch() }
+        let started = Latch()
+        harness.hands.state.withLock {
+            $0.holds["text one two three"] = Latch()
+            $0.started["text one two three"] = started
+        }
         await harness.loop.start("Type")
-        try await harness.until("typing to begin") { harness.engine.turns.withLock { $0.count } == 1 }
-        try await Task.sleep(for: .milliseconds(30))
+        await started.wait()
 
         // The user presses a key while FlyHigh is typing.
         await harness.loop.noteUser(UserEvent(.key))
@@ -647,20 +653,46 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
     }
 
     @Test func theUsersPointerDoesNotInterruptWhatLeavesThePointerAlone() async throws {
-        let rest = Latch()
+        let rest = Latch(), started = Latch()
         let harness = Harness(ScriptedEngine([[.line("click #1"), .hold(rest), .line("done")]]))
-        harness.hands.state.withLock { $0.holds["click #1"] = Latch() }
+        harness.hands.state.withLock {
+            $0.holds["click #1"] = Latch()
+            $0.started["click #1"] = started
+        }
         await harness.loop.start("Click")
-        try await harness.until("the turn") { harness.engine.turns.withLock { $0.count } == 1 }
-        try await Task.sleep(for: .milliseconds(30))
+        await started.wait()
 
         // A deliberate move of the Mac's pointer: FlyHigh clicks with its own.
         await harness.loop.noteUser(UserEvent(.pointerMoved(dx: 40, dy: 0)))
-        try await Task.sleep(for: .milliseconds(30))
-        #expect(!harness.states.contains(.takenOver))
         harness.hands.state.withLock { $0.holds["click #1"] }?.open()
         rest.open()
         #expect(await harness.finished().last == .finished(summary: ""))
+        #expect(!harness.states.contains(.takenOver))
+        #expect(harness.hands.ran == ["click #1", "done"])
+    }
+
+    @Test func takingOverWhileALineIsJudgedRunsNothing() async throws {
+        let asked = Latch(), go = Latch()
+        let harness = Harness(ScriptedEngine([[.signal(asked), .hold(go), .line("click #1")], [.line("done")]]))
+        harness.hands.state.withLock {
+            $0.map = SeenMap(version: 1, app: ScriptedSurroundings.notes, elements: [.button(1, "OK")])
+        }
+        let judged = (entered: Latch(), release: Latch())
+        await harness.loop.start("Click OK")
+        await asked.wait()
+        // The loop reads the map to judge the click, and the user presses Pause meanwhile.
+        harness.hands.state.withLock { $0.mapHold = judged }
+        go.open()
+        await judged.entered.wait()
+        await harness.loop.pause()
+        judged.release.open()
+
+        try await harness.reached("taken over") { $0 == .takenOver }
+        await harness.loop.resume()
+        #expect(await harness.finished().last == .finished(summary: ""))
+        #expect(harness.hands.ran == ["done"])
+        let second = harness.engine.turns.withLock { $0[1] }
+        #expect(second.confirmed.contains { $0.line == "click #1" && $0.result.hasPrefix("failed (interrupted)") })
     }
 
     @Test func aClickOfTheUsersHoldsBackTheNextAction() async throws {

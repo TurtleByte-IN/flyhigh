@@ -38,6 +38,8 @@ final class ScriptedEngine: ModelEngine {
         case line(String)
         /// The reply goes no further until the latch opens.
         case hold(Latch)
+        /// Opens the latch: the reply has got this far, and the loop is waiting on it.
+        case signal(Latch)
         case fail(any Error)
         case end(ReplyEnd)
     }
@@ -66,6 +68,7 @@ final class ScriptedEngine: ModelEngine {
                     switch step {
                     case .line(let line): continuation.yield(.commandLine(line))
                     case .hold(let latch): await latch.wait()
+                    case .signal(let latch): latch.open()
                     case .fail(let error):
                         continuation.finish(throwing: error)
                         return
@@ -91,6 +94,10 @@ final class ScriptedHands: HandsPort {
         var refused: [(line: String, reason: String)] = []
         var failures: [String: CommandFailure] = [:]
         var holds: [String: Latch] = [:]
+        /// Opened when the line reaches the hands, before any hold.
+        var started: [String: Latch] = [:]
+        /// The next read of the map opens `entered` and waits for `release`, as a slow app would.
+        var mapHold: (entered: Latch, release: Latch)?
         var stops = 0
         var replies = 0
         var mappings: [FrameMapping] = []
@@ -103,7 +110,16 @@ final class ScriptedHands: HandsPort {
     var ran: [String] { state.withLock { $0.ran } }
     var refused: [(line: String, reason: String)] { state.withLock { $0.refused } }
 
-    func map() async -> SeenMap { state.withLock { $0.map } }
+    func map() async -> SeenMap {
+        let (map, hold) = state.withLock { state in
+            defer { state.mapHold = nil }
+            return (state.map, state.mapHold)
+        }
+        guard let hold else { return map }
+        hold.entered.open()
+        await hold.release.wait()
+        return state.withLock { $0.map }
+    }
 
     func lines(of map: SeenMap, in mapping: FrameMapping) async -> [String] {
         map.elements.map { "\($0.id) \($0.role) \"\($0.name)\"" }
@@ -117,7 +133,8 @@ final class ScriptedHands: HandsPort {
     }
 
     func run(line: String, command: Command?) async -> ActionResult {
-        let (hold, stopsBefore) = state.withLock { ($0.holds[line], $0.stops) }
+        let (hold, stopsBefore, started) = state.withLock { ($0.holds[line], $0.stops, $0.started[line]) }
+        started?.open()
         if let hold {
             // Blocks like a long action, until the test lets it go or the loop stops the hands.
             await hold.wait()

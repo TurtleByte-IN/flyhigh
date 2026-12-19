@@ -558,6 +558,9 @@ public actor TaskLoop {
             for await item in pumped(replies) {
                 switch item {
                 case .event(.commandLine(let line)):
+                    // A line already on its way when the user took over or stopped is dropped
+                    // with the rest of the reply.
+                    guard interrupt == nil else { break }
                     if timing.firstLine == nil {
                         timing.firstLine = .now
                         task.roundTrip = Instant.now.milliseconds(since: timing.asked)
@@ -804,6 +807,13 @@ public actor TaskLoop {
             command, mapping: mapping, map: map, held: task.held, pointer: task.pointer, opens: opens,
             surroundings: parts.surroundings
         ) else { return }
+        // The user may have taken over, or stopped everything, while the line was read and
+        // judged: nothing runs after that.
+        if interrupt != nil {
+            reply.failed = true
+            record("failed (interrupted): The user took over before this step. Nothing was done.")
+            return
+        }
 
         // A permission prompt stops the task where it is. The gate tells the user and waits.
         if proposal.action.prompts != .none {
