@@ -15,7 +15,7 @@ public final class LiveMap: @unchecked Sendable {
     // @unchecked: everything below `published` is touched only on `thread`.
 
     public struct Statistics: Sendable, Equatable {
-        /// Full walks of the app.
+        /// Full walks of the app that it answered.
         public var builds = 0
         public var lastBuildMilliseconds = 0.0
         /// Accessibility elements the last walk read.
@@ -120,10 +120,12 @@ public final class LiveMap: @unchecked Sendable {
     /// After `open`: maps the app that was opened now, not when macOS says it came forward,
     /// which came after the next turn had read the map (FLY-68). Then waits until the app
     /// answers and the map has walked it, at most `patience`, or until the task is cancelled:
-    /// an app that has only just started answers no accessibility call for a while (0.2 to
-    /// 2.7 s for Mail, Notes and Calendar in the virtual Mac). Only while the map follows the
-    /// front app.
-    public func followOpened(processIdentifier: pid_t, patience: Duration = .seconds(3)) async {
+    /// an app that has only just started answers no accessibility call for a while. A first
+    /// start in the virtual Mac took Mail, Notes and Calendar from 0.2 to about 11 s (FLY-78);
+    /// a turn sent before then showed the model an empty map, turn after turn, and a model that
+    /// sees no app gives up on it. The wait ends the moment the app answers, so an app that
+    /// answers at once costs nothing. Only while the map follows the front app.
+    public func followOpened(processIdentifier: pid_t, patience: Duration = .seconds(20)) async {
         guard processIdentifier != ProcessInfo.processInfo.processIdentifier, followsFront.withLock({ $0 })
         else { return }
         let described = Self.described(processIdentifier)
@@ -453,10 +455,13 @@ public final class LiveMap: @unchecked Sendable {
             store.isPartial = result.isPartial
             store.replaceAll(result.elements, at: now)
             store.setPart(layout.map { AppParts.showing(in: application, layout: $0) } ?? .wholeApp)
+            // Only a walk the app answered says how long walking it takes: an unanswered one
+            // is mostly the wait for an answer, and set the next walk half a second off once
+            // an app that was starting began to answer.
+            counts.builds += 1
+            counts.lastBuildMilliseconds = now.milliseconds(since: began)
+            counts.lastBuildVisited = result.visited
         }
-        counts.builds += 1
-        counts.lastBuildMilliseconds = now.milliseconds(since: began)
-        counts.lastBuildVisited = result.visited
         publish()
     }
 

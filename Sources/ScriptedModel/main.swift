@@ -194,7 +194,16 @@ var lookingForSubmit = false
         return answer
     }
     if let task = opened {
-        if task.step == 1 {
+        // A click that did not run (its element was gone by the time it ran) is tried again on
+        // the new map: escape is meant for the menu the click opened, and without it reaches the
+        // app itself, where Mail's first-run account window cancels and Mail quits (FLY-78).
+        let clickFailed = lines.contains { $0.hasPrefix("click #") && $0.contains(" -> failed") }
+        if task.step == 1 || clickFailed {
+            if clickFailed, task.looks >= 3 {
+                opened = nil
+                answer.lines = ["say The click in \(task.app) did not run.", "done"]
+                return answer
+            }
             guard let menu = id({ $0.contains(" menu \"\(task.app)\"") }) else {
                 guard task.looks < 5 else {
                     opened = nil
@@ -205,7 +214,7 @@ var lookingForSubmit = false
                 answer.lines = ["sleep 300"]
                 return answer
             }
-            opened = (task.app, 2, task.looks)
+            opened = (task.app, 2, task.looks + (clickFailed ? 1 : 0))
             answer.lines = ["click \(menu)"]
         } else {
             opened = nil

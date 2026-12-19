@@ -92,6 +92,14 @@ struct AXWalker {
         for window in windows where window != focusedWindow {
             visit(window, layer: .otherWindow, depth: 0, clip: nil, nameSink: nil)
         }
+        // A menu bar holds the Apple menu at least, so an app with one that gave nothing at all
+        // is still starting: it answered the first message and not the next, or listed items it
+        // could not yet describe (Notes in the virtual Mac, FLY-78). Taken for an answer, the
+        // empty map stood until the app happened to post a notification, after the task gave up.
+        if menuBar != nil, result.elements.isEmpty, !stopped {
+            result.unresponsive = true
+            result.isPartial = true
+        }
         AppParts.spreadToRows(&result.elements)
         return result
     }
