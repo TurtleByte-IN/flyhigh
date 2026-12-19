@@ -63,6 +63,12 @@ The bar is there only while you use it. Escape empties the field, and closes the
 the field is empty; a click elsewhere closes it too, and what you typed is there when it
 opens again. A finished task, or a failure you can only read, shows for five seconds and
 goes; a failure you must fix, such as a missing key, stays until you fix or dismiss it.
+
+In the voice queue, **Up next** lists commands in the order you said them. **Queued** marks
+a new command; **Updated** means you changed the running one. **Still listening** means
+you can speak again. Stop clears the list. A **Send** or **Cancel** question has no timer:
+review the draft in the destination app, not in the bar.
+
 FlyHigh includes a small helper that keeps the shortcut working after you quit FlyHigh:
 pressing it opens FlyHigh again. The helper is off until you switch it on, does nothing but
 listen for the shortcut while FlyHigh is not running, and needs no permission. macOS lists it
