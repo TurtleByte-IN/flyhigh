@@ -14,7 +14,7 @@ SIGN_IDENTITY := -
 endif
 
 .PHONY: help app run permissions test bench bench-hearing shortcut-check check project clean \
-	vm-setup vm-test
+	vm-setup vm-test release
 
 help:
 	@echo "make app          build FlyHigh.app ($(APP))"
@@ -29,6 +29,7 @@ help:
 	@echo "make vm-setup     make that virtual Mac's clean state (once per Mac)"
 	@echo "make check        what CI runs: module boundaries, tests, app build"
 	@echo "make project      generate FlyHigh.xcodeproj to open in Xcode"
+	@echo "make release      sign, notarise and publish the version in project.yml; ARGS='--help' lists options"
 
 project:
 	@command -v xcodegen >/dev/null || { echo "XcodeGen is missing. Install it: brew install xcodegen"; exit 1; }
@@ -84,6 +85,11 @@ check:
 	Scripts/check-vm-checks-doc
 	$(MAKE) test
 	$(MAKE) app
+
+# Signs with Developer ID, notarises, staples and publishes a GitHub release. The notary key is
+# read from Doppler and kept in a private temporary file for the run only. AGENTS.md, "Releasing".
+release:
+	doppler run --project flyhigh --config prd -- Scripts/release $(ARGS)
 
 clean:
 	rm -rf .build FlyHigh.xcodeproj

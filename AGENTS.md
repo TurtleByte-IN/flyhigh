@@ -71,6 +71,7 @@ another program between seeing and acting. `Scripts/check-boundaries` enforces t
 | `make bench ARGS='aim'` | Asks OpenAI's models to click a drawn button and reports where the clicks land ("The aim bench"); needs a model key |
 | `make check` | Everything a pull request must pass: module boundaries, the list of virtual Mac checks in this file, tests, app build |
 | `make project` | Generates `FlyHigh.xcodeproj`, to open in Xcode |
+| `make release` | Signs, notarises and publishes the version in `project.yml` as a GitHub release ("Releasing"); `ARGS=--no-publish` stops before publishing |
 
 Run `make check` before opening a pull request. CI runs the same command.
 
@@ -922,7 +923,49 @@ after that command's own last sound. Guest numbers, not FlyHigh's speed.
 - The first signing with a keychain key opens a macOS window asking for the login password. A
   build started from an agent's shell waits on that window forever: run with `SIGN_IDENTITY=-`
   there until a person has clicked Always Allow once.
-- There is no notarised release yet.
+- Releases are signed with Developer ID and notarised by `make release` ("Releasing"). An
+  everyday `make app` is neither timestamped nor notarised, and carries `get-task-allow`.
+
+## Releasing
+
+`make release` (`Scripts/release`) makes the download people install: `FlyHigh.dmg`, attached
+to a GitHub release of TurtleByte-IN/flyhigh. The first was v0.1.0, on 20 December 2026.
+
+- **The version** is `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`, the
+  one place: the app's and the helper's `Info.plist` take both from there, and the script
+  checks the built bundles against them. Raise both for every release. The tag is
+  `v<MARKETING_VERSION>`; the notes are `docs/releases/v<version>.md`, written before.
+- **Publishing** needs a clean checkout at `origin/main` and a version with no tag yet; the
+  script refuses otherwise. `ARGS=--no-publish` does everything else and leaves the image in
+  `.build/dist/` (with its SHA-256), for a look before merging.
+- **What it does.** A Release build with the Developer ID identity, then the helper and the
+  app signed again, inside out, with a secure timestamp and the hardened runtime, the app
+  with `App/FlyHigh.entitlements` alone: Xcode's own build signs without a timestamp and adds
+  `get-task-allow`, and notarisation refuses both. The app is notarised (as a zip) and
+  stapled, packed with a link to Applications into a disk image, which is signed, notarised
+  and stapled in turn. Before publishing, `codesign --verify --deep --strict`, `stapler
+  validate` and `spctl --assess` must pass on the app, on the image and on the app inside
+  the mounted image.
+- **A disk image, not a zip.** A ticket can be stapled to a disk image, never to a zip
+  ("While you can notarize a ZIP archive, you can't staple to it directly",
+  https://developer.apple.com/documentation/security/customizing-the-notarization-workflow,
+  read 20 December 2026), so the image opens without a warning offline too, and its window
+  shows where to drag the app. The file name stays `FlyHigh.dmg`, so
+  `https://github.com/TurtleByte-IN/flyhigh/releases/latest/download/FlyHigh.dmg` is always the
+  newest.
+- **The notary key** is TurtleByte's App Store Connect API key (team DS9S458A25), which
+  notarises its other Mac apps too. It is kept once, in Doppler project `gommit`, config `prd`
+  (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`), and project `flyhigh`, config `prd`, holds
+  references to those three, not copies. `make release` runs the script under `doppler run`.
+  `notarytool` reads a key only from a file, so the script writes it to a private temporary
+  folder and removes it when it ends.
+- **Time.** The whole run took 94 seconds on a Mac17,8, 20 December 2026; Apple accepted each
+  of the two submissions within a minute.
+- **The check.** `make vm-test ARGS=release-download` downloads the newest release in the
+  virtual Mac, marks it as a browser marks a download, installs and opens it, and switches
+  the helper on ("The checks, and what each proves"). Before publishing, point it at the
+  image made with `--no-publish`: `FLYHIGH_RELEASE_DMG=$PWD/.build/dist/FlyHigh.dmg make
+  vm-test ARGS=release-download`.
 
 ## Permissions
 
@@ -1172,7 +1215,8 @@ helper switched on, it also does so after FlyHigh was quit: the helper opens Fly
   (`make shortcut-check`, 17 December 2026). The helper is signed with the app, with the
   hardened runtime and no entitlement. A release needs what any app outside the App Store needs,
   a Developer ID signature and notarisation; the header asks for notarisation only of launch
-  daemons, and FlyHigh has none. A Developer ID build was not tried here.
+  daemons, and FlyHigh has none. The notarised v0.1.0, downloaded and installed in the virtual
+  Mac, registered and ran its helper from Applications (`release-download`, 20 December 2026).
 - **From a terminal:** `open -n FlyHigh.app --args --shortcut-status`, `--shortcut-helper on|off`,
   `--start-at-login on|off`. The app answers as JSON and leaves. The system ties a login item to
   the app that asks, so only the app can switch its own.
@@ -2221,6 +2265,7 @@ was measured in the guest and is not a speed number.
 | `permissions` | A new build keeps the Screen Recording and Accessibility grants of the guest |
 | `posted-shortcut` | Keys posted with FlyHigh's signed identity fire another app's global shortcut, FlyHigh's own Control+Space and the system's Spotlight (FLY-4) |
 | `practice-tasks` | Setup is clicked through to its practice step with a local model and no key, and both practice tasks are carried out by the task loop: the sample Reminders shows “Order prints” ticked and setup offers Finish, the sample Mail holds the thank-you. Each reply of `flyhigh-scripted-model` also holds a line that would reach outside the sample (open TextEdit, Command-Q): TextEdit never opens and FlyHigh keeps running. Pictures light and dark; the Reminders task is recorded as `practice.mov` |
+| `release-download` | The newest release's `FlyHigh.dmg`, downloaded from GitHub (or the image `FLYHIGH_RELEASE_DMG` names) and marked as a browser marks a download, carries its ticket, and Gatekeeper takes the image, the installed app and its helper as notarised Developer ID; copied into Applications and opened, macOS's question for an app from the internet says Apple checked it and found nothing, Open is clicked on the guest's own pointer, and FlyHigh shows its setup window; switched on, the helper runs from the copy in Applications. Pictures `first-open` and `setup`. Passed on 20 December 2026 with v0.1.0's image |
 | `screen-recording-ends` | A recording of a still screen, made through `guest_record` and `recording_ends`, is over within 15 seconds of its start with a movie of its full 3 seconds, and the app in front stays in front (FLY-75) |
 | `screen-recording-question` | From no record of macOS's screen recording question: setup's Screen Recording step brings it, and once it is answered setup has the keyboard again; a task typed afterwards stays in the command bar, letter for letter, with no alert and no System Settings; with the question due again (macOS's record gone, FlyHigh's own a month old) FlyHigh asks when it starts, before any task, and the next typed task stays in the bar. The typing part proves more once the task loop opens capture as the bar is typed into |
 | `send-needs-yes` | A task "Write <words> and send it" writes the words into the fixture's field (its button named Send) and the command bar asks "Send this message?"; nothing is sent in 5 seconds, longer than any default countdown; the feather menu's Send sends it and the task ends. A second task answered with Cancel leaves the words in the field, unsent, and the model is asked nothing more (FLY-73). Pictures `asking` and `cancelled` |
@@ -2240,10 +2285,10 @@ No step is marked as a known failure since 18 December 2026.
 - **macOS 27.** The guest is macOS 26.6.2. System Settings is laid out differently on 27.2.1,
   where the page was read but nothing was clicked: the sidebar, search and links there are
   still unclicked.
-- **A Developer ID build.** The guest signs with a certificate of its own, and System
-  Integrity Protection is off in it. That a notarised, Developer ID signed FlyHigh fires
-  another app's global shortcut with posted keys (FLY-4), and registers its helper, is not
-  shown by the guest.
+- **A Developer ID build on a Mac with its protections on.** The guest has System Integrity
+  Protection off. It shows the notarised release opening and registering its helper
+  (`release-download`), not that a Developer ID signed FlyHigh fires another app's global
+  shortcut with posted keys on a user's Mac (FLY-4).
 - **The consent windows.** The guest's grants are written directly; nobody has clicked Allow
   for Screen Recording, Accessibility or the microphone in a window.
 - **The microphone, a second display, a trackpad.** The guest has none
@@ -2835,3 +2880,11 @@ by git and must never be committed or published.
   fixture made silent on purpose (`--busy-after-focus 5`) failed the same way 3 of 3.
   Opening the feather menu during a task whose app had come forward brought setup back in
   front of it, before FLY-83 (`setup-stays-behind`, 1 of 1). Guest, macOS 26.6.2.
+- macOS's question before an app from the internet first opens (`CoreServicesUIAgent`) says,
+  for a notarised app, "Apple checked it for malicious software and none was detected", with
+  Cancel and Open. `open` does not return while it shows; System Events named none of its
+  buttons; the first click of the guest's pointer on Open did not always answer it. An app
+  copied into Applications by a script, not moved by Finder, ran that first time from a
+  translocated copy (`/private/var/folders/…/AppTranslocation/…`); opened again, from
+  Applications, it registered its helper there. Guest, macOS 26.6.2, 20 December 2026
+  (`release-download`).
