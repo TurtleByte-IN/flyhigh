@@ -636,6 +636,9 @@ real Mac ("The engine bench"). `--trace` prints every line run and every state o
   The empty field is 240 by 36 points. The editor widens to 429 before wrapping and scrolls
   after eight lines. [AnyLayout](https://developer.apple.com/documentation/swiftui/anylayout)
   keeps the same field focused as its controls move below the text.
+- Task messages wrap inside the bar at up to 429 points. Measure height at the width left
+  by the controls, not the unwrapped width. The badge stays six points below. If the text
+  would run off the screen, only the text scrolls. A multiline answer shows Done (FLY-63).
 - No key typed for the command bar is lost or goes to another app (FLY-55). The feather menu
   sends "Type a command" only after it has flashed the item and faded, about a third of a
   second, and as it closes the keyboard goes back to the app in front. So the bar takes the
@@ -1819,6 +1822,7 @@ was measured in the guest and is not a speed number.
 | `app-icon` | Finder draws FlyHigh's own icon, not the generic one, at 16 to 512 points, a white shape on a blue tile, and FlyHigh's menu bar item is a picture, not a word. Pictures: Finder with large icons, small icons and a list, and the menu bar item, each light and dark |
 | `bar-bench` | The bar bench: the command bar opened by Control+Space 20 times, and the first time after each of five starts of FlyHigh, every opening timed from outside and by FlyHigh's own marks, with FlyHigh's memory before and after |
 | `command-bar-hides` | The command bar is on screen only while it is in use: none at launch; Control+Space opens it ready for typing (the time to open is printed); Escape empties a field with text and closes an empty one; a click elsewhere closes it and the text comes back when it opens again; a typed task's Done shows and goes by itself; a failure the person can only read (no commands, a model that cannot be reached) goes by itself; a missing key stays until dismissed |
+| `command-messages` | With a missing app selected for sharing, the last line of the recovery instructions clears the Command failed badge. Picture: missing-app |
 | `fixture-typing` | A click, a typed sentence and a second click, posted through Hands, arrive in the fixture app in that order |
 | `full-screen` | In a full-screen space FlyHigh maps the app whole, types by accessibility and by keys, clicks by picture coordinates and leaves the pointer where it was; an app whose window is in another space still takes accessibility actions |
 | `global-shortcut` | Control+Space, pressed on the keyboard, opens the command bar and closes it again, on a first run and for a returning user. FlyHigh's setup window is not taken for the bar |

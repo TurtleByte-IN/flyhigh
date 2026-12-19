@@ -82,6 +82,7 @@ private final class FloatingPanel: NSPanel {
     private(set) var editorWidth = ComposerLayout.narrow
     private var targetWidth = ComposerLayout.narrow
     private var anchor = CGPoint.zero
+    fileprivate private(set) var availableHeight: CGFloat = 0
     /// The size the bar's view last asked for: a kept view is fitted to it when it opens again.
     @ObservationIgnored private var contentSize = CGSize.zero
     /// The field of the view built for typing, while there is one.
@@ -282,6 +283,7 @@ private final class FloatingPanel: NSPanel {
             guard let frame = screen?.visibleFrame else { return }
             let top = min(frame.maxY - 7, (screen?.frame.maxY ?? frame.maxY) - 42)
             anchor = CGPoint(x: frame.midX, y: top + 10)
+            availableHeight = anchor.y - frame.minY
         }
         state = next
         if next == .typing {
@@ -481,10 +483,30 @@ private struct CommandEditor: NSViewRepresentable {
     }
 }
 
+/// The host asks for an ideal size. Capping the reported width alone leaves
+/// the height measured at the unwrapped width. Propose the actual width first.
+private struct TaskRow: Layout {
+    let maximumHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let row = subviews[0]
+        let width = min(row.sizeThatFits(.unspecified).width, ComposerLayout.wide)
+        return row.sizeThatFits(ProposedViewSize(width: width, height: maximumHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 private struct Pill: View {
     @Bindable var bar: CommandPanel
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var multilineAnswer = false
+
+    // Reserve window padding, the gap and the other row's minimum height.
+    private var rowHeight: CGFloat { max(36, bar.availableHeight - 28 - 6 - 28) }
 
     private var resize: Animation? {
         reduced ? nil : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.32)
@@ -497,20 +519,22 @@ private struct Pill: View {
             case .typing: composer
             case .listening(let phrase): listening(phrase)
             default:
-                HStack(spacing: 6) {
-                    Image("MenuBarQuill").resizable().scaledToFit().frame(width: 18, height: 18)
-                        .foregroundStyle(scheme == .dark ? Color(red: 0.77, green: 0.81, blue: 1) : Color.current)
-                        .accessibilityHidden(true)
-                    controls
+                TaskRow(maximumHeight: rowHeight) {
+                    HStack(spacing: 6) {
+                        Image("MenuBarQuill").resizable().scaledToFit().frame(width: 18, height: 18)
+                            .foregroundStyle(scheme == .dark ? Color(red: 0.77, green: 0.81, blue: 1) : Color.current)
+                            .accessibilityHidden(true)
+                        controls
+                    }
+                    .padding(6).padding(.leading, compact ? 2 : 6)
+                    .frame(minWidth: compact ? 0 : ComposerLayout.narrow, minHeight: 36)
                 }
-                .padding(6).padding(.leading, compact ? 2 : 6)
-                .frame(minWidth: compact ? 0 : ComposerLayout.narrow, maxWidth: ComposerLayout.wide, minHeight: 36)
-                .fixedSize(horizontal: true, vertical: true)
                 .modifier(PillSurface())
-                status.font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 12).frame(maxWidth: ComposerLayout.wide, minHeight: 28)
-                    .fixedSize(horizontal: true, vertical: true)
-                    .modifier(PillSurface(radius: 14))
+                TaskRow(maximumHeight: rowHeight - 8) {
+                    status.font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 7).frame(minHeight: 28)
+                }
+                .modifier(PillSurface(radius: 14))
             }
         }
         .font(.system(size: 13, weight: .semibold))
@@ -594,15 +618,16 @@ private struct Pill: View {
             case .hidden, .typing, .listening: EmptyView()
             case .working(let text, _):
                 if reduced { Image(systemName: "clock") } else { ProgressView().controlSize(.small) }
-                if text.isEmpty { Text("Working") } else { Text(text) }
+                if text.isEmpty { Text("Working") } else { message(text) }
             case .paused(let text):
-                if text.isEmpty { Label("FlyHigh paused", systemImage: "pause") } else { Text(text) }
+                if text.isEmpty { Label("FlyHigh paused", systemImage: "pause") } else { message(text) }
             case .confirm: Label("Waiting for confirmation", systemImage: "clock")
-            case .finished: Label("Finished", systemImage: "checkmark")
+            case .finished:
+                if multilineAnswer { Text("Done") } else { Label("Finished", systemImage: "checkmark") }
             case .error: Label("Command failed", systemImage: "exclamationmark.triangle")
             case .missingKey: Label("No account connected", systemImage: "key")
             }
-        }.fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var close: some View {
@@ -647,6 +672,7 @@ private struct Pill: View {
         case .finished(let result):
             Image(systemName: "checkmark").accessibilityLabel("Finished")
             message(result)
+                .onGeometryChange(for: Bool.self, of: { $0.size.height > 24 }) { multilineAnswer = $0 }
             close
         case .error(let problem):
             message(problem)
@@ -671,7 +697,13 @@ private struct Pill: View {
 
     private var cancel: some View { Button("Cancel") { bar.cancel() }.keyboardShortcut(.cancelAction) }
     private func message(_ text: String) -> some View {
-        Text(text).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+        let label = Text(text).fixedSize(horizontal: false, vertical: true)
+        return ViewThatFits(in: .vertical) {
+            label
+            ScrollView { label.frame(maxWidth: .infinity, alignment: .leading) }
+                .id(text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

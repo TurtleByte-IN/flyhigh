@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# A task sharing an absent app fails before any model request. The recovery
+# instructions must fit above the failure badge, not just exist in the AX tree.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+cleanup() {
+	guest_quit FlyHigh || true
+	for key in flyhigh.app.application flyhigh.app.wholeScreen flyhigh.model.settings; do
+		guest /usr/bin/defaults delete in.turtlebyte.flyhigh "$key" || true
+	done
+}
+trap cleanup EXIT
+settings=$(printf '%s' '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"}}' | xxd -p | tr -d '\n')
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.model.settings -data "$settings"
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.application -string in.turtlebyte.absent
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.wholeScreen -bool false
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail 'FlyHigh did not start'
+choose_typing() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to tell process "FlyHigh"' \
+		-e 'click menu bar item 1 of menu bar 2' \
+		-e 'click menu item "Type a command" of menu 1 of menu bar item 1 of menu bar 2' -e 'end tell'
+}
+within 10 choose_typing || fail 'could not start typing'
+guest_keys t e s t return
+fits() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to tell process "FlyHigh"
+		set w to window "FlyHigh command bar"
+		set messageBottom to 0
+		set badgeTop to 0
+		set elementsInBar to entire contents of w
+		repeat with e in elementsInBar
+			if role of e is "AXStaticText" then
+				set xy to position of e
+				set wh to size of e
+				if value of e contains "is the app you chose to share" then set messageBottom to (item 2 of xy) + (item 2 of wh)
+				if value of e is "Command failed" then set badgeTop to item 2 of xy
+			end if
+		end repeat
+		if messageBottom = 0 or badgeTop - messageBottom < 12 then error "Message not clear of badge: " & messageBottom & ", " & badgeTop
+	end tell'
+}
+within 4 fits || { guest_screenshot overlap; fail 'the recovery instructions did not fit above Command failed'; }
+guest_screenshot missing-app
