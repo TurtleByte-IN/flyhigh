@@ -807,6 +807,8 @@ public actor TaskLoop {
         case .sharedAppNotRunning(let name):
             TaskFailure(.screen, "\(name) is the app you chose to share, and it is not running. Open it, or change the choice in Settings, under Privacy.")
         case .failed(let message): TaskFailure(.screen, "FlyHigh could not see the screen: \(message)")
+        // Capture that does not answer is given up on instead of waited for (FLY-84).
+        case .notAnswering: TaskFailure(.screen, "FlyHigh could not see the screen.")
         }
     }
 

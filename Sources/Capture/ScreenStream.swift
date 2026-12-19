@@ -14,6 +14,9 @@ public enum CaptureError: Error, Equatable {
     case applicationNotRunning
     /// No new frame arrived in time. The screen did not change, or capture stalled.
     case timedOut
+    /// ScreenCaptureKit did not answer a call to set up or stop capture in time
+    /// (`CaptureCall.patience`). The call was given up on.
+    case notAnswering
     case stopped(reason: String)
     /// The frame carries no picture: it was built by hand, in a test.
     case noPixels
@@ -72,6 +75,14 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
         let ownWindowsHidden: Bool
     }
 
+    /// How long ScreenCaptureKit took to answer the last setting up and the last stop, in
+    /// milliseconds; `nil` for a call not made or not answered. For the capture bench.
+    public struct Answers: Sendable, Equatable {
+        public var shareableContent: Double?
+        public var startCapture: Double?
+        public var stopCapture: Double?
+    }
+
     private let mailbox = FrameMailbox()
     private let encoder = StillEncoder()
     private let queue = DispatchQueue(label: "in.turtlebyte.flyhigh.capture", qos: .userInteractive)
@@ -84,6 +95,7 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
     /// run at once and leave a stream nobody holds.
     private var settingUp: Task<Void, any Error>?
     private var sequence: UInt64 = 0
+    private var answered = Answers()
 
     private init(_ configuration: Configuration) {
         current = configuration
@@ -109,6 +121,10 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
     /// starts leaving them out by itself when the first one appears.
     public var ownWindowsHidden: Bool {
         lock.withLock { live?.ownWindowsHidden ?? false }
+    }
+
+    public var answers: Answers {
+        lock.withLock { answered }
     }
 
     /// The newest frame captured so far, without waiting. `nil` until the first frame.
@@ -140,9 +156,35 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 defer { self.live = nil }
                 return self.live
             }
-            try? await old?.stream.stopCapture()
+            if let old {
+                let asked = Instant.now
+                let stopped = (try? await Self.stopCapture(old.stream)) != nil
+                self.lock.withLock { self.answered.stopCapture = stopped ? Instant.now.milliseconds(since: asked) : nil }
+            }
             self.mailbox.fail(.stopped(reason: "stopped by caller"))
         }
+    }
+
+    /// Stops a stream, waiting for ScreenCaptureKit no longer than `CaptureCall.patience`.
+    private static func stopCapture(_ stream: SCStream) async throws {
+        try await CaptureCall.answer { (answer: @escaping @Sendable (Result<Void, any Error>) -> Void) in
+            stream.stopCapture { error in answer(error.map { .failure($0) } ?? .success(())) }
+        }
+    }
+
+    /// What can be shared, waiting for ScreenCaptureKit no longer than `CaptureCall.patience`.
+    private static func shareableContent() async throws -> SCShareableContent {
+        try await CaptureCall.answer { (answer: @escaping @Sendable (Result<Listed, any Error>) -> Void) in
+            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, error in
+                if let content { answer(.success(Listed(content: content))) } else { answer(.failure(error ?? CaptureError.notAnswering)) }
+            }
+        }.content
+    }
+
+    /// ScreenCaptureKit's list of what can be shared, which it hands out once and nobody changes
+    /// after: its own async version returns it across threads too. It is not marked Sendable.
+    private struct Listed: @unchecked Sendable {
+        let content: SCShareableContent
     }
 
     private func oneAtATime(_ work: @escaping @Sendable () async throws -> Void) async throws {
@@ -165,6 +207,8 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
         let configuration: SCStreamConfiguration
         let geometry: FrameGeometry
         let ownWindowsHidden: Bool
+        /// How long ScreenCaptureKit took to say what can be shared.
+        let contentMilliseconds: Double
     }
 
     /// Works out what to ask ScreenCaptureKit for. `longEdge` overrides the settings' own, for
@@ -173,7 +217,9 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
         guard ScreenRecordingPermission.isGranted else {
             throw CaptureError.screenRecordingNotGranted
         }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        let asked = Instant.now
+        let content = try await shareableContent()
+        let contentMilliseconds = Instant.now.milliseconds(since: asked)
         let displayID = displayID ?? configuration.displayID ?? CGMainDisplayID()
         guard let display = content.displays.first(where: { $0.displayID == displayID }),
               let mode = CGDisplayCopyDisplayMode(displayID)
@@ -236,7 +282,10 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
         // The mailbox holds one buffer and a reader may hold a few more; eight is the most
         // ScreenCaptureKit allows.
         stream.queueDepth = 6
-        return Plan(filter: filter, configuration: stream, geometry: geometry, ownWindowsHidden: ownWindowsHidden)
+        return Plan(
+            filter: filter, configuration: stream, geometry: geometry, ownWindowsHidden: ownWindowsHidden,
+            contentMilliseconds: contentMilliseconds
+        )
     }
 
     private func open(_ configuration: Configuration) async throws {
@@ -266,10 +315,30 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
         if old != nil {
             queue.sync { mailbox.reset(after: sequence) }
         }
-        try? await old?.stream.stopCapture()
+        if let old { _ = try? await Self.stopCapture(old.stream) }
+        let asked = Instant.now
+        // SCStream is not marked Sendable; the late answer only stops it, which it allows
+        // from any thread.
+        nonisolated(unsafe) let unheld = stream
         do {
-            try await stream.startCapture()
+            try await CaptureCall.answer { (answer: @escaping @Sendable (Result<Void, any Error>) -> Void) in
+                stream.startCapture { error in answer(error.map { .failure($0) } ?? .success(())) }
+            } late: { _ in
+                // Started after it was given up on: nobody holds it.
+                unheld.stopCapture { _ in }
+            }
+            lock.withLock {
+                answered = Answers(
+                    shareableContent: plan.contentMilliseconds, startCapture: Instant.now.milliseconds(since: asked)
+                )
+            }
         } catch {
+            // A stream that never started captures nothing: leave no stream behind that seems
+            // to, so the next setting up starts afresh.
+            lock.withLock {
+                if live?.stream === stream { live = nil }
+                answered = Answers(shareableContent: plan.contentMilliseconds)
+            }
             mailbox.fail(.stopped(reason: error.localizedDescription))
             throw error
         }
@@ -310,7 +379,7 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
         // The app is listed a moment after its window appears; ask a few times.
         for _ in 0..<20 {
             guard lock.withLock({ live?.ownWindowsHidden == false && current == wanted }) else { return }
-            if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
+            if let content = try? await Self.shareableContent(),
                content.applications.contains(where: { $0.processID == getpid() }) {
                 try? await open(wanted)
                 return
