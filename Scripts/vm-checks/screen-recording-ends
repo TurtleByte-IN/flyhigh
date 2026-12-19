@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# In the guest: a recording of a still screen ends soon after its length, with its file whole,
+# and leaves the app in front where it was (FLY-75). `screencapture -V` ends only on a frame that
+# arrives after its length, and a still screen sends none: without `recording_ends` changing the
+# screen once, this check waited until its five minutes ran out.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+front() { guest /usr/bin/osascript -e 'tell application "System Events" to name of first process whose frontmost is true'; }
+before=$(front)
+started=$(date +%s)
+guest_record still.mov 3
+recording_ends
+took=$(($(date +%s) - started))
+echo "The recording of 3 seconds was over after $took seconds."
+[ "$took" -le 15 ] || fail "the recording ended only after $took seconds"
+duration=$(/usr/bin/avmediainfo "$RESULTS/still.mov" 2>&1 | sed -n 's/^Duration: \([0-9.]*\).*/\1/p' | head -n 1)
+[ -n "$duration" ] || fail "the recording left no movie that can be read"
+awk -v d="$duration" 'BEGIN { exit !(d >= 2.9 && d <= 3.1) }' || fail "the movie lasts $duration seconds, not 3"
+[ "$(front)" = "$before" ] || fail "ending the recording brought another app to the front"
+echo "The movie lasts $duration seconds; $before stayed in front."

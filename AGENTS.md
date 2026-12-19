@@ -1984,6 +1984,8 @@ has no check. It runs on this Mac and reaches into the guest with the helpers of
 | `guest_sh '<script>'` | The same for a shell script |
 | `guest_keys ctrl+space` | Presses keys on the guest's own keyboard, from outside; the only way to fire a global shortcut. `click@X,Y` clicks the guest's own pointer, X and Y fractions of its display from the top left |
 | `guest_screenshot <name>` | Saves a picture of the guest's screen into the check's results |
+| `guest_record <name>.mov <seconds>` | Starts recording the guest's screen into the check's results, in the background; the only way a check records |
+| `recording_ends` | Waits for that recording; ends one that a still screen would keep going ("What the virtual Mac cannot do"). Never fails the check |
 | `within <seconds> <command>` | Runs a command until it succeeds |
 | `drive <command> …` | Runs `flyhigh-vm-drive` in the guest: works an app the way FlyHigh's loop will (below) |
 | `reply <name> [options] <line>…` | `drive reply`, with what happened kept as `$RESULTS/<name>.json` |
@@ -2078,6 +2080,7 @@ was measured in the guest and is not a speed number.
 | `permissions` | A new build keeps the Screen Recording and Accessibility grants of the guest |
 | `posted-shortcut` | Keys posted with FlyHigh's signed identity fire another app's global shortcut, FlyHigh's own Control+Space and the system's Spotlight (FLY-4) |
 | `practice-tasks` | Setup is clicked through to its practice step with a local model and no key, and both practice tasks are carried out by the task loop: the sample Reminders shows “Order prints” ticked and setup offers Finish, the sample Mail holds the thank-you. Each reply of `flyhigh-scripted-model` also holds a line that would reach outside the sample (open TextEdit, Command-Q): TextEdit never opens and FlyHigh keeps running. Pictures light and dark; the Reminders task is recorded as `practice.mov` |
+| `screen-recording-ends` | A recording of a still screen, made through `guest_record` and `recording_ends`, is over within 15 seconds of its start with a movie of its full 3 seconds, and the app in front stays in front (FLY-75) |
 | `screen-recording-question` | From no record of macOS's screen recording question: setup's Screen Recording step brings it, and once it is answered setup has the keyboard again; a task typed afterwards stays in the command bar, letter for letter, with no alert and no System Settings; with the question due again (macOS's record gone, FlyHigh's own a month old) FlyHigh asks when it starts, before any task, and the next typed task stays in the bar. The typing part proves more once the task loop opens capture as the bar is typed into |
 | `send-needs-yes` | A task "Write <words> and send it" writes the words into the fixture's field (its button named Send) and the command bar asks "Send this message?"; nothing is sent in 5 seconds, longer than any default countdown; the feather menu's Send sends it and the task ends. A second task answered with Cancel leaves the words in the field, unsent, and the model is asked nothing more (FLY-73). Pictures `asking` and `cancelled` |
 | `settings-pages` | FlyHigh tells the page of System Settings, and an everyday page is open to it: the click on Appearance in the sidebar and on Dark. Privacy & Security is refused by every way in: the sidebar, a search result, a link given to `open`, a link typed, and at the first action after a link in another app opened it. `open` opens a link to a settings page, a file and a web address. A click by id on a text area that holds a link runs. Real clicks and typing; the page is read from outside FlyHigh |
@@ -2195,6 +2198,17 @@ command bar ("Permissions"). `Scripts/vm-test` therefore writes FlyHigh's record
 reminder in 2099 every run (`screen_recording_record`), as setup does for the guest agent. The
 record's key is the app's file URL (`file:///Users/admin/flyhigh/FlyHigh.app/`), read from the
 guest on 18 December 2026; the agent's is its executable's path.
+
+A screen recording made with `screencapture -V <seconds>` ends only on the first frame that
+arrives after its length, and a still screen sends no frames. In the guest, whose screen is
+still unless a check changes it, such a recording did not end (FLY-75): `loop-typed-task`
+waited on one until its five minutes ran out, about once in 120 tasks, when nothing moved on
+screen after the task's end. A check records only through `guest_record` and `recording_ends`
+(`Scripts/vm-lib.sh`): a recording still running 3 seconds after its length is given one frame
+by a 2-point panel shown for half a second in the bottom-left corner, which takes neither the
+keyboard nor the front, and ends with its file whole; the check's log says so. A menu-bar clock
+that shows seconds ended every recording too, but changes the screen every second for every
+check.
 
 ## Private material
 

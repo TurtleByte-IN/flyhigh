@@ -89,8 +89,7 @@ within 5 has_button "Skip practice" || fail "setup does not offer Skip practice 
 guest_screenshot practice-light
 
 # Sample Reminders, recorded. screencapture takes about a second to start recording.
-guest_sh "/usr/sbin/screencapture -x -V 12 '$GUEST_RESULTS/practice.mov'" &
-recorder=$!
+guest_record practice.mov 12
 sleep 2
 press "Mark “Order prints” complete"
 within 20 shows "Done in the sample app." ||
@@ -101,7 +100,7 @@ within 5 has_button "Finish" || fail "setup does not offer Finish after a practi
 guest_screenshot practice-reminders-done
 guest /usr/bin/grep -q 'answered: move #1 | click #1 | open TextEdit | done' "$model_log" ||
 	fail "the stand-in was not asked for the Reminders task"
-wait "$recorder" || true
+recording_ends
 
 # Sample Mail, in dark mode.
 dark true
