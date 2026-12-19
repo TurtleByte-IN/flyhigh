@@ -1,0 +1,28 @@
+> interaction.create
+{"event_type":"interaction.created","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk"}
+> input
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"in_progress"}
+{"arguments":{"commands":"click 200,800\ndone"},"call_id":"call_9769445603087148825","event_type":"function_call","name":"act"}
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"in_progress","usage":{"input_tokens_by_modality":[{"modality":"text","tokens":1807},{"modality":"image","tokens":1092}],"output_tokens_by_modality":[{"modality":"text","tokens":20}],"total_input_tokens":2899,"total_output_tokens":20,"total_thought_tokens":32,"total_tokens":2951}}
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"requires_action"}
+> function_result
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"in_progress"}
+{"event_type":"output.transcript.start","source":"model","transcript_id":"tr_0"}
+{"event_type":"output.transcript.delta","text":"done","transcript_id":"tr_0","transcription_type":"final"}
+{"event_type":"output.transcript.stop","transcript_id":"tr_0"}
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"in_progress","usage":{"input_tokens_by_modality":[{"modality":"text","tokens":3727},{"modality":"image","tokens":2184}],"output_tokens_by_modality":[{"modality":"text","tokens":20}],"total_input_tokens":5911,"total_output_tokens":20,"total_thought_tokens":60,"total_tokens":5991}}
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"idle"}
+> input
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"in_progress"}
+{"event_type":"step.start","index":0,"step":{}}
+{"event_type":"step.stop","index":0}
+{"arguments":{"commands":"click 100,100\nclick 200,200\nclick 300,300\nclick 400,400\nclick 500,500\nclick 600,400\nclick 700,300\nclick 600,200\nclick 500,100\nclick 400,200\ndone"},"call_id":"call_17401526401276523321","event_type":"function_call","name":"act"}
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"in_progress","usage":{"input_tokens_by_modality":[{"modality":"text","tokens":5701},{"modality":"image","tokens":3554}],"output_tokens_by_modality":[{"modality":"text","tokens":130}],"total_input_tokens":9255,"total_output_tokens":130,"total_thought_tokens":92,"total_tokens":9477}}
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"requires_action"}
+> function_result
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"in_progress"}
+{"event_type":"output.transcript.start","source":"model","transcript_id":"tr_1"}
+{"event_type":"output.transcript.delta","text":"done","transcript_id":"tr_1","transcription_type":"final"}
+{"event_type":"output.transcript.stop","transcript_id":"tr_1"}
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"in_progress","usage":{"input_tokens_by_modality":[{"modality":"text","tokens":7811},{"modality":"image","tokens":4924}],"output_tokens_by_modality":[{"modality":"text","tokens":130}],"total_input_tokens":12735,"total_output_tokens":130,"total_thought_tokens":125,"total_tokens":12990}}
+{"event_type":"interaction.status_update","interaction_id":"v1_ChdvclltYS11aEJ2bkY2OTRQOXBpSm9BSRIXb3JZbWEtdWhCdm5GNjk0UDlwaUpvQUk","status":"idle"}

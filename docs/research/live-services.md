@@ -56,6 +56,7 @@ map, the clock, what ran), and gives its answer in a form that holds command lin
 | Keep-alive | None is asked for (Duplex is the one that needs silence sent) | same |
 | Limits | 131,072 input tokens, 65,536 output tokens | https://aistudio.google.com/docs/models/gemini-live-1 |
 | Price, paid tier | Text $0.75 in, $4.50 out per 1M tokens; audio in $3.00 per 1M or $0.005 a minute; image or video in $1.00 per 1M or about $0.015 a minute at 1 FPS; audio out $12.00 per 1M or $0.018 a minute. A free tier exists | same, "Pricing" |
+| Usage | The page says `usage_update` with each turn's tokens. Not so on `gemini-live-1` (captured 19 December 2026, typed and spoken): no `usage_update`, and a `usage` on an `in_progress` `interaction.status_update` after the reply's lines and before the status that ends it, holding the session's running total. No cached tokens were reported, though every reply reads the conversation again; the model's spoken words reported no output tokens | live-interactions, "Wire events reference"; `Tests/ModelTests/Streams/live-gemini-typed.session` |
 
 - **The limit:** a function call arrives whole. The lines inside one call are handed out
   together, not one by one as they are written. The first action still starts on the first
@@ -104,7 +105,9 @@ streamed and nobody stops talking, the worst case; prices as in the tables above
 - On OpenAI the sum is smaller in practice: with its own detection on, silence is not counted.
   But every reply reads the conversation so far again, at the cached price where the cache
   matches. What a frame costs in image tokens is not stated on the pages; the engine reports
-  what each reply used.
+  what each reply used. Measured on 19 December 2026 for an 800 by 500 picture: 323 image
+  tokens on GPT-Realtime-2.1; on Gemini Live 1, 1,092 inside a typed turn and 273 streamed as
+  video.
 - **The setting.** `LiveSettings.streaming` is `whileAsking` by default: audio and frames are
   sent only from the start of a request (with the half second before it) until 15 seconds
   after the last speech, reply or result. The connection itself stays open, which neither

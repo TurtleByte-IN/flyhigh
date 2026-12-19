@@ -8,7 +8,7 @@
 {"event_type":"output.transcript.stop","transcript_id":"t1","source":"user"}
 {"event_type":"step.start","step_id":"s1"}
 {"event_type":"function_call","call_id":"call_1","name":"act","arguments":{"commands":"open Safari\nsleep 300"}}
-{"event_type":"usage_update","usage":{"total_input_tokens":900,"total_cached_tokens":0,"total_output_tokens":20,"total_thought_tokens":0,"input_tokens_by_modality":[{"modality":"audio","tokens":75},{"modality":"image","tokens":258},{"modality":"text","tokens":567}],"output_tokens_by_modality":[{"modality":"text","tokens":20}]}}
+{"event_type":"interaction.status_update","status":"in_progress","usage":{"input_tokens_by_modality":[{"modality":"text","tokens":567},{"modality":"audio","tokens":75},{"modality":"image","tokens":258}],"output_tokens_by_modality":[{"modality":"text","tokens":20}],"total_input_tokens":900,"total_output_tokens":20,"total_thought_tokens":0,"total_tokens":920}}
 {"event_type":"interaction.status_update","status":"requires_action"}
 > function_result
 {"event_type":"interaction.status_update","status":"in_progress"}

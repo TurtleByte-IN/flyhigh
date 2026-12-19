@@ -146,6 +146,23 @@ struct LiveCounts: Sendable, Equatable {
         total.audioOut += more.audioOut
     }
 
+    /// What was added since `before`, for a service that reports running totals.
+    static func - (total: LiveCounts, before: LiveCounts) -> LiveCounts {
+        LiveCounts(
+            textIn: total.textIn - before.textIn, audioIn: total.audioIn - before.audioIn,
+            imageIn: total.imageIn - before.imageIn, cachedText: total.cachedText - before.cachedText,
+            cachedAudio: total.cachedAudio - before.cachedAudio, cachedImage: total.cachedImage - before.cachedImage,
+            textOut: total.textOut - before.textOut, audioOut: total.audioOut - before.audioOut
+        )
+    }
+
+    /// Whether every count is at least the one in `other`: a running total that went on from it.
+    func includes(_ other: LiveCounts) -> Bool {
+        textIn >= other.textIn && audioIn >= other.audioIn && imageIn >= other.imageIn
+            && cachedText >= other.cachedText && cachedAudio >= other.cachedAudio && cachedImage >= other.cachedImage
+            && textOut >= other.textOut && audioOut >= other.audioOut
+    }
+
     /// The counts as a `Usage`. The input counts here exclude what came from the cache.
     func usage(provider: ProviderID, model: String) -> Usage {
         var usage = Usage()
@@ -160,7 +177,8 @@ struct LiveCounts: Sendable, Equatable {
 /// What the live models cost, in US dollars per million tokens. Read on 17 December 2026;
 /// the sums for an hour of listening are in `docs/research/live-services.md`.
 /// - OpenAI: https://developers.openai.com/api/docs/pricing, "GPT-Realtime".
-/// - Google: https://aistudio.google.com/docs/models/gemini-live-1, "Pricing", paid tier.
+/// - Google: https://aistudio.google.com/docs/models/gemini-live-1, "Pricing", paid tier;
+///   read again on 19 December 2026, unchanged. Output includes thinking tokens.
 enum LivePricing {
     struct Price: Sendable {
         var textIn: Double, audioIn: Double, imageIn: Double
