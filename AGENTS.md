@@ -1822,7 +1822,7 @@ was measured in the guest and is not a speed number.
 
 | Check | What it proves when it passes |
 |---|---|
-| `answer-once` | A short answer appears once in the command bar, never in a separate bubble, and disappears with the result after five seconds or on Control+Space. Reads the guest's screenshots in light and dark and with On-screen notes off |
+| `answer-once` | Short and multiline answers appear once in the command bar, never in a separate bubble, and disappear with the result after five seconds or on Control+Space. Reads the guest's screenshots in light and dark and with On-screen notes off |
 | `app-icon` | Finder draws FlyHigh's own icon, not the generic one, at 16 to 512 points, a white shape on a blue tile, and FlyHigh's menu bar item is a picture, not a word. Pictures: Finder with large icons, small icons and a list, and the menu bar item, each light and dark |
 | `bar-bench` | The bar bench: the command bar opened by Control+Space 20 times, and the first time after each of five starts of FlyHigh, every opening timed from outside and by FlyHigh's own marks, with FlyHigh's memory before and after |
 | `command-bar-hides` | The command bar is on screen only while it is in use: none at launch; Control+Space opens it ready for typing (the time to open is printed); Escape empties a field with text and closes an empty one; a click elsewhere closes it and the text comes back when it opens again; a typed task's Done shows and goes by itself; a failure the person can only read (no commands, a model that cannot be reached) goes by itself; a missing key stays until dismissed |

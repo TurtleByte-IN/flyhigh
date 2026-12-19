@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A short answer (say, then done) belongs only in the finished bar.
+# Short and multiline answers (say, then done) belong only in the finished bar.
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
 domain=in.turtlebyte.flyhigh
@@ -37,6 +37,7 @@ capture() {
 	within 5 guest /usr/bin/osascript -e 'tell application "System Events" to get menu bar item 1 of menu bar 2 of process "FlyHigh"' >/dev/null || fail 'No feather menu'
 	guest_keys ctrl+space
 	within 5 bars 1 || fail 'No command bar'
+	if [[ "$name" = long-* ]]; then guest_keys l o n g space; fi
 	guest_keys a n s w e r return
 	within 15 answered || fail 'No answer'
 	guest_screenshot "$name"
@@ -53,9 +54,11 @@ capture() {
 }
 appearance false
 capture light timeout
+capture long-light timeout
 capture dismissed shortcut
 appearance true
 capture dark timeout
+capture long-dark timeout
 guest /usr/bin/defaults write "$domain" flyhigh.app.showNotes -bool false
 capture notes-off shortcut
 
@@ -65,11 +68,18 @@ import Foundation
 import Vision
 
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
-for name in ["light", "dismissed", "dark", "notes-off"] {
+for name in ["light", "long-light", "dismissed", "dark", "long-dark", "notes-off"] {
     for suffix in ["", "-gone"] {
         let picture = folder.appendingPathComponent(name + suffix + ".png")
         let request = VNRecognizeTextRequest()
         try VNImageRequestHandler(data: Data(contentsOf: picture)).perform([request])
+        if name.hasPrefix("long-") {
+            let words = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string.lowercased() }
+            guard words.contains(where: { $0.contains("december shoot") }) == suffix.isEmpty else {
+                print("\(picture.lastPathComponent): wrong visibility for the last line: \(words)")
+                exit(1)
+            }
+        }
         let answers = (request.results ?? []).filter {
             $0.topCandidates(1).first?.string.lowercased().contains("largest expense") == true
         }
