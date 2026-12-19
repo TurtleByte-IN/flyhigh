@@ -12,12 +12,14 @@
 # about sharing is set, as on a new Mac: FlyHigh then looks at the app in front, the fixture.
 # With FRONT=flyhigh (loop-first-task too) FlyHigh's own setup window is brought to the front
 # after the fixture, as when a new person types a task with setup still open: FlyHigh then
-# works in the app under its window, the fixture (FLY-69).
+# works in the app under its window, the fixture (FLY-69). FIXTURE_ARGS go to the fixture
+# (loop-busy-app: `--busy-after-focus 5`).
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
 
 sharing="${SHARING:-whole}"
 front="${FRONT:-fixture}"
+fixture_args="${FIXTURE_ARGS:-}"
 words="flyhigh carried this out"
 task="Type $words into the field"
 port=18080
@@ -68,7 +70,7 @@ within 10 guest /usr/bin/grep -q listening "$model_log" || fail "the stand-in mo
 guest /usr/bin/open "$GUEST_APP"
 within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
 
-guest_sh "'$GUEST_BUILD/flyhigh-fixture' >'$fixture_log' 2>&1" &
+guest_sh "'$GUEST_BUILD/flyhigh-fixture' $fixture_args >'$fixture_log' 2>&1" &
 within 10 guest /usr/bin/grep -q '"ready"' "$fixture_log" || fail "the fixture window did not open"
 # The app in front, as FlyHigh reads it. System Events can name another: with FlyHigh's setup
 # window in front (its traffic lights lit, its Edit menu in the menu bar) it named the fixture

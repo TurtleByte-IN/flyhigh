@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# In the guest: FlyHigh's own windows do not take the front from the app a task works in
+# (FLY-83). FlyHigh starts as for a new person, with its setup window in front of the fixture.
+# A task "Hold shift in the field" brings the fixture forward to hold shift, and the stand-in
+# model is held before its last line (`--hold`). Meanwhile the feather menu is opened and an
+# item chosen twice, as a person does during a task; with no task, its closing brings setup
+# back to the front (AGENTS.md, "The interface is designed before it is coded"). The fixture
+# must stay in front for two seconds. The held line, click Submit, then runs and the task ends;
+# after it, the feather menu brings setup back to the front again.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+port=18082
+fixture_log="/tmp/behind-fixture.jsonl"
+model_log="/tmp/behind-model.log"
+hold="/tmp/behind-go"
+
+# Leave the guest as it was found: later checks share it.
+cleanup() {
+	guest /usr/bin/touch "$hold" || true
+	guest /usr/bin/pkill -x FlyHigh || true
+	guest /usr/bin/pkill -f flyhigh-fixture || true
+	guest /usr/bin/pkill -f flyhigh-scripted-model || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.model.settings || true
+	for log in "$fixture_log" "$model_log"; do guest /bin/cp "$log" "$GUEST_RESULTS/" || true; done
+	guest /bin/rm -f "$hold" "$fixture_log" "$model_log" || true
+}
+trap cleanup EXIT
+
+# The keys that type $1 on a US keyboard: letters, digits and spaces.
+chords() {
+	local text="$1" i char
+	for ((i = 0; i < ${#text}; i++)); do
+		char="${text:i:1}"
+		case "$char" in
+		" ") printf 'space\n' ;;
+		[A-Z]) printf 'shift+%s\n' "$(tr '[:upper:]' '[:lower:]' <<<"$char")" ;;
+		*) printf '%s\n' "$char" ;;
+		esac
+	done
+}
+
+# The app in front, as FlyHigh reads it (System Events can name another, FLY-69). Not named
+# in_front: guest_front defines a function of that name.
+front_app() {
+	guest /usr/bin/osascript -l JavaScript \
+		-e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js'
+}
+
+front_is() {
+	[ "$(front_app)" = "$1" ]
+}
+
+# Opens the feather menu and chooses On-screen notes, which only switches the notes; twice
+# leaves the setting as it was. Chosen through accessibility, so FlyHigh does not take it for
+# the user's own input (a key or a click would hand the task to the user).
+toggle_notes() {
+	guest /usr/bin/osascript \
+		-e 'tell application "System Events" to tell process "FlyHigh"' \
+		-e 'click menu bar item 1 of menu bar 2' \
+		-e 'click menu item "On-screen notes" of menu 1 of menu bar item 1 of menu bar 2' \
+		-e 'end tell' >/dev/null
+}
+
+# Whether shift is down for the whole session, by the system's own count of held modifiers.
+shift_down() {
+	local flags
+	flags="$(guest /usr/bin/osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); $.CGEventSourceFlagsState(0)')"
+	((flags & 0x20000))
+}
+
+shift_up() {
+	! shift_down
+}
+
+# The stand-in has stopped before the reply's last line.
+held() {
+	guest /usr/bin/grep -q '^holding before' "$model_log"
+}
+
+# FlyHigh talks to the stand-in, and looks at the app in front, as on a new Mac.
+settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.model.settings -data "$settings"
+guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.wholeScreen || true
+guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.application || true
+guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.setupComplete || true
+
+guest /bin/rm -f "$hold" "$fixture_log" "$model_log"
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port --hold '$hold' >'$model_log' 2>&1" &
+within 10 guest /usr/bin/grep -qs listening "$model_log" || fail "the stand-in model did not start"
+
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+guest_sh "'$GUEST_BUILD/flyhigh-fixture' >'$fixture_log' 2>&1" &
+within 10 guest /usr/bin/grep -qs '"ready"' "$fixture_log" || fail "the fixture window did not open"
+within 10 guest_front flyhigh-fixture || fail "the fixture would not come to the front"
+
+# A person opens FlyHigh again, which brings its setup window to the front. The fixture's
+# window floats, so it stays above setup's.
+flyhigh_front() {
+	guest /usr/bin/open "$GUEST_APP"
+	front_is FlyHigh
+}
+within 10 flyhigh_front || fail "FlyHigh's setup window would not come to the front (in front: $(front_app))"
+guest /usr/bin/osascript -e 'tell application "System Events" to tell process "FlyHigh" to get first window whose name is not "FlyHigh command bar"' >/dev/null ||
+	fail "FlyHigh's setup window is not open"
+guest_screenshot before
+
+guest_keys ctrl+space
+sleep 1
+# shellcheck disable=SC2046
+guest_keys $(chords "Hold shift in the field")
+guest_keys return
+
+within 20 held || { guest /bin/cat "$model_log"; fail "the model was never asked to hold shift"; }
+within 10 shift_down || fail "shift was not held"
+within 5 front_is flyhigh-fixture || fail "holding shift did not bring the fixture forward (in front: $(front_app))"
+echo "The task brought the fixture forward to hold shift."
+
+toggle_notes || fail "the feather menu could not be used during the task"
+toggle_notes || fail "the feather menu could not be used during the task"
+for _ in $(seq 10); do
+	now="$(front_app)"
+	[ "$now" = flyhigh-fixture ] || { guest_screenshot taken-front; fail "the feather menu brought $now in front of the task's app"; }
+	sleep 0.2
+done
+guest_screenshot during-task
+echo "The feather menu was used twice during the task and the fixture stayed in front."
+
+guest /usr/bin/touch "$hold"
+within 15 guest /usr/bin/grep -q '"button"' "$fixture_log" || { guest /bin/cat "$model_log"; fail "the task's last line, click Submit, did not run"; }
+within 10 guest /usr/bin/grep -q 'answered: done' "$model_log" || fail "the task did not reach its end"
+within 5 shift_up || fail "shift is still held after the task"
+echo "The task finished."
+
+# With no task, the feather menu brings setup back to the front.
+sleep 1
+toggle_notes || fail "the feather menu could not be used after the task"
+toggle_notes || fail "the feather menu could not be used after the task"
+within 5 front_is FlyHigh || { guest_screenshot after-task; fail "after the task, the feather menu did not bring setup back (in front: $(front_app))"; }
+guest_screenshot after-task
+echo "After the task, the feather menu brought setup back to the front."

@@ -24,9 +24,23 @@ final class ShellWindow: NSWindow {
         }
     }
 
+    /// Whether a task works in another app now. Set by the app delegate from the task loop.
+    static var taskWorksElsewhere: @MainActor () -> Bool = { false }
+
+    /// Brings the window back by itself, after FlyHigh's menu, a visit to System Settings or
+    /// macOS's question closed. Never while a task works in another app: the window would take
+    /// the keyboard from the app the task acts in (FLY-83). A window the person asks for comes
+    /// with `bringForward()`.
+    func comeBack() {
+        guard !Self.taskWorksElsewhere() else { return }
+        bringForward(unlessTaskWorks: true)
+    }
+
     /// Menu tracking can hand activation back to the previously active app.
     /// Order immediately, then make this same window key after workspace activation.
-    func bringForward() {
+    func bringForward() { bringForward(unlessTaskWorks: false) }
+
+    private func bringForward(unlessTaskWorks: Bool) {
         if isMiniaturized { deminiaturize(nil) }
         orderFrontRegardless()
         if NSApp.isActive {
@@ -38,7 +52,7 @@ final class ShellWindow: NSWindow {
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) {
             [weak self] _, _ in
             Task { @MainActor in
-                guard let self, self.isVisible else { return }
+                guard let self, self.isVisible, !(unlessTaskWorks && Self.taskWorksElsewhere()) else { return }
                 self.makeKeyAndOrderFront(nil)
             }
         }

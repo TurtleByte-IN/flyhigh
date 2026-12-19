@@ -275,8 +275,11 @@ tells them apart before either parser runs.
   model was shown, until a line of the reply says another: `open`, a click by `#ID`, or a real
   click by pixel, whose keys are for the app it lands in. Just before posting a key, a
   shortcut or typed text, Hands asks that app whether it is in front; an app behind is asked
-  forward (`AXFrontmost`) and the keys go only once it is. When it does not come within
-  1.5 s the line fails as `appNotInFront` and nothing is posted. After a password field was
+  forward (`AXFrontmost`), and asked again every 250 ms while it is not, and the keys go
+  only once it is. When it does not come within 1.5 s of the first ask the line fails as
+  `appNotInFront` and nothing is posted. An app that answers nothing is busy: it is waited
+  for, up to 10 s, then the line fails as `appNotResponding`; it is asked forward only once
+  it answers, and its 1.5 s start then (FLY-83). After a password field was
   given the keyboard by `click #ID`, text goes only while that very field has it, else
   `keyboardElsewhere`. A shortcut with Command, Control, Option or Fn can hand the keyboard to
   anything (cmd+tab, Spotlight), so after one the keys are no longer tied to an app. A real
@@ -874,7 +877,11 @@ after that command's own last sound. Guest numbers, not FlyHigh's speed.
   [accessory app](https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum/accessory)
   can activate without a Dock item, but [activate()](https://developer.apple.com/documentation/appkit/nsapplication/activate())
   is only a request. In the guest, TextEdit stayed above setup and settings after menu
-  actions. Reassert key-window status after the status menu closes, not for the editor.
+  actions. Reassert key-window status after the status menu closes, not for the editor, and
+  never while a typed or spoken task works in another app: setup and settings then stay
+  where they are, after the status menu, a visit to System Settings or macOS's screen
+  recording question alike (`ShellWindow.comeBack()`, FLY-83). Only a window the person
+  opens comes forward then.
 - Setup enlarges only between Welcome and the remaining steps. A
   [display link](https://developer.apple.com/documentation/appkit/nsview/displaylink(target:selector:))
   advances the centered window frame, not the text scale. Reversing starts from the current
@@ -1189,7 +1196,9 @@ The fixture reports that it is ready only once the window server lists its windo
 underneath. If the window is not listed within 5 seconds the fixture says so and exits with
 status 1. `flyhigh-fixture --behind` opens the window behind every other and takes no keyboard
 focus, and `--show-late MS` orders it in that many milliseconds late; a test uses both to watch
-the fixture start without touching the session.
+the fixture start without touching the session. `--busy-after-focus SECONDS` makes the fixture
+answer nothing for that long the first time its text field takes the keyboard focus
+(`loop-busy-app`).
 
 One run:
 
@@ -2064,6 +2073,7 @@ was measured in the guest and is not a speed number.
 | `listen-without-voice` | The feather menu's Start listening, on a Mac that cannot hear (no microphone, no speech model): the bar listens, then ends in its error look with the reason, seen in `no-voice.png`; FlyHigh keeps running and macOS shows no question about the microphone. The bar's text cannot be read back through accessibility, so the picture is the proof of the words |
 | `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
 | `loop-bench` | The loop bench with its stand-in model: 20 tasks on the fixture, each carried out by the app's own loop and parts, finish with the words submitted, and every span of a turn is measured |
+| `loop-busy-app` | `loop-first-task` with a fixture that answers nothing for five seconds after its field was given the keyboard focus, setup's window in front: FlyHigh waits for it to answer, brings it forward, and the task runs to Done (FLY-83) |
 | `loop-first-task` | `loop-typed-task` from fresh sharing settings, as on a new Mac, with FlyHigh's setup window brought in front of the fixture before the task is typed: the typed task runs to Done with no app chosen and the whole screen not shared, the first turn sends the fixture's live map, and every picture FlyHigh sent shows the fixture alone, the menu bar black (FLY-58, FLY-69) |
 | `loop-open-app` | A typed task "Open Mail" opens Mail, as on a new Mac with its first-run window, and the task goes on in it: the next turn's live map is of Mail, a click in its menu bar runs, the task ends done and Mail is running and in front. The same for Notes, Calendar, and Mail opened before. `open-app-front.log` has the app in front every tenth of a second (FLY-68) |
 | `loop-real-model` | `loop-bench` with GPT-6.1 Terra and with Gemini 4 Hydrogen, three tasks each, all finished. Only with `FLYHIGH_LIVE=1`: it bills our keys, which reach the guest from Doppler on standard input |
@@ -2084,6 +2094,7 @@ was measured in the guest and is not a speed number.
 | `screen-recording-question` | From no record of macOS's screen recording question: setup's Screen Recording step brings it, and once it is answered setup has the keyboard again; a task typed afterwards stays in the command bar, letter for letter, with no alert and no System Settings; with the question due again (macOS's record gone, FlyHigh's own a month old) FlyHigh asks when it starts, before any task, and the next typed task stays in the bar. The typing part proves more once the task loop opens capture as the bar is typed into |
 | `send-needs-yes` | A task "Write <words> and send it" writes the words into the fixture's field (its button named Send) and the command bar asks "Send this message?"; nothing is sent in 5 seconds, longer than any default countdown; the feather menu's Send sends it and the task ends. A second task answered with Cancel leaves the words in the field, unsent, and the model is asked nothing more (FLY-73). Pictures `asking` and `cancelled` |
 | `settings-pages` | FlyHigh tells the page of System Settings, and an everyday page is open to it: the click on Appearance in the sidebar and on Dark. Privacy & Security is refused by every way in: the sidebar, a search result, a link given to `open`, a link typed, and at the first action after a link in another app opened it. `open` opens a link to a settings page, a file and a web address. A click by id on a text area that holds a link runs. Real clicks and typing; the page is read from outside FlyHigh |
+| `setup-stays-behind` | With setup's window open, a task that holds shift brings the fixture forward, and the feather menu used twice meanwhile leaves the fixture in front for two seconds; the task then finishes, and the feather menu used after it brings setup back to the front (FLY-83) |
 | `shortcut-handover` | `flyhigh-shortcut-check --handover`: FlyHigh starts 24 times (4 rounds of six ways it meets its helper) and the shortcut ends with it every time, within 3 seconds, and stays so. Presses nothing |
 | `shortcut-helper` | `flyhigh-shortcut-check --press real` with the shortcut really pressed: with FlyHigh quit the helper opens it with the command bar, with FlyHigh running one press is one toggle; and its twenty steps of who holds the shortcut |
 | `speed-bench` | The speed bench's 20 turns of capture, stand-in model and hands complete and leave the pointer where it was; the capture bench's checks on real pictures hold |
@@ -2622,3 +2633,15 @@ by git and must never be committed or published.
   lines, and with the app in front shared, no picture at all ("The screen is not being
   watched"). The fixture's window floats (layer 3), so it stays above setup's. Guest, macOS
   26.6.2, 18 December 2026 (FLY-69).
+- The fixture in the virtual Mac now and then answered nothing for about five seconds (4.8
+  and 5.1 s) right after its text field was given the keyboard focus by accessibility, while
+  it was not the app in front: 1 of 24 runs of `loop-first-task` on 19 December 2026, and 1 of
+  the next 60. The focus was taken, but the call that gave it returned
+  `kAXErrorCannotComplete` after the 0.25 s timeout, so the click fell back to a real one,
+  which needs the app in front; every read meanwhile returned the same after 0.25 s, and an
+  `AXFrontmost` set meanwhile took effect only once the app answered again. With FlyHigh's
+  setup in front, the fixture asked forward while silent came forward after the 1.5 s had
+  run out, and the line failed (FLY-83). Why the fixture went silent was not found. A
+  fixture made silent on purpose (`--busy-after-focus 5`) failed the same way 3 of 3.
+  Opening the feather menu during a task whose app had come forward brought setup back in
+  front of it, before FLY-83 (`setup-stays-behind`, 1 of 1). Guest, macOS 26.6.2.

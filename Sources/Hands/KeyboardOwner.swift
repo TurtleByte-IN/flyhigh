@@ -13,6 +13,9 @@ struct KeyboardOwner: Sendable {
         /// The app is in front, but another element of it has the keyboard.
         case focusElsewhere
         case notInFront
+        /// The app did not answer within the messaging timeout: it is busy, or only just
+        /// started. Whether it is in front is not known.
+        case noAnswer
     }
 
     /// Whether the app has the keyboard now, read from the app itself in one message. With an
@@ -34,8 +37,7 @@ struct KeyboardOwner: Sendable {
             if error == .success, let answered = values[0] as? Bool {
                 inFront = answered
             } else if error.isUnresponsive {
-                // An app that does not answer is not known to have the keyboard.
-                inFront = false
+                return .noAnswer
             } else {
                 // An app that cannot say: the workspace's word, which lags where no run loop runs.
                 inFront = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid

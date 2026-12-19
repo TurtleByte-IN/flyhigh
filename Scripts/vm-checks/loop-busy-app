@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# In the guest: loop-first-task with an app that answers nothing for five seconds just after its
+# field was given the keyboard focus, as the fixture did now and then in the virtual Mac
+# (FLY-83). FlyHigh's setup window is in front, so the fixture must be brought forward for the
+# rest of the task; FlyHigh waits for it to answer, brings it forward and the task runs to Done.
+set -euo pipefail
+SHARING=fresh FRONT=flyhigh FIXTURE_ARGS='--busy-after-focus 5' exec "$(dirname "$0")/loop-typed-task"
