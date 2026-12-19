@@ -69,7 +69,8 @@ public final class RealHands: HandsPort {
     }
 
     public func map() async -> SeenMap {
-        let snapshot = liveMap.snapshot
+        // Of the app the map follows now, not the one it followed a moment ago (FLY-69).
+        let snapshot = await liveMap.snapshotOfFollowedApp()
         shown.withLock { $0 = snapshot }
         return SeenMap(snapshot)
     }

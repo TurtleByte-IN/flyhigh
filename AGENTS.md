@@ -182,9 +182,12 @@ tells them apart before either parser runs.
 
 - `LiveMap` lists what can be acted on in one app: role, name, frame, secure, disabled, focused,
   and an id that an element keeps for as long as it lives and that is never used again.
-  `followFrontApp()` follows the user from app to app. The app is walked once; after that the map
-  follows the app's accessibility notifications, and a change of structure sets off one walk for
-  a burst of notifications. Nothing is walked per frame. `MapSnapshot.lines(in:)` writes the
+  `followFrontApp()` follows the user from app to app. FlyHigh is never followed: while its
+  own window (setup, Settings) is in front, the map starts on the app whose window is topmost
+  under it, below the Dock's level, the app a picture of the screen shows (FLY-69). The app
+  is walked once; after that the map follows the app's accessibility notifications, and a
+  change of structure sets off one walk for a burst of notifications. Nothing is walked per
+  frame. `MapSnapshot.lines(in:)` writes the
   lines the model is given, most useful first (open menus, sheets and dialogs, the focused
   window, the menu bar, other windows), 150 at most; `secureFrames` is what Capture masks.
 - An app that has only just started answers no accessibility call for a while, a request for
@@ -378,7 +381,10 @@ scripted screen (`Tests/LoopTests`). The real parts are thin adapters under `Loo
 `Voice.swift`). `LoopParts.live(eyes:hands:showing:ears:)` joins them with the user's rules
 and model settings.
 
-- **One turn.** Unless stopped or handed to the user, the loop reads the live map, tells the
+- **One turn.** Unless stopped or handed to the user, the loop reads the live map
+  (`snapshotOfFollowedApp()`: right after the map was told to follow another app, it waits
+  for that app's first walk instead of reading the last app's map or an empty one, and a map
+  of an app that lists nothing at all is walked again on the spot), tells the
   overlay where password fields are, tells the eyes the app the map is of (`Eyes.follow`),
   and takes a frame with those fields painted black. No
   frame is sent while FlyHigh's own windows could be in it (`ownWindowsHidden`). Meanwhile
@@ -2056,7 +2062,7 @@ was measured in the guest and is not a speed number.
 | `listen-without-voice` | The feather menu's Start listening, on a Mac that cannot hear (no microphone, no speech model): the bar listens, then ends in its error look with the reason, seen in `no-voice.png`; FlyHigh keeps running and macOS shows no question about the microphone. The bar's text cannot be read back through accessibility, so the picture is the proof of the words |
 | `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
 | `loop-bench` | The loop bench with its stand-in model: 20 tasks on the fixture, each carried out by the app's own loop and parts, finish with the words submitted, and every span of a turn is measured |
-| `loop-first-task` | `loop-typed-task` from fresh sharing settings, as on a new Mac: the typed task runs to Done with no app chosen and the whole screen not shared, and every picture FlyHigh sent shows the fixture alone, the menu bar black (FLY-58) |
+| `loop-first-task` | `loop-typed-task` from fresh sharing settings, as on a new Mac, with FlyHigh's setup window brought in front of the fixture before the task is typed: the typed task runs to Done with no app chosen and the whole screen not shared, the first turn sends the fixture's live map, and every picture FlyHigh sent shows the fixture alone, the menu bar black (FLY-58, FLY-69) |
 | `loop-open-app` | A typed task "Open Mail" opens Mail, as on a new Mac with its first-run window, and the task goes on in it: the next turn's live map is of Mail, a click in its menu bar runs, the task ends done and Mail is running and in front. The same for Notes, Calendar, and Mail opened before. `open-app-front.log` has the app in front every tenth of a second (FLY-68) |
 | `loop-real-model` | `loop-bench` with GPT-6.1 Terra and with Gemini 4 Hydrogen, three tasks each, all finished. Only with `FLYHIGH_LIVE=1`: it bills our keys, which reach the guest from Doppler on standard input |
 | `loop-permission-prompt` | A real permission prompt (the camera alert) comes in the middle of a typed task, while the stand-in model holds its last line: the command bar says macOS asks, with the prompt's own first line; no click or key reaches the fixture or the prompt and the model is not asked while it is up; once its process is ended the model is asked again with a new frame and the note that the user answered, and the task finishes. A second task holds shift when the prompt comes and is stopped with Cancel: shift is let go, nothing is clicked and the model is asked nothing more. Each failure names its part |
@@ -2593,3 +2599,12 @@ by git and must never be committed or published.
   in 40 with four at once (Mac17,8, 19 December 2026, FLY-79). Wait for the moment instead:
   `ScriptedEngine`'s `.signal` step, `ScriptedHands`' `started` and `mapHold` latches. The
   same look found the loop running a line whose map read the Pause had come during.
+- A new person's FlyHigh shows its setup window when it starts. In about one run in six of
+  `loop-typed-task` setup was key when the task was typed, though the check had asked System
+  Events and been told the fixture was in front: System Events named the fixture as the front
+  process while setup was key (its traffic lights lit, the fixture's title grey), where
+  `NSWorkspace.frontmostApplication` named FlyHigh. With FlyHigh in front the
+  live map, which never follows FlyHigh, followed nothing: the first turn was sent no map
+  lines, and with the app in front shared, no picture at all ("The screen is not being
+  watched"). The fixture's window floats (layer 3), so it stays above setup's. Guest, macOS
+  26.6.2, 18 December 2026 (FLY-69).
