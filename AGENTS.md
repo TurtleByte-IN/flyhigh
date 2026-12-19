@@ -165,6 +165,18 @@ How `Capture` is used. The types are `ScreenStream`, `CapturedFrame`, `EncodedSt
   takes small pictures of the rest when asked.
 - Settings are `CaptureSettings`, stored in `UserDefaults` under `flyhigh.capture.`: long edge,
   format, quality, most frames a second, whether the pointer is drawn, thumbnail size.
+- ScreenCaptureKit is answered by a system service, which can stop answering: a task then
+  waited for ever, the model never asked (FLY-84). So each call that sets up or stops a stream
+  (what can be shared, start, stop) is given up on after `CaptureCall.patience`, 5 seconds,
+  with `CaptureError.notAnswering`; none of them can be cancelled, and a stream that starts
+  after it was given up on is stopped. A stream whose start was not answered holds nothing,
+  so the next start begins afresh. The loop ends the task with "FlyHigh could not see the
+  screen." Normal answers in the virtual Mac (capture bench, 19 December 2026, 20 starts and
+  stops, p50 / p95 / slowest): what can be shared 29 / 40 / 99 ms, start 35 / 56 / 60 ms,
+  stop 3 / 7 / 7 ms; the first start of a process 57 and 56 ms. With `screencapture`
+  recordings starting and ending beside it, in 11 runs of 150 starts that completed: at most
+  855 ms for what can be shared and 1,145 ms for a start. In 2 of 37 such runs a call went
+  unanswered past 5 s, one of them known to be a start ("What we learnt").
 - Stills are JPEG by default. Measured on the Mac below, a 1568 by 882 still takes 1.3 ms as
   JPEG (VideoToolbox's hardware encoder) and 27 ms as HEIC (ImageIO), and is 156 KB against
   86 KB. OpenAI and Anthropic accept JPEG, PNG, GIF and WebP; only Gemini accepts HEIC
@@ -444,7 +456,8 @@ and model settings.
   Claude Code missing, outdated or signed out, no network or a broken connection, a refused
   key or a reached limit, three replies in a row with no command in them, the model
   declining, the app FlyHigh worked in quitting, a lost permission, the screen that can no
-  longer be seen, more than 120 turns, and for a spoken task: the microphone not allowed,
+  longer be seen (also macOS's screen capture not answering within 5 seconds, "Seeing the
+  screen"), more than 120 turns, and for a spoken task: the microphone not allowed,
   missing or stopped (also mid-task, since "stop" could then no longer be heard), no speech
   model for the language, and the always-listening connection lost after its own retries.
 - **The app** (`App/Sources/TaskController.swift`) makes the loop the first time a task needs
@@ -1272,6 +1285,7 @@ moves the pointer and opens a small window of its own, so the same rule holds.
 | still, whole display | Frames that arrived in 5 untouched seconds, and the processor time the bench used, as a share of one core. Other apps drawing make frames here |
 | still, one app only | The same in one-app mode on the fixture's window |
 | thumbnail | Asking for a small picture of a display → it is ready, and its size |
+| `shareable_content_ms`, `start_capture_ms`, `stop_capture_ms` | How long ScreenCaptureKit took to answer each call of setting up a stream and stopping it, over as many streams as runs; and the first start of the process alone |
 
 It ends with checks on real pictures and fails if one does not hold: a masked rectangle is
 black, a thumbnail shows the display, the bench's own window is left out (and is in the picture
@@ -2246,6 +2260,15 @@ by git and must never be committed or published.
   another app in one-app mode, still makes frames and dirty rectangles when it draws.
 - ScreenCaptureKit lists an app (`SCShareableContent.applications`) only once it has a window,
   about 200 ms after the window appears. A filter can leave out only a listed app.
+- ScreenCaptureKit's service can leave a call to set up a stream unanswered for longer than
+  5 s. In the virtual Mac (macOS 26.6.2, 19 December 2026), with the capture bench starting and
+  stopping streams while `screencapture -x -V 3` recorded one clip after another, that happened
+  in 2 of 37 runs of 150 starts, once known to be the start itself, and a screenshot taken
+  right after that one did not end within 20 s.
+  What holds the start was not found. After such a stall, later streams often started but sent
+  no frame within 5 s. The recordings beside it that ran long (9 to 41 s for 3 s) do not show
+  a shared cause: `screencapture` stops only on a frame after its length, and a still screen
+  sends none (FLY-75).
 - VideoToolbox has a hardware JPEG encoder on Apple silicon
   (`com.apple.videotoolbox.videoencoder.jpeg.ajpeg`); its output is a complete JPEG file. It
   takes `420f` frames as they are, a third faster than `420v`. JPEG files hold BT.601 colour, so

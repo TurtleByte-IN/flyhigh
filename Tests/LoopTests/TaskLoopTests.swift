@@ -979,6 +979,21 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(harness.engine.turns.withLock { $0.isEmpty })
     }
 
+    @Test func captureThatDoesNotAnswerEndsTheTaskAndTheNextTaskOpensItAfresh() async throws {
+        let harness = Harness(ScriptedEngine(lines: [["done second"]]))
+        harness.eyes.state.withLock { $0.followError = .notAnswering }
+        let failure = try #require(await harness.run().failure)
+        #expect(failure == TaskFailure(.screen, "FlyHigh could not see the screen."))
+        #expect(harness.engine.turns.withLock { $0.isEmpty })
+        #expect(harness.eyes.state.withLock { $0.closed } >= 1)
+        #expect(harness.hands.state.withLock { $0.stops } >= 1)
+
+        harness.eyes.state.withLock { $0.followError = nil }
+        await harness.loop.start("Second")
+        try await harness.reached("finished") { $0 == .finished(summary: "second") }
+        #expect(harness.eyes.state.withLock { $0.opened } == 2)
+    }
+
     @Test func aNewTaskStartsCleanAfterAStoppedOne() async throws {
         let rest = Latch()
         let harness = Harness(ScriptedEngine([[.line("move 5,5"), .hold(rest)], [.line("done second")]]))

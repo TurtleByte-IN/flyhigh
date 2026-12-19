@@ -47,6 +47,9 @@ public enum EyesError: Error, Sendable, Equatable {
     case sharedAppNotRunning(String)
     /// The screen gave no picture. Holds the system's own words.
     case failed(String)
+    /// macOS's screen capture did not answer in time when asked to start or move capture.
+    /// The capture held nothing afterwards: the next `open` starts afresh.
+    case notAnswering
 }
 
 /// The screen, as the loop sees it.

@@ -53,7 +53,22 @@ enum CaptureBench {
         let settings = CaptureSettings()
         let whole = ScreenStream.Configuration(settings: settings)
         let stream = try await ScreenStream.start(whole)
+        let firstStart = stream.answers
         _ = try await stream.nextFrame(arrivingAfter: Instant(nanoseconds: 0), timeout: patience)
+
+        // 0. Setting a stream up and stopping it: how long ScreenCaptureKit takes to answer
+        // each call that `CaptureCall.patience` bounds (FLY-84).
+        var starts: [[String: Double]] = []
+        for _ in 1...options.runs {
+            let started = try await ScreenStream.start(whole)
+            let answers = started.answers
+            await started.stop()
+            starts.append([
+                Name.shareableContent: answers.shareableContent,
+                Name.startCapture: answers.startCapture,
+                Name.stopCapture: started.answers.stopCapture,
+            ].compactMapValues { $0 })
+        }
 
         // 1. A changing screen.
         var runs: [[String: Double]] = []
@@ -150,8 +165,14 @@ enum CaptureBench {
             displayRefreshHz: mode?.refreshRate ?? 0,
             summary: Dictionary(uniqueKeysWithValues: Name.columns.compactMap { name in
                 Summary(of: runs.compactMap { $0[name] }).map { (name, $0) }
-            }),
+            }).merging(Dictionary(uniqueKeysWithValues: Name.startColumns.compactMap { name in
+                Summary(of: starts.compactMap { $0[name] }).map { (name, $0) }
+            })) { first, _ in first },
             runs: runs,
+            starts: starts,
+            firstStart: [
+                Name.shareableContent: firstStart.shareableContent, Name.startCapture: firstStart.startCapture,
+            ].compactMapValues { $0 },
             framesPerSecondWhileChanging: framesPerSecond,
             idleWholeDisplay: idleWhole,
             idleOneApp: idleOneApp,
@@ -252,6 +273,10 @@ enum CaptureBench {
         static let jpegBytes = "jpeg_bytes"
         static let heicBytes = "heic_bytes"
         static let columns = [Span.moveToFrame.rawValue, changing, still, jpegEncode, heicEncode, jpegBytes, heicBytes]
+        static let shareableContent = "shareable_content_ms"
+        static let startCapture = "start_capture_ms"
+        static let stopCapture = "stop_capture_ms"
+        static let startColumns = [shareableContent, startCapture, stopCapture]
     }
 }
 
@@ -312,6 +337,10 @@ struct CaptureBenchReport: Codable {
     let displayRefreshHz: Double
     let summary: [String: Summary]
     let runs: [[String: Double]]
+    /// Streams set up and stopped, one per run.
+    let starts: [[String: Double]]
+    /// The first stream this process set up.
+    let firstStart: [String: Double]
     let framesPerSecondWhileChanging: Double
     let idleWholeDisplay: Idle
     let idleOneApp: Idle
@@ -340,7 +369,7 @@ struct CaptureBenchReport: Codable {
         let width = (CaptureBench.Name.columns.map(\.count).max() ?? 0) + 2
         func cell(_ text: String) -> String { String(repeating: " ", count: max(12 - text.count, 0)) + text }
         print("".padding(toLength: width, withPad: " ", startingAt: 0) + ["p50", "p95", "min", "max"].map(cell).joined())
-        for name in CaptureBench.Name.columns {
+        for name in CaptureBench.Name.columns + CaptureBench.Name.startColumns {
             guard let row = summary[name] else { continue }
             print(name.padding(toLength: width, withPad: " ", startingAt: 0)
                 + [row.p50, row.p95, row.min, row.max].map { cell(Self.number($0)) }.joined())
@@ -353,6 +382,9 @@ struct CaptureBenchReport: Codable {
             still, one app only:  \(idleOneApp.frames) frames in \(Self.number(idleOneApp.seconds)) s, \
             \(Self.number(idleOneApp.processorPercent)) % of one core
             thumbnail \(thumbnailPixelWidth)x\(thumbnailPixelHeight): \(Self.number(thumbnailMs)) ms, \(thumbnailBytes) bytes
+            first start of this process: \(CaptureBench.Name.startColumns.compactMap { name in
+                firstStart[name].map { "\(name) \(Self.number($0))" }
+            }.joined(separator: ", "))
 
             """)
     }

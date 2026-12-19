@@ -102,7 +102,13 @@ public final class ScreenEyes: Eyes {
             let front = NSWorkspace.shared.frontmostApplication.map {
                 SeenApp(processIdentifier: $0.processIdentifier, bundleIdentifier: $0.bundleIdentifier, name: $0.localizedName)
             }
-            try? await follow(front)
+            do {
+                try await follow(front)
+            } catch {
+                // Asked again at the first turn, unless capture did not answer: a second wait
+                // for it would only make the task fail later.
+                if error == .notAnswering { throw error }
+            }
             if due, stream.withLock({ $0 != nil }) { _ = await ScreenRecordingQuestion.learn(before: before, taken: taken) }
             return
         }
@@ -144,8 +150,10 @@ public final class ScreenEyes: Eyes {
             } catch CaptureError.applicationNotRunning {
                 if attempt < attempts { try? await Task.sleep(for: .milliseconds(100)) }
             } catch let error as CaptureError {
+                await drop(current)
                 throw Self.error(error, sharing: Sharing(settings: configuration.settings, scope: .appInFront))
             } catch {
+                await drop(current)
                 throw .failed(error.localizedDescription)
             }
         }
@@ -154,6 +162,18 @@ public final class ScreenEyes: Eyes {
         // next turn asks again.
         guard current == nil else { return }
         throw .failed("\(app.name ?? "The app in front") shows no window to look at.")
+    }
+
+    /// A stream that could not be moved to another app may capture nothing any more, yet says
+    /// it shows that app: it is let go, so the next `follow` or `open` starts afresh (FLY-84).
+    private func drop(_ failed: ScreenStream?) async {
+        guard let failed else { return }
+        let held = stream.withLock { current -> Bool in
+            guard current === failed else { return false }
+            current = nil
+            return true
+        }
+        if held { await failed.stop() }
     }
 
     /// Starts a stream, unless one was started meanwhile.
@@ -169,6 +189,7 @@ public final class ScreenEyes: Eyes {
     private static func error(_ error: CaptureError, sharing: Sharing) -> EyesError {
         switch error {
         case .screenRecordingNotGranted: return .notPermitted
+        case .notAnswering: return .notAnswering
         case .applicationNotRunning:
             if case .application(let identifier) = sharing.scope { return .sharedAppNotRunning(identifier) }
             return .failed("The app to share is not running.")
