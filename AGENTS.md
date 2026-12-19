@@ -278,7 +278,7 @@ tells them apart before either parser runs.
   forward (`AXFrontmost`), and asked again every 250 ms while it is not, and the keys go
   only once it is. When it does not come within 1.5 s of the first ask the line fails as
   `appNotInFront` and nothing is posted. An app that answers nothing is busy: it is waited
-  for, up to 10 s, then the line fails as `appNotResponding`; it is asked forward only once
+  for, up to 10 s, then the line fails as `appNotResponding`; it is not asked forward until
   it answers, and its 1.5 s start then (FLY-83). After a password field was
   given the keyboard by `click #ID`, text goes only while that very field has it, else
   `keyboardElsewhere`. A shortcut with Command, Control, Option or Fn can hand the keyboard to
