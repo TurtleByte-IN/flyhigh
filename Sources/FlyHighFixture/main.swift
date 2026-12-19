@@ -18,6 +18,11 @@ final class FocusReportingField: NSTextField {
         let at = Instant.now
         let became = super.becomeFirstResponder()
         if became { emit(.focus(at: at)) }
+        if became, let busy = busyAfterFocus {
+            busyAfterFocus = nil
+            // Answers nothing meanwhile, the accessibility call that gave the focus included.
+            Thread.sleep(forTimeInterval: busy)
+        }
         return became
     }
 
@@ -213,6 +218,13 @@ let opensBehind = CommandLine.arguments.contains("--behind")
 /// window server that is slow to put it on screen: `ready` must still wait for the window.
 let showsLate: Duration? = CommandLine.arguments.firstIndex(of: "--show-late").flatMap { index in
     CommandLine.arguments.dropFirst(index + 1).first.flatMap(Int.init).map { .milliseconds($0) }
+}
+
+/// `--busy-after-focus SECONDS`: the first time the text field takes the keyboard focus, the
+/// fixture answers nothing for that long, as an app in the virtual Mac did for about five
+/// seconds after its field was given the focus by accessibility (FLY-83).
+var busyAfterFocus: TimeInterval? = CommandLine.arguments.firstIndex(of: "--busy-after-focus").flatMap { index in
+    CommandLine.arguments.dropFirst(index + 1).first.flatMap(TimeInterval.init)
 }
 
 if CommandLine.arguments.contains("--exit-with-parent") {

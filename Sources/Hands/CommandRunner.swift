@@ -863,27 +863,61 @@ public actor CommandRunner {
         progress.posted(try events { () throws(HandsError) in try poster.type(text, layout: layout) })
     }
 
-    /// How long an app is given to come forward before keys for it are given up.
+    /// How long an app is given to come forward before keys for it are given up, counted from
+    /// when it was first asked.
     static let longestFrontWaitMilliseconds = 1_500.0
+    /// How often an app that is not in front yet is asked again.
+    static let askAgainMilliseconds = 250.0
+    /// How long an app that answers nothing is waited for before keys for it are given up:
+    /// twice the longest such silence seen in the virtual Mac (FLY-83).
+    static let longestSilenceMilliseconds = 10_000.0
 
     /// Returns once the app the keys are for has the keyboard, read from the system that
     /// moment; the caller posts at once, without waiting on anything. An app that is behind
-    /// is asked forward. When it does not come, or a password field that was clicked no longer
-    /// has the keyboard, this throws and nothing is posted: keys never go to another app than
-    /// the one they are for. Without a known app there is nothing to ask.
+    /// is asked forward, and asked again while it is not in front: another app may have taken
+    /// the front back meanwhile. When it does not come, or a password field that was clicked no
+    /// longer has the keyboard, this throws and nothing is posted: keys never go to another app
+    /// than the one they are for. Without a known app there is nothing to ask.
+    ///
+    /// An app that answers nothing is busy: it is waited for, and asked forward only once it
+    /// answers, with its whole time to come from then. The fixture in the virtual Mac answered
+    /// nothing for about five seconds after its field was given the focus; asked forward
+    /// meanwhile, it came forward only after the line had failed (FLY-83).
     private func requireKeyboard() async throws(CommandFailure) {
         guard let target = keysGoTo else { return }
-        let began = Instant.now
-        var asked = false
+        var since = Instant.now
+        var asked: Instant?
+        var silentSince: Instant?
         while true {
+            let read = Instant.now
             let answer = keyboard.holds(target.app, secretField)
             if answer == .has { return }
-            if answer == .notInFront, target.mayBringForward, !asked {
-                keyboard.bringForward(target.app)
-                asked = true
+            var now = Instant.now
+            if answer == .noAnswer {
+                let silent = silentSince ?? read
+                silentSince = silent
+                guard now.milliseconds(since: silent) < Self.longestSilenceMilliseconds else {
+                    throw CommandFailure(
+                        .appNotResponding,
+                        "The app these keys are for does not answer. Nothing was typed. Look at the new picture and try again."
+                    )
+                }
+                try await pause(until: Instant(nanoseconds: now.nanoseconds + 5_000_000))
+                continue
             }
-            let now = Instant.now
-            guard now.milliseconds(since: began) < Self.longestFrontWaitMilliseconds else {
+            if silentSince != nil {
+                silentSince = nil
+                since = now
+                asked = nil
+            }
+            if answer == .notInFront, target.mayBringForward,
+               asked.map({ now.milliseconds(since: $0) >= Self.askAgainMilliseconds }) ?? true {
+                keyboard.bringForward(target.app)
+                now = Instant.now
+                if asked == nil { since = now }
+                asked = now
+            }
+            guard now.milliseconds(since: since) < Self.longestFrontWaitMilliseconds else {
                 throw answer == .focusElsewhere
                     ? CommandFailure(
                         .keyboardElsewhere,

@@ -33,6 +33,15 @@ import Loop
     /// Loops whose task was stopped because another task replaced it: the bar shows the new
     /// task, not the old one's stop.
     private var replaced: Set<ObjectIdentifier> = []
+    /// Whether a typed or spoken task works in another app now, from the moment it is sent to
+    /// its end. FlyHigh's own windows then stay where they are (FLY-83). A practice task works
+    /// in setup's own window, so it does not count.
+    private(set) var worksElsewhere = false
+
+    private static func worksElsewhere(_ state: TaskState) -> Bool {
+        if case .listening = state { return false }
+        return !state.isFinal
+    }
 
     /// The feather menu's "Show pointer" and "On-screen notes".
     var showsPointer = UserDefaults.standard.object(forKey: "flyhigh.app.showPointer") as? Bool ?? true {
@@ -81,6 +90,7 @@ import Loop
         self.loop = loop
         feeds.append(Task { [weak self] in
             for await state in loop.states {
+                self?.worksElsewhere = Self.worksElsewhere(state)
                 guard self?.isReplaced(loop, state) == false else { continue }
                 self?.show(state)
             }
@@ -134,6 +144,7 @@ import Loop
             panel.show(.error(String(localized: "FlyHigh needs the Accessibility permission. Allow it in System Settings, under Privacy & Security.")))
             return
         }
+        worksElsewhere = true
         panel.show(.working("", compact: false))
         replaced.remove(ObjectIdentifier(loop))
         let practice = practiceLoop

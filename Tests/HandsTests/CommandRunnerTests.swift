@@ -392,6 +392,14 @@ private final class Desk: Sendable {
         var front: pid_t
         /// Whether an app that is asked forward comes.
         var comes = true
+        /// The ask that brings the app forward: a later one when something takes the front
+        /// back after the first.
+        var comesOnAsk = 1
+        /// The first read of who has the keyboard takes this long: an app that answers nothing
+        /// for a while.
+        var firstReadTakes: TimeInterval?
+        /// The app answers nothing until then: it is busy.
+        var silentUntil: Date?
         var focusElsewhere = false
         var askedForward: [pid_t] = []
         var windowOwner: pid_t?
@@ -411,12 +419,20 @@ private final class Desk: Sendable {
     var keyboard: KeyboardOwner {
         KeyboardOwner(
             holds: { [self] app, _ in
-                state.withLock { $0.front != app ? .notInFront : $0.focusElsewhere ? .focusElsewhere : .has }
+                if let delay = state.withLock({ state in defer { state.firstReadTakes = nil }; return state.firstReadTakes }) {
+                    Thread.sleep(forTimeInterval: delay)
+                }
+                return state.withLock {
+                    if let until = $0.silentUntil, Date() < until { return .noAnswer }
+                    return $0.front != app ? .notInFront : $0.focusElsewhere ? .focusElsewhere : .has
+                }
             },
             bringForward: { [self] app in
                 state.withLock {
+                    // A busy app takes the ask only once it answers again, too late to count.
+                    if let until = $0.silentUntil, Date() < until { return }
                     $0.askedForward.append(app)
-                    if $0.comes { $0.front = app }
+                    if $0.comes, $0.askedForward.count >= $0.comesOnAsk { $0.front = app }
                 }
             },
             appWithWindow: { [self] _ in state.withLock { $0.windowOwner } }
@@ -491,6 +507,40 @@ private final class Desk: Sendable {
         let runner = await desk.runner(shown: 7)
         #expect(await runner.run(line: "text a").succeeded)
         #expect(desk.state.withLock { $0.askedForward }.isEmpty)
+    }
+
+    @Test func anAppThatDoesNotComeAtOnceIsAskedAgain() async {
+        let desk = Desk(front: 3)
+        desk.state.withLock { $0.comesOnAsk = 2 }
+        let runner = await desk.runner(shown: 7)
+        #expect(await runner.run(line: "text a").succeeded)
+        #expect(desk.state.withLock { $0.askedForward } == [7, 7])
+        #expect(desk.state.withLock { $0.keysWentTo } == [7])
+    }
+
+    /// The app's time to come counts from when it was asked: a read that took longer than that
+    /// whole time, as of an app busy for seconds after taking the keyboard focus, does not fail
+    /// the line before the app was given any (FLY-83).
+    @Test func anAppIsGivenItsWholeTimeAfterASlowRead() async {
+        let desk = Desk(front: 3)
+        desk.state.withLock { $0.firstReadTakes = CommandRunner.longestFrontWaitMilliseconds / 1000 + 0.1 }
+        let runner = await desk.runner(shown: 7)
+        #expect(await runner.run(line: "text a").succeeded)
+        #expect(desk.state.withLock { $0.keysWentTo } == [7])
+    }
+
+    /// An app that answers nothing for longer than the time to come forward is waited for, and
+    /// asked forward once it answers, as the fixture did for five seconds after its field was
+    /// given the focus (FLY-83).
+    @Test func aBusyAppIsWaitedForThenBroughtForward() async {
+        let desk = Desk(front: 3)
+        desk.state.withLock {
+            $0.silentUntil = Date(timeIntervalSinceNow: CommandRunner.longestFrontWaitMilliseconds / 1000 + 0.5)
+        }
+        let runner = await desk.runner(shown: 7)
+        #expect(await runner.run(line: "text a").succeeded)
+        #expect(desk.state.withLock { $0.askedForward } == [7])
+        #expect(desk.state.withLock { $0.keysWentTo } == [7])
     }
 
     @Test func keysAfterARealClickWaitForTheAppItLandsIn() async {

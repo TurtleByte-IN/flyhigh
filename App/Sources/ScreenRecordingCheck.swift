@@ -66,7 +66,7 @@ import Loop
                   NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.apple.systempreferences"
             else { return }
             if NSApp.isActive, window.isKeyWindow { return }
-            window.bringForward()
+            window.comeBack()
             try? await Task.sleep(for: .milliseconds(150))
         }
     }

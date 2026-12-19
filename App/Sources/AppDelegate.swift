@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.delegate = self
         statusItem.menu = menu
 
+        ShellWindow.taskWorksElsewhere = { [weak self] in self?.tasks.worksElsewhere ?? false }
         installEditingMenu()
         commandPanel.models = shell.models
         commandPanel.driver = tasks
@@ -50,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        guard menu === statusItem.menu, let window, window.isVisible else { return }
+        guard menu === statusItem.menu, let window, window.isVisible, !tasks.worksElsewhere else { return }
         window.orderFrontRegardless()
     }
 
@@ -62,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard let window, window.isVisible else { return }
         Task { @MainActor [weak self, weak window] in
             guard let self, let window, window.isVisible, commandPanel.state != .typing else { return }
-            window.bringForward()
+            window.comeBack()
         }
     }
 

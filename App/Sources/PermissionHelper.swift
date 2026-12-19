@@ -77,13 +77,13 @@ import SwiftUI
             // Never quit an existing Settings session or one with multiple windows.
             if action == .closeAndReturn { _ = launchedSettings?.terminate() }
             close()
-            if setupWindow?.isVisible == true { setupWindow?.bringForward() }
+            if setupWindow?.isVisible == true { setupWindow?.comeBack() }
             return true
         }
         let elapsed = ProcessInfo.processInfo.systemUptime - openedAt
         if visit.finished(windowVisible: rect != nil, elapsed: elapsed) {
             close()
-            if setupWindow?.isVisible == true { setupWindow?.bringForward() }
+            if setupWindow?.isVisible == true { setupWindow?.comeBack() }
             return false
         }
         guard let panel, let rect, rect != lastWindow || !panel.isVisible else { return false }
