@@ -171,11 +171,11 @@ import Testing
     }
 
     @Test func stoppingMidPracticeLeavesTheSampleAsItIs() async throws {
-        let latch = Latch()
-        let harness = PracticeHarness(ScriptedEngine([[.hold(latch), .line("click #1")]]))
+        let asked = Latch(), latch = Latch()
+        let harness = PracticeHarness(ScriptedEngine([[.signal(asked), .hold(latch), .line("click #1")]]))
         await harness.loop.start("Mark “Order prints” complete")
-        try await harness.reached { $0 == .working(status: "") }
-        try await Task.sleep(for: .milliseconds(20))
+        // The model is writing its reply.
+        await asked.wait()
         await harness.loop.stop(.escapePressedTwice)
         latch.open()
         #expect(await harness.finished() == .stopped)
@@ -183,17 +183,20 @@ import Testing
     }
 
     @Test func takingOverMidPracticeHoldsItUntilResumed() async throws {
-        let latch = Latch()
-        let harness = PracticeHarness(ScriptedEngine([[.hold(latch), .line("click #1")], [.line("done")]]))
+        let asked = Latch(), latch = Latch()
+        let harness = PracticeHarness(ScriptedEngine([[.signal(asked), .hold(latch), .line("click #1")], [.line("done")]]))
         await harness.loop.start("Mark “Order prints” complete")
-        try await Task.sleep(for: .milliseconds(20))
+        // The model is writing its reply when the user takes over.
+        await asked.wait()
         await harness.loop.pause()
         try await harness.reached { $0 == .takenOver }
         latch.open()
-        // The reply that was under way when the user took over is dropped.
-        #expect(harness.sample.clicks.isEmpty)
         await harness.loop.resume()
         #expect(await harness.finished() == .finished(summary: ""))
+        // The reply that was under way when the user took over was dropped, and the model was
+        // asked again, told that the user had the Mac.
         #expect(harness.sample.clicks.isEmpty)
+        let second = try #require(harness.engine.turns.withLock { $0.count == 2 ? $0[1] : nil })
+        #expect(second.confirmed.contains { $0.result.contains("The user took over") })
     }
 }

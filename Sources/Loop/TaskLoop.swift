@@ -558,6 +558,9 @@ public actor TaskLoop {
             for await item in pumped(replies) {
                 switch item {
                 case .event(.commandLine(let line)):
+                    // A line already on its way when the user took over or stopped is dropped
+                    // with the rest of the reply.
+                    guard interrupt == nil else { break }
                     if timing.firstLine == nil {
                         timing.firstLine = .now
                         task.roundTrip = Instant.now.milliseconds(since: timing.asked)
@@ -804,6 +807,13 @@ public actor TaskLoop {
             command, mapping: mapping, map: map, held: task.held, pointer: task.pointer, opens: opens,
             surroundings: parts.surroundings
         ) else { return }
+        // The user may have taken over, or stopped everything, while the line was read and
+        // judged: nothing runs after that.
+        if interrupt != nil {
+            reply.failed = true
+            record("failed (interrupted): The user took over before this step. Nothing was done.")
+            return
+        }
 
         // A permission prompt stops the task where it is. The gate tells the user and waits.
         if proposal.action.prompts != .none {
@@ -845,10 +855,16 @@ public actor TaskLoop {
             inFlight = use
             let end: PauseEnd
             if case .confirm(let reason, let milliseconds) = verdict {
-                let until = Instant(nanoseconds: Instant.now.nanoseconds + UInt64(max(milliseconds, 0)) * 1_000_000)
-                emit(.pausing(reason: reason, until: until))
-                await parts.showing.pointer(.waiting)
-                end = await pause(until: until)
+                // A stop or a takeover while the pointer moved found no countdown to end, so
+                // none starts: the user has the Mac.
+                if interrupt == nil {
+                    let until = Instant(nanoseconds: Instant.now.nanoseconds + UInt64(max(milliseconds, 0)) * 1_000_000)
+                    emit(.pausing(reason: reason, until: until))
+                    await parts.showing.pointer(.waiting)
+                    end = interrupt == nil ? await pause(until: until) : .cancelled
+                } else {
+                    end = .cancelled
+                }
             } else {
                 // Sending waits for the user's yes, with no deadline. What was written stays
                 // where it is meanwhile, for the user to read there. Nothing awaits between the

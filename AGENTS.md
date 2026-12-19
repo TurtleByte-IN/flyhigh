@@ -396,7 +396,9 @@ and model settings.
 - **Safety.** A refusal is told to the model and shown in the command bar, and three
   refusals in a row end the task. A pause shows its reason and deadline in the command bar,
   with FlyHigh's pointer waiting where the click will land. The loop alone runs the action
-  at the deadline, or sooner on Now; Cancel ends the task. A model's `confirm` line can only
+  at the deadline, or sooner on Now; Cancel ends the task. A takeover or a stop that comes
+  while FlyHigh's pointer moves to the click starts no countdown: the bar says at once that
+  the user has the Mac, or the task ends at once (FLY-81). A model's `confirm` line can only
   lengthen a pause. Sending a message has no deadline (FLY-73, Tilak, 18 December 2026: "Put
   it there, but don't send. Ask them for confirmation there."): on `askToSend` the draft
   stays where the model wrote it, FlyHigh's pointer waits on the send control, the state is
@@ -410,7 +412,8 @@ and model settings.
   question. Input of the user's own that needs what the next action uses (a click,
   a key, the pointer moved more than 12 points while FlyHigh uses the real pointer) hands the
   task to the user, as Pause does. Nothing happens until Resume, from the bar or the feather
-  menu. Then the model gets a new frame and a note that the user had the Mac. A permission prompt
+  menu: a line the loop was still reading or judging then, or that had already arrived, does
+  not run (FLY-79). Then the model gets a new frame and a note that the user had the Mac. A permission prompt
   halts the task with its reason and the prompt's own words, until the user has answered it.
   An `open` is judged by the app it leads to (FLY-52): the loop asks
   `AppOpener.application(opening:)` which app macOS would open the name, link or file in, and
@@ -2374,3 +2377,9 @@ by git and must never be committed or published.
   transcriber's task runs. `mutingStopsTheMicrophoneAndDropsTheRequest` did: 20 hangs in
   1,600 runs with eight runs at once and every core busy, none in 200 alone (Mac17,8,
   19 December 2026, FLY-62). Read a partial before sending the pause that ends its request.
+- A test that sleeps a few milliseconds and then pauses or stops assumes how far the loop got
+  meanwhile. `takingOverMidPracticeHoldsItUntilResumed` slept 20 ms: when the pause came
+  before the model was asked, the model was asked only after Resume and its click ran, 1 run
+  in 40 with four at once (Mac17,8, 19 December 2026, FLY-79). Wait for the moment instead:
+  `ScriptedEngine`'s `.signal` step, `ScriptedHands`' `started` and `mapHold` latches. The
+  same look found the loop running a line whose map read the Pause had come during.
