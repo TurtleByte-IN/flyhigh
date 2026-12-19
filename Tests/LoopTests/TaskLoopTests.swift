@@ -125,14 +125,20 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
     }
 
     @Test func sendsNoFrameWhileItsOwnWindowsCouldBeInIt() async throws {
+        let clock = TestClock()
         let engine = ScriptedEngine(lines: [["done"]])
-        let harness = Harness(engine)
+        let harness = Harness(engine, clock: clock)
         harness.eyes.state.withLock { $0.hidden = false }
         await harness.loop.start("Go")
 
-        try await harness.until("a second look at the screen") { harness.eyes.state.withLock { $0.frames } >= 2 }
+        // It looks, and waits a moment before it looks again.
+        await clock.sleeping(for: .milliseconds(50))
+        clock.advance(by: .milliseconds(50))
+        await clock.sleeping(for: .milliseconds(50))
+        #expect(harness.eyes.state.withLock { $0.frames } == 2)
         #expect(engine.turns.withLock { $0.isEmpty })
         harness.eyes.state.withLock { $0.hidden = true }
+        clock.advance(by: .milliseconds(50))
         #expect(await harness.finished().last == .finished(summary: ""))
         #expect(engine.turns.withLock { $0.count } == 1)
     }
@@ -260,8 +266,11 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
 
 @Suite struct TaskLoopSafetyTests {
     /// A harness whose live map is of the Notes app, in front.
-    private func harness(_ replies: [[String]], elements: [SeenElement], safety: SafetySettings = SafetySettings()) -> Harness {
-        let harness = Harness(ScriptedEngine(lines: replies), safety: safety)
+    private func harness(
+        _ replies: [[String]], elements: [SeenElement], safety: SafetySettings = SafetySettings(),
+        clock: any LoopClock = UptimeClock()
+    ) -> Harness {
+        let harness = Harness(ScriptedEngine(lines: replies), safety: safety, clock: clock)
         harness.hands.state.withLock { $0.map = SeenMap(version: 1, app: ScriptedSurroundings.notes, elements: elements) }
         return harness
     }
@@ -373,9 +382,12 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
     /// A reply that writes a draft and then sends it, in the app given.
     private func sending(
         _ send: String, elements: [SeenElement] = [.field(2, "Message"), .button(1, "Send")],
-        front: SeenApp = ScriptedSurroundings.notes, safety: SafetySettings = SafetySettings(), then: [[String]] = [["done"]]
+        front: SeenApp = ScriptedSurroundings.notes, safety: SafetySettings = SafetySettings(), then: [[String]] = [["done"]],
+        clock: any LoopClock = UptimeClock()
     ) -> Harness {
-        let harness = harness([["click #2", "text Thanks for the layouts, Mira", send]] + then, elements: elements, safety: safety)
+        let harness = harness(
+            [["click #2", "text Thanks for the layouts, Mira", send]] + then, elements: elements, safety: safety, clock: clock
+        )
         harness.around.state.withLock {
             $0.front = front
             $0.under = front
@@ -485,17 +497,18 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
     }
 
     @Test func takingOverWhileAskedHoldsTheTaskAndTheSendWaitsForANewYes() async throws {
-        let harness = sending("click #1", then: [["click #1"], ["done"]])
+        let clock = TestClock()
+        let harness = sending("click #1", then: [["click #1"], ["done"]], clock: clock)
         await harness.loop.start("Thank Mira")
         try await harness.reached("the question") { $0 == .askingToSend }
 
         // The person clicks into the draft to read it.
-        await harness.loop.noteUser(UserEvent(.click))
+        await harness.loop.noteUser(UserEvent(.click, at: clock.now))
 
         try await harness.reached("taken over") { $0 == .takenOver }
         #expect(!harness.hands.ran.contains("click #1"))
         // The click's quiet period (500 ms) ends before the person hands back.
-        try await Task.sleep(for: .milliseconds(600))
+        clock.advance(by: .milliseconds(500))
         await harness.loop.resume()
         // The model tries again after the takeover, and is asked about again.
         try await harness.until("asked again") { harness.states.filter { $0 == .askingToSend }.count == 2 }
@@ -730,19 +743,42 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(second.confirmed.contains { $0.line == "click #1" && $0.result.hasPrefix("failed (interrupted)") })
     }
 
+    /// The user's click holds back what FlyHigh does next for the click's quiet period
+    /// (`LoopSettings.quiet`, 500 ms), measured on the loop's clock: here the model's next line
+    /// comes at the very moment of the click, however long the machine takes to pass it on.
     @Test func aClickOfTheUsersHoldsBackTheNextAction() async throws {
+        let clock = TestClock()
         let first = Latch()
-        let harness = Harness(ScriptedEngine([[.line("sleep 10"), .hold(first), .line("click 5,5")], [.line("done")]]))
+        let harness = Harness(ScriptedEngine([[.line("sleep 10"), .hold(first), .line("click 5,5")], [.line("done")]]), clock: clock)
         await harness.loop.start("Click")
         try await harness.until("the sleep") { harness.hands.ran == ["sleep 10"] }
 
-        await harness.loop.noteUser(UserEvent(.click))
+        await harness.loop.noteUser(UserEvent(.click, at: clock.now))
         first.open()
 
         try await harness.reached("taken over") { $0 == .takenOver }
         #expect(!harness.hands.ran.contains("click 5,5"))
         await harness.loop.resume()
-        _ = await harness.finished()
+        #expect(await harness.finished().last == .finished(summary: ""))
+        #expect(!harness.hands.ran.contains("click 5,5"))
+    }
+
+    /// Once the click's quiet period is over, the click holds nothing back: the user clicked
+    /// between two actions and left FlyHigh to it.
+    @Test func aClickWhoseQuietPeriodIsOverHoldsNothingBack() async throws {
+        let clock = TestClock()
+        let first = Latch()
+        let harness = Harness(ScriptedEngine([[.line("sleep 10"), .hold(first), .line("click 5,5"), .line("done")]]), clock: clock)
+        await harness.loop.start("Click")
+        try await harness.until("the sleep") { harness.hands.ran == ["sleep 10"] }
+
+        await harness.loop.noteUser(UserEvent(.click, at: clock.now))
+        clock.advance(by: .milliseconds(500))
+        first.open()
+
+        #expect(await harness.finished().last == .finished(summary: ""))
+        #expect(harness.hands.ran == ["sleep 10", "click 5,5", "done"])
+        #expect(!harness.states.contains(.takenOver))
     }
 
     @Test func thePauseButtonHandsBackTheSameWay() async throws {

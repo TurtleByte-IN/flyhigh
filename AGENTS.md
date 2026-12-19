@@ -394,7 +394,10 @@ scripted screen (`Tests/LoopTests`). The real parts are thin adapters under `Loo
 `RealSurroundings` (front app, parts, prompts, notifications, permissions),
 `OverlayShowing` (Overlay) and `RealEars` (Hearing; the plain protocol is `Ears`, in
 `Voice.swift`). `LoopParts.live(eyes:hands:showing:ears:)` joins them with the user's rules
-and model settings.
+and model settings. Time comes from `LoopParts.clock`, the uptime clock in the app
+(`UptimeClock`): every instant the loop compares with the user's input or speech, and every
+timer it waits on (a pause, the quiet periods, listening's quiet, the patience for words and
+replies), so a test holds time still (`TestClock`) and none runs out by itself (FLY-86).
 
 - **One turn.** Unless stopped or handed to the user, the loop reads the live map
   (`snapshotOfFollowedApp()`: right after the map was told to follow another app, it waits
@@ -576,7 +579,11 @@ on while it runs, so the person keeps talking.
   frame and sends them (`.state`, `.frame`) after the moment, so the engine streams them. The
   engine's reply to the speech arrives on `events()`; the loop carries it out as the task's
   first turn (`.heard`), against that same map and frame, through the same gate, checks and
-  rules as any turn. Later turns go through `respond(to:)` with what ran. When the user
+  rules as any turn. A reply can begin before Hearing says the speech ended: the service's
+  own detection ends it after 500 ms of quiet (`servicePauseMilliseconds`), Hearing after 600.
+  Such a reply answers the speech under way, and is taken up at Hearing's end, with that end
+  (FLY-86); taken for a reply to the speech before, a command said after a task ended was
+  dropped. Later turns go through `respond(to:)` with what ran. When the user
   speaks during a task, the engine drops its running reply, and the next turn waits for the
   reply to the speech (at most `spokenPatience`, 10 seconds after the speech ended) instead of
   asking. So on this engine a command said during a task joins it: the model heard it and
@@ -2647,6 +2654,27 @@ by git and must never be committed or published.
   in 40 with four at once (Mac17,8, 19 December 2026, FLY-79). Wait for the moment instead:
   `ScriptedEngine`'s `.signal` step, `ScriptedHands`' `started` and `mapHold` latches. The
   same look found the loop running a line whose map read the Pause had come during.
+- A unit test of the loop that lets real time pass between its steps depends on how busy the
+  machine is. On GitHub's runner `aClickOfTheUsersHoldsBackTheNextAction` saw its click's
+  500 ms quiet period run out before the model's next line was judged, and
+  `listeningEndsAfterTheQuietThatFollowsTheLastCommand` saw its 150 ms of quiet end listening
+  before the next speech arrived; two voice tests let the end of a request (2 s carry-on, 1 s
+  for its words) and the order of two streams decide, and `sendsNoFrameWhileItsOwnWindowsCouldBeInIt`
+  its 3 s wait (FLY-86). None of those was a fault of the loop. Give the loop a `TestClock`
+  and stamp input with its `now`; wait for the ears or the live engine to have taken in what
+  they were fed (`ScriptedEars.settled()`, `ScriptedListeningEngine.settled()`), and for a
+  list of commands to arrive (`commandsStand`), never for a few milliseconds. Run the tests
+  many at once with every core busy to find such a test: on main, 100 runs of `LoopTests`
+  twelve at once beside 18 busy processes failed 3 times (Mac17,8, 19 December 2026).
+- That look found two faults of the loop. A reply of the always-listening engine that began
+  before Hearing's end of speech was matched to the speech before, and a command said after
+  a task was dropped. And `Task.sleep` does not wait on the uptime clock that `Instant` reads:
+  a safety pause of 1 s ended after 0.59 to 0.99 s of uptime. In one such run the continuous
+  clock and the wall clock measured 1.78 s against 0.99 s of uptime: the uptime clock had
+  stood still for about 0.8 s. Seen in 13 of 200 runs of `aPauseRunsOutByItselfAndThenTheActionRuns` on main,
+  twelve at once, in batches of runs that started together; why the uptime clock stood still
+  there was not found. The loop now sleeps again until the uptime clock reaches the end
+  (`UptimeClock`): 0 of 200 since. Same Mac and day.
 - A new person's FlyHigh shows its setup window when it starts. In about one run in six of
   `loop-typed-task` setup was key when the task was typed, though the check had asked System
   Events and been told the fixture was in front: System Events named the fixture as the front
