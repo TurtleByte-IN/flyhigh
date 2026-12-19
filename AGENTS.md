@@ -2260,17 +2260,15 @@ by git and must never be committed or published.
   another app in one-app mode, still makes frames and dirty rectangles when it draws.
 - ScreenCaptureKit lists an app (`SCShareableContent.applications`) only once it has a window,
   about 200 ms after the window appears. A filter can leave out only a listed app.
-- ScreenCaptureKit's service can hold a stream's start for longer than 5 s, and holds another
-  program's capture with it. In the virtual Mac (macOS 26.6.2, 19 December 2026), with the
-  capture bench starting and stopping streams while `screencapture -x -V 3` recorded one after
-  another: a start went unanswered past 5 s while the 3-second recording beside it took 13 s,
-  and a screenshot taken right after did not end within 20 s; recordings that took 9 to 12 s
-  came in most runs of the bench; and twice a recording that began as the bench's process stopped its
-  streams and quit took 38 and more than 41 s. So FlyHigh's own capture and the check's
-  recorder (FLY-75) stall together, and the trigger seen was two programs starting or
-  stopping capture at the same moment, as `loop-typed-task` does when it starts its recorder
-  just before FlyHigh opens capture. Not shown: what inside the service holds them. After such
-  a stall, later streams often started but sent no frame within 5 s.
+- ScreenCaptureKit's service can leave a call to set up a stream unanswered for longer than
+  5 s. In the virtual Mac (macOS 26.6.2, 19 December 2026), with the capture bench starting and
+  stopping streams while `screencapture -x -V 3` recorded one clip after another, that happened
+  in 2 of 37 runs of 150 starts, once known to be the start itself, and a screenshot taken
+  right after that one did not end within 20 s.
+  What holds the start was not found. After such a stall, later streams often started but sent
+  no frame within 5 s. The recordings beside it that ran long (9 to 41 s for 3 s) do not show
+  a shared cause: `screencapture` stops only on a frame after its length, and a still screen
+  sends none (FLY-75).
 - VideoToolbox has a hardware JPEG encoder on Apple silicon
   (`com.apple.videotoolbox.videoencoder.jpeg.ajpeg`); its output is a complete JPEG file. It
   takes `420f` frames as they are, a third faster than `420v`. JPEG files hold BT.601 colour, so
