@@ -408,8 +408,8 @@ and model settings.
   a spoken no (`declineNow()`, the same that declines a safety pause) refuses
   the send as a rule would, so the model is told and goes on. A spoken answer counts only as a
   final phrase whose speech began after the question showed (`Safety.SpokenAnswer`, a no
-  winning over a yes, in every language macOS is translated into: "A spoken yes or no
-  answers a pause" under "A spoken task"). Takeover
+  winning over a yes, in every language macOS is translated into and in the Indian languages
+  Hearing transcribes: "A spoken yes or no answers a pause" under "A spoken task"). Takeover
   holds it as any pause, and the model, given the new frame, sends again only through a new
   question. Input of the user's own that needs what the next action uses (a click,
   a key, the pointer moved more than 12 points while FlyHigh uses the real pointer) hands the
@@ -509,7 +509,7 @@ on while it runs, so the person keeps talking.
   Between commands the bar shows "Still listening".
 - **A correction steers instead of queueing**: a command said while another runs that starts
   with the word for "no" ("No, open Mail instead"), in English or in the user's language
-  (`SpokenCorrection`, Apple's own translations of the button title "No"), or that carries
+  (`SpokenCorrection`, the no words of `Safety.SpokenAnswer`), or that carries
   the running command on after its pause. Anything else waits its turn: in doubt, a command
   queued by mistake runs afterwards, where a correction taken by mistake would change the
   task. The correction is the next turn's request, with a note that the user changed the
@@ -518,9 +518,13 @@ on while it runs, so the person keeps talking.
 - **A spoken yes or no answers what FlyHigh waits for**, a safety pause or the question
   before sending, by one path (`waitingSince`, set while either waits). The words are
   `Safety.SpokenAnswer`'s: Apple's own translations of the button titles "Yes", "OK" and
-  "No" in each language macOS is translated into, and English yes, yeah, yep, yup, send,
-  sure, ok, okay, confirm / no, nope, cancel, don't, not, wait in every language; a no wins
-  over a yes in the same words. Only a final phrase begun after the wait began counts. Yes
+  "No" in each language macOS is translated into, the words for yes and no in Hindi as said
+  every day and in the thirteen Indian languages ("Stop" in other languages), and English
+  yes, yeah, yep, yup, send, sure, ok, okay, confirm / no, nope, cancel, don't, not, wait in
+  every language; a no wins over a yes in the same words. A yes that is also common inside
+  a sentence (Marathi and Nepali "ho", which is also "is"; Marathi "hoy", Spanish "today")
+  counts only as the whole phrase (`yesAlone`). Only a final phrase begun after the wait
+  began counts. Yes
   is `confirmNow()` (Now, Send); no is `declineNow()`: a pause's step is skipped and the
   model told the user said no; the send is refused and the draft stays unsent. While FlyHigh
   waits, the always-listening engine is sent none of the speech (sound, start, end), so an
@@ -569,12 +573,33 @@ on while it runs, so the person keeps talking.
 - **"Stop" in other languages**: English "stop" counts in every language, and with it
   Apple's own translations of the button title "Stop" in each language macOS is translated
   into (every translation used by at least 12 of the 72 `.loctable` files of macOS 27.2 that
-  hold an English "Stop"; Norwegian "avslutt", 11, also means "quit" and is left out). Hearing
-  transcribes thirteen Indian languages macOS is not translated into (Bengali, Gujarati,
-  Kannada, Kashmiri, Maithili, Malayalam, Marathi, Nepali, Odia, Punjabi, Tamil, Telugu,
-  Urdu): there only "stop" in Latin letters is heard, and in them a correction is only English
-  "no". Whether the transcriber writes a spoken English "stop" in Latin letters in those
-  languages was not checked.
+  hold an English "Stop"; Norwegian "avslutt", 11, also means "quit" and is left out).
+  Hearing also transcribes thirteen Indian languages macOS is not translated into (Bengali,
+  Gujarati, Kannada, Kashmiri, Maithili, Malayalam, Marathi, Nepali, Odia, Punjabi, Tamil,
+  Telugu, Urdu). For them, and for Hindi as said every day ("ruko", "roko"), the words for
+  stop, yes and no come from Android's own translations of those button titles, glibc's
+  locales (yes and no) and Wiktionary, each cited beside the word in `SpokenStop.indianWords`
+  and `SpokenAnswer.indianYes` (FLY-82). Words that also occur in ordinary commands are left
+  out and listed there ("बंद करें", "close"; "बस", "enough" and "bus"; "nai", Hindi "new").
+  Kashmiri and Maithili have no imperative of "stop" in any source read: their speakers'
+  "ruko" and "roko" count.
+- **Hearing writes these fourteen languages in Latin letters**: Apple's one speech model for
+  them (`mul-IN`, macOS 27.2.1, 19 December 2026) wrote a Hindi sentence spoken by macOS's
+  voice Lekha as "Kripaya mail kholiye aur aaj ka sandesh badh lie", a Bengali one (Piya) as
+  "onugraho kore meyer khulun …", a Tamil one (Vani) likewise, and Lekha's रुको as "Rugo"
+  under each of the five languages it was played to (Hindi, Kashmiri, Maithili, Punjabi,
+  Urdu). So each word is listed in its own script
+  and in Latin letters: Wiktionary's romanization, accents folded away, and what Hearing
+  wrote for the word spoken by macOS's Bengali, Kannada, Tamil, Telugu and Hindi voices
+  (`make bench-hearing ARGS='--language bn-IN …'`). Gujarati, Kashmiri, Maithili, Malayalam,
+  Marathi, Nepali, Odia, Punjabi and Urdu have no macOS voice: their words were played in
+  Lekha's Hindi voice, or Rishi's Indian English, so their Latin spellings are a Hindi
+  speaker's. Spoken English "stop", "yes", "no", "okay", "send it" and "cancel" (Rishi) came
+  out in English under all fourteen. macOS's voices were not always heard as the word: Hearing
+  wrote हाँ as "Huh", ஆம் as "Um", ఆపు as "Apple" and থামান as "Come on", none of which can
+  be a word for yes or stop. The Devanagari of macOS's own Hindi translations ("रोकें",
+  "हाँ") was not written by Hearing in any run either; a Hindi speaker is heard by the Latin
+  words and English. A real voice, and macOS 26, were not tried.
 - **The microphone is never asked for while listening**: `Microphone` throws
   `.microphoneNotPermitted` when the permission is not granted, also when it was never asked
   (FLY-56). The press asks instead (Tilak's choice, 18 December 2026): before `listen()` the
@@ -1001,6 +1026,10 @@ spoken by the system voice (`say`); `phrases.json` beside them says what each on
   1% of full scale), not from the module, so the numbers include the module's own detection.
 - The names are defined in `Clocks.HearingSpan`.
 - A one-word phrase ("Stop") is over before any partial comes; it has no first number.
+- `--language TAG` plays recordings in another language (en-US unless given), with
+  `--samples` naming their folder; a speech model not on the Mac is downloaded from Apple
+  first. It is how the Indian words for stop, yes and no were checked ("Stop" in other
+  languages).
 - `make bench-hearing ARGS='--microphone 10'` is a manual check instead: it listens to the real
   microphone for ten seconds and prints what it hears.
 
