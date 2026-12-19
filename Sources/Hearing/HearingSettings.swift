@@ -20,7 +20,9 @@ public struct HearingSettings: Codable, Sendable, Equatable {
         case dictation
     }
 
-    public var mode = Mode.pushToTalk
+    /// Open by default: a spoken command ends on a pause and starts at once, with no click
+    /// (FLY-67, Tilak, 18 December 2026: "it should auto detect the command").
+    public var mode = Mode.open
     /// Open listening: how long a pause ends the request, in seconds.
     public var pauseSeconds = 0.6
     /// Open listening: speech that starts within this many seconds after a request ended carries

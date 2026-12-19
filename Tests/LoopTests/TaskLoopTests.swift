@@ -447,7 +447,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         await harness.loop.start("Thank Mira")
         try await harness.reached("the question") { $0 == .askingToSend }
 
-        await harness.loop.declineSend()
+        await harness.loop.declineNow()
 
         #expect(await harness.finished().last == .finished(summary: "Left the draft"))
         #expect(!harness.hands.ran.contains("click #1"))
@@ -456,20 +456,32 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(second.confirmed.contains { $0.line == "click #1" && $0.result.contains("said no") })
     }
 
-    @Test func noOutsideTheQuestionChangesNothing() async throws {
+    @Test func noToASafetyPauseSkipsTheStepAndTheTaskGoesOn() async throws {
         var safety = SafetySettings()
         safety.pauseMilliseconds = 60_000
-        let harness = harness([["click #1"]], elements: [.button(1, "Delete")], safety: safety)
+        let harness = harness([["click #1"], ["done Kept it"]], elements: [.button(1, "Delete")], safety: safety)
         await harness.loop.start("Delete it")
         try await harness.reached("a pause") { if case .pausing = $0 { true } else { false } }
 
-        await harness.loop.declineSend()
-        try await Task.sleep(for: .milliseconds(30))
+        await harness.loop.declineNow()
 
-        #expect(!harness.isOver)
+        #expect(await harness.finished().last == .finished(summary: "Kept it"))
+        #expect(!harness.hands.ran.contains("click #1"))
+        let second = harness.engine.turns.withLock { $0[1] }
+        #expect(second.confirmed.contains { $0.line == "click #1" && $0.result.hasPrefix("failed (declined)") })
+    }
+
+    @Test func noWithNothingWaitingChangesNothing() async throws {
+        let latch = Latch()
+        let harness = Harness(ScriptedEngine([[.hold(latch), .line("done")]]))
+        await harness.loop.start("Do it")
+        try await harness.until("the reply") { harness.engine.turns.withLock { !$0.isEmpty } }
+
+        await harness.loop.declineNow()
+        latch.open()
+
+        #expect(await harness.finished().last == .finished(summary: ""))
         #expect(harness.hands.refused.isEmpty)
-        await harness.loop.stop()
-        _ = await harness.finished()
     }
 
     @Test func takingOverWhileAskedHoldsTheTaskAndTheSendWaitsForANewYes() async throws {

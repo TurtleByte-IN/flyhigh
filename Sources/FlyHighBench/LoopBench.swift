@@ -37,18 +37,32 @@ enum LoopBench {
         var output: String?
         var fixture: String?
         /// The request is spoken instead of typed: these words, recorded with the system voice
-        /// and played to Hearing in place of the microphone.
+        /// and played to Hearing in place of the microphone. Several commands are separated by
+        /// `|` and spoken one after another, `gapMs` apart.
         var voice: String?
+        var gapMs = 2500
         /// The stand-in is the always-listening engine: it replies when speech ends.
         var liveStandIn = false
         /// Sound and speech marks only, no speech to text: the always-listening engine on a
         /// Mac without a speech model.
         var soundOnly = false
+        /// No speech to text, but each request's words given when its speech ends, from the
+        /// script: for the queue of commands on a Mac without a speech model (the virtual Mac).
+        var knownWords = false
         /// Prints every line the model wrote, what came of it, and every state of the task.
         var trace = false
+
+        /// The spoken commands, in order.
+        var commands: [String] {
+            voice?.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } ?? []
+        }
     }
 
     static let spokenRequest = "Type hello into the text field, then press the Submit button."
+
+    /// Three commands said one after another, each typing its own word.
+    static let spokenCommands = ["apple", "banana", "cherry"]
+        .map { "Type \($0) into the text field, then press the Submit button." }.joined(separator: " | ")
 
     static let models: [String: ModelChoice] = [
         "terra": .terra, "hydrogen": .hydrogen, "haiku": .haiku, "realtime": .realtime, "gemini-live": .geminiLive,
@@ -71,10 +85,16 @@ enum LoopBench {
                                 is sent; with --dry only
           --voice [WORDS]       speak the request instead of typing it: the words, recorded with
                                 the system voice and played to Hearing in place of the microphone,
-                                in open listening (default: "\(spokenRequest)")
+                                in open listening (default: "\(spokenRequest)"). Commands separated
+                                by | are said one after another, and each is timed from its own end
+          --commands            --voice with three commands in a row, each typing its own word
+          --gap MS              the silence between spoken commands (default 2500)
           --live-stand-in       the stand-in model is the always-listening engine (with --voice)
           --sound-only          no speech to text, only the sound and when speech starts and ends:
                                 for the always-listening engine on a Mac with no speech model
+          --known-words         no speech to text, but each request's words given when Hearing
+                                says its speech ended, from the script: commands in a row on a Mac
+                                with no speech model (the virtual Mac)
           --trace               print every line run or refused and every state of the task
           --output PATH         where to write the raw turns as JSON
           --fixture PATH        the fixture app's executable (default: beside this one)
@@ -102,8 +122,11 @@ enum LoopBench {
                 } else {
                     options.voice = spokenRequest
                 }
+            case "--commands": options.voice = spokenCommands
+            case "--gap": options.gapMs = max(0, Int(try value()) ?? 2500)
             case "--live-stand-in": options.liveStandIn = true
             case "--sound-only": options.soundOnly = true
+            case "--known-words": options.knownWords = true
             case "--trace": options.trace = true
             case "--first-token-ms": options.firstTokenMs = Double(try value()) ?? 0
             case "--model":
@@ -141,8 +164,19 @@ enum LoopBench {
                 ?? ["say The fixture is not in the live map", "done"]
         }
 
+        /// The word after "type" in the request, so each of several spoken commands types its
+        /// own; the bench's word when there is none.
+        static func word(in instruction: String, or fallback: String) -> String {
+            let words = instruction.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+            guard let index = words.firstIndex(where: { $0.lowercased() == "type" }), index + 1 < words.count else {
+                return fallback
+            }
+            return words[index + 1].lowercased()
+        }
+
         func respond(to turn: TurnInput) -> AsyncThrowingStream<ModelEvent, any Error> {
-            let reply = turn.instruction.isEmpty ? ["done"] : Self.lines(for: turn.liveMap, typing: text)
+            let reply = turn.instruction.isEmpty
+                ? ["done"] : Self.lines(for: turn.liveMap, typing: Self.word(in: turn.instruction, or: text))
             return AsyncThrowingStream { continuation in
                 let task = Task {
                     try? await Task.sleep(for: firstTokenDelay)
@@ -156,20 +190,24 @@ enum LoopBench {
     }
 
     /// The always-listening engine as a stand-in: it keeps the live map it is shown as the user
-    /// begins to speak, and the moment speech ends it replies from it, as the fixture task.
+    /// begins to speak, and the moment speech ends it replies from it, as the fixture task. It
+    /// does not hear words: the n-th request it replies to types the n-th of `texts`.
     final class LiveStandIn: ListeningEngine, @unchecked Sendable {
-        private let text: String
+        private let texts: [String]
         private let firstTokenDelay: Duration
         private let lock = NSLock()
         private var map: [String] = []
+        private var heard = 0
         private let stream: AsyncThrowingStream<LiveEvent, any Error>
         private let sink: AsyncThrowingStream<LiveEvent, any Error>.Continuation
 
-        init(text: String, firstTokenDelay: Duration) {
-            self.text = text
+        init(texts: [String], firstTokenDelay: Duration) {
+            self.texts = texts
             self.firstTokenDelay = firstTokenDelay
             (stream, sink) = AsyncThrowingStream.makeStream()
         }
+
+        private var text: String { texts.first ?? "" }
 
         func start() {}
         func cancel() {}
@@ -180,7 +218,11 @@ enum LoopBench {
             switch input {
             case .state(let liveMap, _, _): lock.withLock { map = liveMap }
             case .speechEnded:
-                let lines = StandIn.lines(for: lock.withLock { map }, typing: text)
+                let (seen, word) = lock.withLock { () -> ([String], String) in
+                    defer { heard += 1 }
+                    return (map, texts[min(heard, texts.count - 1)])
+                }
+                let lines = StandIn.lines(for: seen, typing: word)
                 let events = sink, delay = firstTokenDelay
                 Task {
                     try? await Task.sleep(for: delay)
@@ -192,8 +234,9 @@ enum LoopBench {
             }
         }
 
+        /// A typed turn, or a command that waited its turn and comes as text.
         func respond(to turn: TurnInput) -> AsyncThrowingStream<ModelEvent, any Error> {
-            StandIn(text: text, firstTokenDelay: firstTokenDelay).respond(to: TurnInput(instruction: ""))
+            StandIn(text: text, firstTokenDelay: firstTokenDelay).respond(to: turn)
         }
     }
 
@@ -257,6 +300,8 @@ enum LoopBench {
 
     struct TurnRecord: Codable {
         var run: Int
+        /// Which of the run's spoken commands, from 1; 1 for a typed task.
+        var command: Int = 1
         var turn: Int
         var lines: Int
         var ms: [String: Double]
@@ -295,13 +340,17 @@ enum LoopBench {
         return ms
     }
 
-    /// Records the words with the system voice, as the hearing bench's samples were, and gives
-    /// ears that hear the recording in real time in place of the microphone, in open listening.
-    static func spokenEars(saying words: String, transcribes: Bool) async throws -> RealEars {
+    /// Records the commands with the system voice, as the hearing bench's samples were, one
+    /// after another with `gapMs` of silence between, and gives ears that hear the recording in
+    /// real time in place of the microphone, in open listening.
+    static func spokenEars(saying commands: [String], gapMs: Int, transcribes: Bool, knownWords: Bool) async throws -> any Ears {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("flyhigh-loop-request.wav")
         let say = Process()
         say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-        say.arguments = ["-o", url.path, "--file-format=WAVE", "--data-format=LEI16@16000", words]
+        say.arguments = [
+            "-o", url.path, "--file-format=WAVE", "--data-format=LEI16@16000",
+            commands.joined(separator: " [[slnc \(gapMs)]] "),
+        ]
         try say.run()
         say.waitUntilExit()
         guard say.terminationStatus == 0 else { throw BenchError("say could not record the request") }
@@ -317,9 +366,56 @@ enum LoopBench {
         }
         let source = AudioFileSource(url: url, realTime: true, leadingSilence: 0.5, trailingSilence: 2)
         let fixed = settings
-        let ears = RealEars(source: source, settings: { fixed }, transcribes: transcribes)
+        let ears = RealEars(source: source, settings: { fixed }, transcribes: transcribes && !knownWords)
         await ears.prepare()
-        return ears
+        return knownWords ? KnownWordsEars(inner: ears, words: commands) : ears
+    }
+
+    /// Ears that hear the sound and find where speech starts and ends, and give each request's
+    /// words from the script the moment its speech ends, in place of speech to text: a Mac
+    /// without a speech model (the virtual Mac) then still hears commands in a row. Real
+    /// Hearing hands out the final text about 50 ms after the end ("The hearing bench"); this
+    /// gives it at once.
+    struct KnownWordsEars: Ears {
+        let inner: RealEars
+        let words: [String]
+
+        var pushToTalk: Bool { get async { await inner.pushToTalk } }
+        var transcribes: Bool { true }
+        var carryOnSeconds: Double { inner.carryOnSeconds }
+
+        func hear(audio: Bool) -> AsyncThrowingStream<Heard, any Error> {
+            let heard = inner.hear(audio: audio), words = words
+            return AsyncThrowingStream { continuation in
+                let task = Task {
+                    var request = 0
+                    var start: Instant?
+                    do {
+                        for try await item in heard {
+                            continuation.yield(item)
+                            switch item {
+                            case .speechStarted(let at): start = at
+                            case .speechEnded(let at):
+                                guard request < words.count else { continue }
+                                request += 1
+                                continuation.yield(.phrase(
+                                    text: words[request - 1], isFinal: true, request: request, speechStart: start, speechEnd: at
+                                ))
+                            default: break
+                            }
+                        }
+                        continuation.finish()
+                    } catch {
+                        continuation.finish(throwing: error)
+                    }
+                }
+                continuation.onTermination = { _ in task.cancel() }
+            }
+        }
+
+        func beginTalking() async { await inner.beginTalking() }
+        func endTalking() async { await inner.endTalking() }
+        func listenOpenly() async { await inner.listenOpenly() }
     }
 
     static func run(_ arguments: [String]) async throws {
@@ -355,10 +451,18 @@ enum LoopBench {
         let delay = Duration.nanoseconds(Int64(options.firstTokenMs * 1_000_000))
         let word = WordBox()
         // The bench is not FlyHigh.app: macOS's question about FlyHigh's recording is not its own.
-        let screen = ScreenEyes(sharing: { ScreenEyes.Sharing(settings: CaptureSettings()) }, questionMayBeDue: { false })
+        // A real model on a Mac somebody uses is sent the fixture alone, never their screen.
+        let scope: ScreenEyes.Sharing.Scope = options.dry && chosen != nil ? .appInFront : .everything
+        let screen = ScreenEyes(sharing: { ScreenEyes.Sharing(settings: CaptureSettings(), scope: scope) }, questionMayBeDue: { false })
         let live = options.liveStandIn
-        var ears: RealEars?
-        if let voice = options.voice { ears = try await spokenEars(saying: voice, transcribes: !options.soundOnly) }
+        var ears: (any Ears)?
+        let commands = options.commands
+        if !commands.isEmpty {
+            ears = try await spokenEars(
+                saying: commands, gapMs: options.gapMs, transcribes: !options.soundOnly && !options.knownWords,
+                knownWords: options.knownWords
+            )
+        }
         let spoken = ears
         let loop = TaskLoop(parts: LoopParts(
             eyes: options.dry ? DryEyes(real: screen, questionMayBeDue: options.questionDue) : screen, hands: hands,
@@ -367,7 +471,7 @@ enum LoopBench {
                 let loopSettings = LoopSettings(model: settings, hands: HandsSettings())
                 guard chosen != nil else {
                     let engine: any ModelEngine = live
-                        ? LiveStandIn(text: word.value, firstTokenDelay: delay)
+                        ? LiveStandIn(texts: word.values, firstTokenDelay: delay)
                         : StandIn(text: word.value, firstTokenDelay: delay)
                     return LoopModel(engine: engine, settings: loopSettings)
                 }
@@ -389,19 +493,24 @@ enum LoopBench {
 
         var states = loop.states.makeAsyncIterator()
         let timings = TimingBox()
-        let collector = Task { for await timing in loop.timings { await timings.add(timing) } }
-        defer { collector.cancel() }
+        let said = CommandsBox()
+        let collectors = [
+            Task { for await timing in loop.timings { await timings.add(timing) } },
+            Task { for await list in loop.commands { await said.set(list) } },
+        ]
+        defer { collectors.forEach { $0.cancel() } }
         var records: [TurnRecord] = []
         var completed = 0
         for number in (1 - options.warmups)...options.runs {
-            // A spoken request says "hello"; the words of the recording cannot change per run.
-            let text = ears == nil ? "fly\(abs(number))" : "hello"
-            word.value = text
+            // A spoken request says its own words; the words of the recording cannot change per run.
+            let words = commands.isEmpty ? ["fly\(abs(number))"] : commands.map { StandIn.word(in: $0, or: "hello") }
+            let text = words[0]
+            word.values = words
             let instruction = chosen == nil ? "Type \(text) and submit it"
                 : "In the window titled FlyHigh Fixture, type \(text) into the text field, then press the Submit button."
             let sent: Instant
             if ears != nil {
-                // As in the app: the microphone button, then the request is spoken.
+                // As in the app: the microphone button, then the requests are spoken.
                 sent = .now
                 await loop.listen()
             } else {
@@ -411,22 +520,39 @@ enum LoopBench {
                 sent = .now
                 await loop.start(instruction)
             }
+            // A run that does not end in a minute is stopped and counts as not finished.
+            let watchdog = Task {
+                guard (try? await Task.sleep(for: .seconds(60))) != nil else { return }
+                await loop.stop(.stopButton)
+            }
             var end: TaskState?
             while let state = await states.next() {
                 if options.trace { print("  state: \(state)") }
-                if state.isFinal {
-                    end = state
-                    break
-                }
+                guard state.isFinal else { continue }
+                end = state
+                // Spoken commands run while listening goes on, one task each, or, on the
+                // always-listening engine, taken into the running task: done when all are over.
+                if ears != nil, case .finished = state, !(await said.over(count: words.count)) { continue }
+                break
             }
-            guard case .finished = end else {
-                print("run \(number): \(end.map { "\($0)" } ?? "no end")")
+            watchdog.cancel()
+            let over = ears == nil ? 1 : await said.done
+            if ears != nil, await loop.isListening {
+                // Listening goes on after the last command: end it, as Cancel does.
+                await loop.stop(.stopButton)
+                while let state = await states.next(), state != TaskState.stopped {}
+            }
+            guard case .finished = end, over >= words.count else {
+                print("run \(number): \(over) of \(words.count) commands done, then \(end.map { "\($0)" } ?? "no end")")
+                _ = await timings.take()
                 continue
             }
             if !options.dry {
-                _ = try await fixture.next(from: &events, within: .seconds(5), expecting: "the press of Submit with \(text)") {
-                    // Speech to text writes the word as it heard it.
-                    if case .button(let value, _) = $0 { value.lowercased().contains(text) } else { false }
+                for text in words {
+                    _ = try await fixture.next(from: &events, within: .seconds(5), expecting: "the press of Submit with \(text)") {
+                        // Speech to text writes the word as it heard it.
+                        if case .button(let value, _) = $0 { value.lowercased().contains(text) } else { false }
+                    }
                 }
             }
             // Every turn of the task was published before the task ended; the collector reads
@@ -435,13 +561,16 @@ enum LoopBench {
             let turns = await timings.take()
             guard number >= 1 else { continue }
             completed += 1
+            var command = 0
             for (index, timing) in turns.enumerated() {
+                // A command's first turn: the one that heard it.
+                if timing.heard != nil || (ears == nil && timing.turn == 1) { command += 1 }
                 var ms = spans(timing)
-                if index > 0 { ms[.nextFrame] = timing.frameTaken.milliseconds(since: timing.began) }
+                if timing.turn > 1 { ms[.nextFrame] = timing.frameTaken.milliseconds(since: timing.began) }
                 // A spoken request is sent while it is still being said: the span is for typing.
                 if index == 0, ears == nil, let action = timing.firstAction { ms[.sentToFirstAction] = action.milliseconds(since: sent) }
                 records.append(TurnRecord(
-                    run: number, turn: timing.turn, lines: timing.lines,
+                    run: number, command: command, turn: timing.turn, lines: timing.lines,
                     ms: Dictionary(uniqueKeysWithValues: ms.map { ($0.key.rawValue, $0.value) })
                 ))
             }
@@ -455,6 +584,15 @@ enum LoopBench {
         table(records.filter { $0.turn == 1 }, LoopSpan.allCases.filter { $0 != .nextFrame })
         print("The turn after it, which sees the result:")
         table(records.filter { $0.turn == 2 }, [.nextFrame, .frameToAsk, .firstLine])
+        if commands.count > 1 {
+            // A command waits for those said before it: from its own end of speech, that wait is
+            // in the first number; from the moment its turn began, it is not.
+            for command in 1...commands.count {
+                print("Command \(command) of \(commands.count), its first turn:")
+                let first = records.filter { $0.command == command && $0.ms[LoopSpan.speechEndToFirstAction.rawValue] != nil }
+                table(first, [.speechEndToFirstAction, .turnToFirstAction])
+            }
+        }
 
         let report = Report(
             startedAt: startedAt, host: .current(framePixelWidth: 0, framePixelHeight: 0), model: name,
@@ -502,6 +640,25 @@ enum LoopBench {
         }
     }
 
+    /// The newest list of the listening's commands, as the loop published it.
+    actor CommandsBox {
+        private var list: [SpokenCommand] = []
+        func set(_ list: [SpokenCommand]) { self.list = list }
+        var done: Int { list.count(where: { $0.status == .done }) }
+
+        /// Whether that many commands were said and none is queued or running, waiting up to
+        /// half a second for the list, which comes on its own stream, to catch up with a state.
+        func over(count: Int) async -> Bool {
+            for _ in 0..<25 {
+                if list.count >= count, !list.contains(where: { $0.status == .queued || $0.status == .running }) {
+                    return true
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            return false
+        }
+    }
+
     private static func table(_ records: [TurnRecord], _ spans: [LoopSpan]) {
         func pad(_ text: String, _ width: Int) -> String {
             text + String(repeating: " ", count: max(0, width - text.count))
@@ -515,13 +672,16 @@ enum LoopBench {
     }
 }
 
-/// The word of the task in hand, read by the stand-in when the loop asks for its engine.
+/// The words of the task in hand, one per spoken command, read by the stand-in when the loop
+/// asks for its engine.
 final class WordBox: @unchecked Sendable {
     private let lock = NSLock()
-    private var word = ""
+    private var words = [""]
 
-    var value: String {
-        get { lock.withLock { word } }
-        set { lock.withLock { word = newValue } }
+    var value: String { values.first ?? "" }
+
+    var values: [String] {
+        get { lock.withLock { words } }
+        set { lock.withLock { words = newValue.isEmpty ? [""] : newValue } }
     }
 }

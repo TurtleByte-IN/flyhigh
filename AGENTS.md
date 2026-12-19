@@ -61,7 +61,7 @@ another program between seeing and acting. `Scripts/check-boundaries` enforces t
 | `make bench` | Runs the speed bench; options go in `ARGS`, for example `make bench ARGS='--runs 50'` |
 | `make bench ARGS='hands'` | Runs the Hands bench: every command of the grammar, and the live map |
 | `make bench ARGS='loop --dry'` | Times one turn of the task loop on this Mac without acting; without `--dry` it acts and belongs in the virtual Mac |
-| `make bench ARGS='loop --dry --voice'` | The same for a spoken request, played from a recording made with the system voice; `--live-stand-in` for the always-listening engine |
+| `make bench ARGS='loop --dry --voice'` | The same for a spoken request, played from a recording made with the system voice; `--live-stand-in` for the always-listening engine; `--commands` for three commands said in a row |
 | `make bench-hearing` | Times speech to text on the recorded phrases; options go in `ARGS` |
 | `make shortcut-check` | Builds the app and tries the shortcut helper on this Mac; options go in `ARGS` |
 | `make vm-test` | Runs the checks that really click and type, inside a virtual Mac; `ARGS` names checks or options |
@@ -405,9 +405,11 @@ and model settings.
   `askingToSend` (the bar's `confirmSend`, which names no recipient: the loop cannot know
   one for sure), and nothing happens until the user answers. Yes is the bar's Send, the
   feather menu's Send or a spoken yes (`confirmNow()`); Cancel ends the task as for any pause;
-  a spoken no (`declineSend()`) refuses the send as a rule would, so the model is told and
-  goes on. A spoken answer counts only as a final phrase whose speech began after the
-  question showed (`Safety.SpokenAnswer`, English only, a no winning over a yes). Takeover
+  a spoken no (`declineNow()`, the same that declines a safety pause) refuses
+  the send as a rule would, so the model is told and goes on. A spoken answer counts only as a
+  final phrase whose speech began after the question showed (`Safety.SpokenAnswer`, a no
+  winning over a yes, in every language macOS is translated into: "A spoken yes or no
+  answers a pause" under "A spoken task"). Takeover
   holds it as any pause, and the model, given the new frame, sends again only through a new
   question. Input of the user's own that needs what the next action uses (a click,
   a key, the pointer moved more than 12 points while FlyHigh uses the real pointer) hands the
@@ -466,18 +468,74 @@ and model settings.
 
 ### A spoken task
 
-`listen()` starts listening: the overlay and the screen open as `prepare()` opens them, the
-microphone goes on, and the bar shows `.listening` with what Hearing understood so far. The
-task the request gives keeps the microphone until it ends, then the microphone goes off; so
-the indicator is on only while FlyHigh listens or carries out what it heard.
+Voice works in real time (FLY-67, Tilak, 18 December 2026: "If I say open mail, it should
+open mail … it opens the mail and I keep going. It does one by one, it keeps stacking like a
+queue"). `listen()` starts listening: the overlay and the screen open as `prepare()` opens
+them, the microphone goes on, and the bar shows `.listening` with what Hearing understood so
+far. Each command starts the moment Hearing finds its end, with no click, and listening goes
+on while it runs, so the person keeps talking.
 
-- **The way of talking** is Hearing's setting. Push to talk runs from `listen()` to
-  `endTalking()` (the bar's Run); open listening ends the request on a pause. Once the task
-  starts, Hearing listens openly until the task ends, so "stop" is heard without the talk
-  key.
-- **On the turn-based engine** the final phrase is the request's text, as if typed
-  (`.spoken`). A request carried on after its pause (Hearing gives it the same number, with
-  the earlier text) replaces the task with the whole text, as Hearing's contract asks.
+- **The end of a command** is Hearing's endpointer in open listening, Hearing's default
+  (`mode` `open`): 600 ms of quiet (`pauseSeconds`). The always-listening engine finds it with
+  the service's own detection (`LiveSettings.speechDetection`, `service`). Both end a command
+  about 600 ms after its last sound, and both cut a sentence at a pause longer than their own
+  ("Where a spoken command ends"). Push to talk stays a setting: the first request then runs
+  from `listen()` to `endTalking()` (the bar's Run), and Hearing listens openly from the first
+  command on, so "stop" and the next command are heard.
+- **A pause inside a sentence** ends the command early, and it starts. Two guards keep the
+  second half from being lost or the first from being acted on alone. What the person says
+  within `carryOnSeconds` (2 s) of that end, Hearing gives as the same request with the whole
+  text, which the loop treats as a correction of the running command: the reply under way is
+  dropped, and the next turn carries the whole sentence. And from the moment the person goes
+  on, the running reply acts no further: on the turn-based engine the loop holds its lines
+  when speech starts within `carryOnSeconds` of the running command's end
+  (`Ears.carryOnSeconds`), until Hearing's words are known (or `wordsPatience`, 1 s after
+  speech with no words in it); the always-listening service drops its own reply when speech
+  starts.
+  What ran before the person went on is not undone; the model is told so and looks at the
+  new frame. A command already done when the rest arrives starts again with the whole text;
+  one still waiting its turn waits with it.
+- **Commands queue**, on the turn-based engine. A command said while another runs waits for
+  it, and they run in the order said, each as its own task through the same gate, checks and
+  rules. A safety pause, a permission prompt and a takeover hold the running task, and with it
+  the queue: the next command starts only once the one before it is done. `TaskLoop.commands`
+  publishes the listening's commands (`SpokenCommand`: running, queued, done, stopped,
+  failed; with the corrections each took) each time one changes.
+- **The bar shows the commands** (FLY-70's design): `TaskController` maps each list to
+  `CommandPanel.showVoiceQueue`: the running command, those waiting in the order said, and
+  that a correction landed (its corrections grew). Each is shown by `SpokenCommand.label`, a
+  short label cut where dictated words begin (a quote, a colon, "saying" and the like, in
+  English) and at seven words, so a message the person dictates does not show in the bar.
+  Between commands the bar shows "Still listening".
+- **A correction steers instead of queueing**: a command said while another runs that starts
+  with the word for "no" ("No, open Mail instead"), in English or in the user's language
+  (`SpokenCorrection`, Apple's own translations of the button title "No"), or that carries
+  the running command on after its pause. Anything else waits its turn: in doubt, a command
+  queued by mistake runs afterwards, where a correction taken by mistake would change the
+  task. The correction is the next turn's request, with a note that the user changed the
+  task (`TaskLoop.correctedNote`, after Skydive's, docs/research/skydive-study.md, 1.9); a
+  correction during a safety pause ends the pause without the step.
+- **A spoken yes or no answers what FlyHigh waits for**, a safety pause or the question
+  before sending, by one path (`waitingSince`, set while either waits). The words are
+  `Safety.SpokenAnswer`'s: Apple's own translations of the button titles "Yes", "OK" and
+  "No" in each language macOS is translated into, and English yes, yeah, yep, yup, send,
+  sure, ok, okay, confirm / no, nope, cancel, don't, not, wait in every language; a no wins
+  over a yes in the same words. Only a final phrase begun after the wait began counts. Yes
+  is `confirmNow()` (Now, Send); no is `declineNow()`: a pause's step is skipped and the
+  model told the user said no; the send is refused and the draft stays unsent. While FlyHigh
+  waits, the always-listening engine is sent none of the speech (sound, start, end), so an
+  answer neither drops the reply under way nor becomes a turn; a command said meanwhile is
+  queued by the loop as text. A phrase that is all answer ("Yes.", "はい") with nothing to
+  answer is no command; a bare no during a task with nothing waiting corrects it.
+- **When listening ends**: 15 seconds of quiet after the last command (`listeningQuiet`,
+  Tilak's choice, 18 December 2026): no task running and nobody speaking; speech starts the
+  wait again, and before the first command listening waits as long as the person takes.
+  Also when the person stops it other than by saying "stop" (Cancel, Escape twice, also
+  while FlyHigh only listens), when "stop" is said with nothing running, when a command fails
+  (the commands waiting are dropped, and the bar shows why), or when a typed task starts.
+  The bar goes with it.
+- **On the turn-based engine** the final phrase is the command's text, as if typed
+  (`.spoken`).
 - **On the always-listening engine** the loop feeds `ListeningEngine.send(_:)` every chunk of
   sound and each moment speech starts and ends. As speech starts it reads the live map and a
   frame and sends them (`.state`, `.frame`) after the moment, so the engine streams them. The
@@ -486,14 +544,37 @@ the indicator is on only while FlyHigh listens or carries out what it heard.
   rules as any turn. Later turns go through `respond(to:)` with what ran. When the user
   speaks during a task, the engine drops its running reply, and the next turn waits for the
   reply to the speech (at most `spokenPatience`, 10 seconds after the speech ended) instead of
-  asking. One engine per task: the one `listen()` opened, closed when the task ends.
-  `LiveEngine` is the real `ListeningEngine`; Gemini Live 1 stays not offered.
-- **"Stop" said aloud** stops the task at once (`StopReason.spoken`), heard in any phrase,
-  partial or final, wherever it stands among other words (`Safety.SpokenStop`; the word is
-  English only). Only words said after the task began count: a request whose speech began
-  before the task is the task's own ("Stop the timer" does not stop itself), and of it only
-  what it carries on with after its pause. With no task, a request that is only "stop" ends
-  listening. The always-listening engine's reply is cancelled too.
+  asking. So on this engine a command said during a task joins it: the model heard it and
+  works through the commands itself, in the order said, as Skydive's model works through its
+  queued tasks (docs/research/skydive-study.md, 1.10). The loop lists such a command with the
+  running one (`SpokenCommand.running`), and its words still serve for "stop" and to count a
+  correction. When the task ends before the engine replied to it, the command waits
+  (`queued`) for that reply, which starts it as a task of its own, for up to
+  `spokenPatience`; with no reply by then the engine took it into the task in its own turns,
+  and it counts as done. Any other reply to speech that ended before the last task ended, or
+  before "stop", starts nothing: the service answered it again, and GPT-Realtime-2.1 did the
+  commands a second time. Queuing such commands in the loop as text for later tasks made it
+  carry out each twice too, in the task it heard it in and in its own: 2 of 2 runs, and 2 of
+  2 again with a note telling it the command would wait (virtual Mac, 18 December 2026,
+  `loop-spoken-queue` with `FLYHIGH_LIVE=1`). One engine for the whole listening: the one
+  `listen()` opened, closed when listening ends. `LiveEngine` is the real
+  `ListeningEngine`; Gemini Live 1 stays not offered.
+- **"Stop" said aloud** stops the running task at once and drops the commands waiting
+  (`StopReason.spoken`), heard in any phrase, partial or final, wherever it stands among
+  other words (`Safety.SpokenStop`). Listening goes on for the next command. Only words said
+  after the task began count: a request whose speech began before the task is the task's
+  own ("Stop the timer" does not stop itself), and of it only what it carries on with after
+  its pause. With no task, a request that is only "stop" ends listening. The always-listening
+  engine's reply is cancelled too.
+- **"Stop" in other languages**: English "stop" counts in every language, and with it
+  Apple's own translations of the button title "Stop" in each language macOS is translated
+  into (every translation used by at least 12 of the 72 `.loctable` files of macOS 27.2 that
+  hold an English "Stop"; Norwegian "avslutt", 11, also means "quit" and is left out). Hearing
+  transcribes thirteen Indian languages macOS is not translated into (Bengali, Gujarati,
+  Kannada, Kashmiri, Maithili, Malayalam, Marathi, Nepali, Odia, Punjabi, Tamil, Telugu,
+  Urdu): there only "stop" in Latin letters is heard, and in them a correction is only English
+  "no". Whether the transcriber writes a spoken English "stop" in Latin letters in those
+  languages was not checked.
 - **The microphone is never asked for while listening**: `Microphone` throws
   `.microphoneNotPermitted` when the permission is not granted, also when it was never asked
   (FLY-56). The press asks instead (Tilak's choice, 18 December 2026): before `listen()` the
@@ -501,6 +582,35 @@ the indicator is on only while FlyHigh listens or carries out what it heard.
   was never asked, so macOS's question comes up at the press, before any listening; a refusal
   shows the bar's error look pointing to System Settings. A speech model not on the Mac is
   fetched then too, with the bar's working line reading "Downloading the speech model".
+
+### Where a spoken command ends
+
+Measured on a Mac17,8, macOS 27.2.1, 18 December 2026, on three recordings made with the
+system voice with a pause inside the sentence (`Tests/HearingTests/Samples/Paused`: 500 ms
+after "Reply to the last email", 800 ms after "Create a new folder on the desktop", 1000 ms
+after "Open Safari"), three runs each:
+
+|Who finds the end|Sentence cut at the 500 ms pause|At 800 and 1000 ms|Acted on the first half alone|Last sound to first command, uncut sentence|
+|---|---|---|---|---|
+|Hearing's endpointer (`make bench-hearing`, open listening)|0 of 3|6 of 6, the half handed out 1.2 and 2.2 s before the last sound|n/a|final text 642 to 675 ms|
+|Hearing, then GPT-6.1 Terra (`make bench ARGS='live'`, `turn/open`)|0 of 3|6 of 6|6 of 6: "Open Safari." answered `open Safari` 1.4 s before the sentence ended|1439 to 1506 ms|
+|Hearing, then GPT-Realtime-2.1 (`live/hearing`)|0 of 3|6 of 6|6 of 6|1476 to 1817 ms|
+|OpenAI's own detection, GPT-Realtime-2.1 (`live/service`, 500 ms)|0 of 3|6 of 6|0 of 6: the reply to the half was cancelled when speech went on, before its first line|1443 to 1712 ms|
+
+- Both find the end equally soon: about 600 ms after the last sound, and the first command
+  of the always-listening engine came as soon either way. Neither waits through a pause
+  longer than its own; a longer pause would make every command later.
+- What differs is what happens to the half. The service drops its own reply when the person
+  goes on, and the model had not written a line by then. Alone, Hearing's end hands the half
+  to the model, which acts on it. So the loop does what the service does: while the person
+  speaks during a task, the running reply's lines wait for the words ("A pause inside a
+  sentence"), and the rest of the sentence comes as a correction with the whole text.
+- So each engine keeps its own detection. On the turn-based engine Hearing's words decide
+  whether speech during a task corrects it or queues a command. The engine bench runs without the
+  loop; through the loop, with the hold, the half was acted on in 0 of 5 runs ("How fast a
+  turn is"). The hold costs a command said soon after the one running nothing it would not
+  wait anyway; it applies only within `carryOnSeconds` of the running command's end, so a
+  command said later does not slow the task in hand.
 
 ### The practice tasks
 
@@ -627,12 +737,52 @@ moment Hearing says speech ended. On the same Mac and day, `--dry`, 20 tasks eac
   started, so the turn starts with it in hand.
 - The typed turn was 7.0 ms (p50) before this change and 6.7 after it.
 
+Commands said in a row (FLY-67) are timed by `--commands`: three commands, each typing its
+own word, recorded with the system voice 2.5 s apart (`--gap`), played as one recording; each
+command's first turn is timed from the last sound of that command. Same Mac, 18 December
+2026, `--dry`, milliseconds p50 / p95:
+
+|Run|Command|`speech_end_to_first_action_ms`|`turn_to_first_action_ms`|
+|---|---|---|---|
+|One command, turn-based, 20 tasks|1|656 / 665 before, 654 / 658 after|6.2 / 16.6 before, 5.8 / 7.5 after|
+|One command, always listening, 20 tasks|1|603 / 611 before, 603 / 605 after|2.2 / 10.3 before, 1.9 / 4.1 after|
+|Three in a row, turn-based, 10 runs|1, 2, 3|652 / 664, 651 / 679, 651 / 674|5.8 / 15.7, 2.6 / 6.6, 2.6 / 19.8|
+|Three in a row, always listening, 10 runs|1, 2, 3|603 / 605, 603 / 608, 603 / 607|2.0 / 4.3, 2.0 / 6.9, 1.8 / 5.1|
+|Said while the first runs (stand-in 4 s a reply), turn-based, 5 runs|1, 2, 3|4651 / 4654, 6481 / 6523, 8539 / 8677|4006 / 4009, 4004 / 4046, 4102 / 4257|
+|The same, always listening, 5 runs|1, 2, 3|4604 / 4612, 4605 / 4612, 4614 / 4855|2.0 / 9.2, 2.0 / 2.2, 2.3 / 6.5|
+
+- Before this change only the first command ran: the microphone went off with its task, and
+  the second and third were never heard.
+- Each command, the second and third included, starts as fast as a single one: about 650 ms
+  after its last sound on the turn-based engine, 600 on the always-listening one. Listening
+  that goes on costs the first command nothing.
+- A command said while another runs waits only for that one: from its own turn, its first
+  action came after the stand-in's four seconds and nothing more. The queue adds no time.
+  On the always-listening engine the stand-in answers each speech four seconds after it
+  ended, after the task in hand was over, so each command started from that reply as a task
+  of its own, at the stand-in's four seconds; a real model takes a command said during a
+  task into it (below).
+- A pause inside a sentence (`--voice 'Type apple [[slnc 1000]] into the text field, then
+  press the Submit button.' --first-token-ms 1500`, 5 runs): Hearing cut the sentence after
+  "Type apple" each time, the reply to that half arrived while the rest was being said, and
+  none of its lines ran in 5 of 5. The whole sentence's first action came 2152 ms (p50) after
+  its last sound: the 650 ms of the end and the stand-in's 1500.
+
 In the virtual Mac (macOS 26.6.2, 18 December 2026, `loop-spoken-bench` with
 `FLYHIGH_LIVE=1`), GPT-Realtime-2.1 heard the recording itself, with the service's own
 detection of the pause and no speech to text on the Mac (the guest has none), and carried out
 three spoken tasks of three on the fixture: `speech_end_to_first_action_ms` 1726 (p50) and
 1961 (the slowest). The engine bench measured 1638 ms to the first command the same way on a
 real Mac ("The engine bench"). `--trace` prints every line run and every state of the task.
+
+Three commands in a row with real models, in the virtual Mac (`loop-spoken-queue` with
+`FLYHIGH_LIVE=1`, 18 December 2026, two runs each, the words given at each end of speech as
+the guest cannot transcribe): every run typed "apple", "banana" and "cherry" into the
+fixture, in that order, once each. GPT-6.1 Terra ran them as three tasks, each started from
+the queue; `speech_end_to_first_action_ms` 3328, 3011 and 4116 (the faster run of two) for
+the first, second and third. GPT-Realtime-2.1, hearing the recording itself, took the second
+and third into the first task each time, its first action for each 1583, 1613 and 1562 ms
+after that command's own last sound. Guest numbers, not FlyHigh's speed.
 
 ## The interface is designed before it is coded
 
@@ -814,10 +964,11 @@ text on the Mac. Nothing in the module opens a network connection.
 - **Mute** stops the microphone itself, so the system's microphone indicator goes out.
 - **Language.** The first of the user's system languages that the transcriber reads, or the
   one pinned in the setting `language`.
-- **Settings.** `HearingSettings`, stored under `flyhigh.hearing.`: `mode` (`pushToTalk` by
-  default, or `open`), `pauseSeconds`, `carryOnSeconds`, `language`, `engine`,
-  `keepsMicrophoneOpen` (push to talk: keep the microphone running between holds, on by default,
-  because starting it takes about a quarter of a second and would cut off the first word).
+- **Settings.** `HearingSettings`, stored under `flyhigh.hearing.`: `mode` (`open` by
+  default, so a spoken command starts with no click (FLY-67); or `pushToTalk`),
+  `pauseSeconds`, `carryOnSeconds`, `language`, `engine`, `keepsMicrophoneOpen` (push to
+  talk: keep the microphone running between holds, on by default, because starting it takes
+  about a quarter of a second and would cut off the first word).
 - **Raw audio.** `Listener.audio()` gives the same microphone stream as 16 kHz chunks, for an
   engine that takes audio instead of text.
 - **When speech starts and ends.** `Listener.speech()` gives the endpointer's own decisions as
@@ -1873,6 +2024,7 @@ was measured in the guest and is not a speed number.
 | `loop-permission-prompt` | A real permission prompt (the camera alert) comes in the middle of a typed task, while the stand-in model holds its last line: the command bar says macOS asks, with the prompt's own first line; no click or key reaches the fixture or the prompt and the model is not asked while it is up; once its process is ended the model is asked again with a new frame and the note that the user answered, and the task finishes. A second task holds shift when the prompt comes and is stopped with Cancel: shift is let go, nothing is clicked and the model is asked nothing more. Each failure names its part |
 | `loop-question-due` | With macOS's screen recording question falling due while FlyHigh runs, a task typed with spaces stays in the command bar letter for letter, with no alert and no System Settings; once sent, macOS asks before FlyHigh acts and nothing reaches the fixture; once answered, the task is carried out and FlyHigh notes that macOS asked (FLY-57) |
 | `loop-spoken-bench` | Spoken tasks on the always-listening engine: a request recorded with the system voice is played to Hearing in place of the microphone, Hearing's sound and speech marks reach the engine through the loop, and the loop carries out its reply on the fixture with the hands acting for real; five tasks with a stand-in model, all finished, with `speech_end_to_first_action_ms` measured. Sound only, since the guest cannot turn speech into text ("What the virtual Mac cannot do"). With `FLYHIGH_LIVE=1` also GPT-Realtime-2.1, three spoken tasks |
+| `loop-spoken-queue` | Three spoken commands in a row, from one recording played to Hearing in place of the microphone, each started by the loop as soon as Hearing found its end, with no click, and carried out on the fixture in the order said, on both engines with the stand-in: the fixture reports "apple", "banana" and "cherry" submitted in that order, two runs each. Once with each command done before the next is said, once with the stand-in slowed to four seconds a reply so the second and third wait their turn. The words of each request are given from the script when its speech ends (`--known-words`), since the guest cannot turn speech into text. With `FLYHIGH_LIVE=1`, instead, GPT-6.1 Terra and GPT-Realtime-2.1, two runs each |
 | `loop-typed-task` | A task typed into FlyHigh's command bar on the guest's keyboard is carried out on the fixture, sharing the whole screen: the fixture reports Submit pressed with the task's words, the bar says done, and the pictures FlyHigh sent show the menu bar. The model is `flyhigh-scripted-model`, a stand-in Chat Completions server, which keeps each picture (`frame-N.jpg`). The task is recorded as `task.mov` |
 | `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
 | `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back. With the fixture behind TextEdit, a password and a shortcut with text typed for it arrive in the fixture and never show in TextEdit |
@@ -1907,9 +2059,11 @@ No step is marked as a known failure since 18 December 2026.
   for Screen Recording, Accessibility or the microphone in a window.
 - **The microphone, a second display, a trackpad.** The guest has none
   ("What the virtual Mac cannot do"). A spoken task is checked in the guest only with sound
-  played from a file to Hearing (`loop-spoken-bench`): the real microphone, its echo
-  cancellation while the Mac plays sound, a person's own voice and accent, "stop" said over
-  FlyHigh at work, and the indicator going out when the task ends need a person at a Mac.
+  played from a file to Hearing (`loop-spoken-bench`, `loop-spoken-queue`): the real
+  microphone, its echo cancellation while the Mac plays sound, a person's own voice and
+  accent, the pauses a person makes between commands and inside a sentence, "stop" and "no"
+  said over FlyHigh at work, and the indicator going out when listening ends need a person at
+  a Mac.
 - **How it looks.** A check brings pictures back; whether the icon, the glyph and the command
   bar look right is for a person to say.
 
@@ -1975,7 +2129,7 @@ No step is marked as a known failure since 18 December 2026.
 | Speed numbers | The guest has no hardware JPEG encoder: a still takes 13.5 ms there against 1.3 ms here (capture bench in the guest, 17 December 2026; it still captures 60 frames a second) | None. Quote speed only from a real Mac |
 | The benches' numbers | The speed bench, the Hands bench and the capture bench run in the guest (`speed-bench`, `hands-bench`), and pass or fail there; what they print is slower than a real Mac and uneven from run to run | None. They prove the benches run |
 | The microphone | The guest is started with `--no-audio` and has an output that goes nowhere and no input. With audio on, Tart joins the guest to this Mac's own microphone and speakers (`Sources/tart/VM.swift`) | Feed `Hearing` recorded audio. A loopback sound driver in the guest: not tried |
-| Speech to text | The guest has no speech model, and fetching one fails: `SpeechLanguages.download` gave "Cannot check the download status, flyhigh-bench is not subscribed to transcription.en", also after `AssetInventory.reserve(locale:)` (macOS 26.6.2, 18 December 2026). Not tried from FlyHigh.app itself | `loop-spoken-bench` runs the always-listening engine on the sound and the speech marks alone (`--sound-only`); the turn-based engine's spoken path and "stop" said aloud are checked by the tests and on a real Mac |
+| Speech to text | The guest has no speech model, and fetching one fails: `SpeechLanguages.download` gave "Cannot check the download status, flyhigh-bench is not subscribed to transcription.en", also after `AssetInventory.reserve(locale:)` (macOS 26.6.2, 18 December 2026). Not tried from FlyHigh.app itself | `loop-spoken-bench` runs the always-listening engine on the sound and the speech marks alone (`--sound-only`); `loop-spoken-queue` gives each request's words from the script when Hearing says its speech ended (`--known-words`); the turn-based engine's spoken path with real words and "stop" said aloud are checked by the tests and on a real Mac |
 | A global shortcut pressed by posted keys, as a user's Mac would treat them | In the guest, keys posted by a process that holds the Accessibility grant do fire global shortcuts (`posted-shortcut`), but System Integrity Protection is off there, and unsigned tools on a real Mac were refused ("What we learnt") | `guest_keys`, which presses the virtual keyboard from outside, for what a person presses |
 | More than one display | Tart gives a guest exactly one (`Sources/tart/Platform/Darwin.swift`) | None with Tart |
 | Real pointer feel: acceleration, gestures, Force Touch | A guest with no window has nobody at a trackpad; posted events carry exact positions | None needed for what FlyHigh posts |

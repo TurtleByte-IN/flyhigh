@@ -10,7 +10,7 @@ public final class RealEars: Ears {
     private let settings: @Sendable () -> HearingSettings
     /// The settings of the listening under way, so `listenOpenly()` can change only the mode.
     private let current: Mutex<HearingSettings>
-    private let transcribes: Bool
+    public let transcribes: Bool
 
     /// - Parameters:
     ///   - settings: read each time listening starts, so a change in Settings counts from the
@@ -37,6 +37,10 @@ public final class RealEars: Ears {
 
     public var pushToTalk: Bool {
         get async { settings().mode == .pushToTalk }
+    }
+
+    public var carryOnSeconds: Double {
+        current.withLock { $0.carryOnSeconds }
     }
 
     public func hear(audio: Bool) -> AsyncThrowingStream<Heard, any Error> {

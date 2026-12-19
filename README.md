@@ -67,10 +67,14 @@ opens again. A task's answer appears only in the command bar, even with **On-scr
 off. The result, or a failure you can only read, goes away after five seconds unless you
 dismiss it sooner. A failure you must fix, such as a missing key, stays until you fix or dismiss it.
 
-In the voice queue, **Up next** lists commands in the order you said them. **Queued** marks
-a new command; **Updated** means you changed the running one. **Still listening** means
-you can speak again. Stop clears the list. A **Send** or **Cancel** question has no timer:
-review the draft in the destination app, not in the bar.
+Spoken commands start as soon as you stop speaking, with no click, and FlyHigh keeps
+listening: say the next one while the first runs and it waits its turn. Start with "No, …" to
+change the one that runs; say "stop" to stop it and clear the rest. FlyHigh stops listening 15
+seconds after the last command, or when you press Stop. In the voice queue, **Up next** lists
+commands in the order you said them. **Queued** marks a new command; **Updated** means you
+changed the running one. **Still listening** means you can speak again. Stop clears the list.
+A **Send** or **Cancel** question has no timer: review the draft in the destination app, not
+in the bar. When FlyHigh waits before a step, saying "yes" or "no" answers it.
 
 FlyHigh includes a small helper that keeps the shortcut working after you quit FlyHigh:
 pressing it opens FlyHigh again. The helper is off until you switch it on, does nothing but

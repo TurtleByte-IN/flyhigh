@@ -191,9 +191,11 @@ extension SpeechListener {
 }
 
 extension HearingSettings {
-    static var open: HearingSettings {
+    static var open: HearingSettings { HearingSettings() }
+
+    static var pushToTalk: HearingSettings {
         var settings = HearingSettings()
-        settings.mode = .open
+        settings.mode = .pushToTalk
         return settings
     }
 }

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# In the guest: three spoken commands in a row, played from one recording made with the system
+# voice (the guest has no microphone), each started by the loop as soon as it has been said, with
+# no click, and carried out on the fixture in the order said; the hands act for real. Each run
+# checks that the fixture saw "apple", "banana" and "cherry" submitted, in that order.
+#
+# Twice per engine, with the stand-in: answering at once, so each command has finished before the
+# next is said; and taking four seconds per reply, so the second and third are said while the
+# first still runs, and wait their turn. With FLYHIGH_LIVE=1, instead, GPT-6.1 Terra and
+# GPT-Realtime-2.1, two runs each, with their key from Doppler as in loop-real-model: both in
+# one check would pass the five minutes a check may take.
+#
+# Speech to text cannot run in the guest (AGENTS.md, "What the virtual Mac cannot do"). So the
+# requests' words are given from the script the moment Hearing says each one's speech ended
+# (--known-words): the recording, the end of each command, the queue, the rules and the hands are
+# real, the transcriber is not. The numbers are the guest's and are not quoted as FlyHigh's speed.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+trap 'guest /usr/bin/pkill -f flyhigh-fixture || true' EXIT
+
+if [ "${FLYHIGH_LIVE:-}" = 1 ]; then
+	command -v doppler >/dev/null || fail "doppler is not installed: the keys are in Doppler"
+	for model in terra realtime; do
+		echo "== $model, three commands in a row"
+		# shellcheck disable=SC2016
+		doppler run --project flyhigh --config prd -- /bin/bash -c 'printf "%s\n" "$OPENAI_API_KEY"' |
+			tart exec -i "$VM" /bin/bash -c "read -r OPENAI_API_KEY; export OPENAI_API_KEY; \
+				exec '$GUEST_BUILD/flyhigh-bench' loop --commands --known-words --model $model --runs 2 --warmups 0 \
+				--trace --output '$GUEST_RESULTS/queue-$model.json'" |
+			tee "$RESULTS/table-$model.txt"
+	done
+	exit 0
+fi
+
+for engine in turn live; do
+	live_flag=""
+	[ "$engine" = live ] && live_flag=--live-stand-in
+	echo "== $engine, each command done before the next"
+	# shellcheck disable=SC2086
+	guest "$GUEST_BUILD/flyhigh-bench" loop --commands --known-words $live_flag --runs 2 --warmups 0 \
+		--output "$GUEST_RESULTS/queue-$engine.json" | tee "$RESULTS/table-$engine.txt"
+	echo "== $engine, the next commands said while the first runs"
+	# shellcheck disable=SC2086
+	guest "$GUEST_BUILD/flyhigh-bench" loop --commands --known-words $live_flag --first-token-ms 4000 --runs 2 --warmups 0 \
+		--output "$GUEST_RESULTS/queue-$engine-waiting.json" | tee "$RESULTS/table-$engine-waiting.txt"
+done
+echo "The real models were skipped: they bill our key. Run with FLYHIGH_LIVE=1."

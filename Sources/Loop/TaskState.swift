@@ -15,7 +15,7 @@ public enum TaskState: Sendable, Equatable {
     case pausing(reason: String, until: Instant)
     /// FlyHigh is about to send a message it wrote where the user asked, and waits for the
     /// user's yes: `confirmNow()`, or yes said aloud. There is no deadline: it never sends by
-    /// itself. Cancel ends the task and no said aloud (`declineSend()`) refuses the send; either
+    /// itself. Cancel ends the task and no said aloud (`declineNow()`) refuses the send; either
     /// way the draft stays where it was written, unsent.
     case askingToSend
     /// macOS asks for a permission. FlyHigh does not answer it and does nothing until the user

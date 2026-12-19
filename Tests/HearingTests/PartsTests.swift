@@ -105,7 +105,7 @@ import Testing
     @Test func eachFieldIsStoredUnderTheModulesPrefix() {
         let store = emptyStore()
         var settings = HearingSettings()
-        settings.mode = .open
+        settings.mode = .pushToTalk
         settings.pauseSeconds = 0.9
         settings.carryOnSeconds = 3
         settings.language = "en-GB"
@@ -113,7 +113,7 @@ import Testing
         settings.keepsMicrophoneOpen = false
         settings.save(to: store)
 
-        #expect(store.string(forKey: "flyhigh.hearing.mode") == "open")
+        #expect(store.string(forKey: "flyhigh.hearing.mode") == "pushToTalk")
         #expect(store.double(forKey: "flyhigh.hearing.pauseSeconds") == 0.9)
         #expect(store.string(forKey: "flyhigh.hearing.language") == "en-GB")
         #expect(HearingSettings.load(from: store) == settings)

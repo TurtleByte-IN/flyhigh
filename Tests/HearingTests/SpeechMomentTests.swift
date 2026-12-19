@@ -64,7 +64,7 @@ import Testing
     @Test func aRecordingHeldWithTheTalkKeyStartsAndEndsWithItsSpeech() async throws {
         let url = Samples.folder.appending(path: Samples.phrases.keys.sorted()[0])
         let bounds = try Self.bounds(of: AudioFileSource.samples(of: url))
-        var settings = HearingSettings()
+        var settings = HearingSettings.pushToTalk
         settings.keepsMicrophoneOpen = false
         // No trailing silence: the file runs out while the key is still held.
         let source = AudioFileSource(url: url, realTime: false, leadingSilence: 0.5)
@@ -124,7 +124,7 @@ import Testing
 
     @Test func pushToTalkGivesMomentsOnlyWhileTheKeyIsHeld() async throws {
         let source = ScriptedSource()
-        let listener = SpeechListener.scripted(source, HearingSettings())
+        let listener = SpeechListener.scripted(source, .pushToTalk)
         var moments = await listener.speech().makeAsyncIterator()
         await source.waitUntilHeard()
 
