@@ -546,8 +546,10 @@ On a Mac17,8, macOS 27.2.1, 18 December 2026, `--dry`, 20 tasks, milliseconds:
 
 - Before, the turn first asked macOS whether Screen Recording was granted and which prompts
   were on screen, and only then took its frame: `gate_ms` was 16.5 (p50, same Mac, same day),
-  13 ms of it the Screen Recording question alone. Its loss is now read from the stream,
-  which stops, and the prompt check runs beside the frame. The bench without `prepare()`
+  13 ms of it the Screen Recording question alone. That question also answers the same for
+  the whole life of the process ("Permissions"). The permissions are now read from the window
+  list and the process's own Accessibility answer, beside the frame with the prompt check.
+  The bench without `prepare()`
   measured `turn_to_first_action_ms` 35.5 before that change, and 34.0 and 36.8 in two runs
   after it: there the first frame of a new stream (about 30 ms) is the larger cost, and
   `prepare()` takes it off the turn.
@@ -710,6 +712,28 @@ real Mac ("The engine bench"). `--trace` prints every line run and every state o
   first use when setup's optional Allow was skipped (FLY-56). Not checked: whether Hands'
   listen-only event taps bring an Input Monitoring question when only Accessibility is
   granted; the guest grants listening to events in advance.
+- Each state is read so that it follows System Settings while FlyHigh runs (FLY-59). Setup's
+  Allow access step reads all three every 350 ms while it is shown, and when FlyHigh comes to
+  the front; a task reads Screen Recording and Accessibility at every turn and ends, saying
+  which, when one is gone. What macOS tells a running app, measured in the virtual Mac
+  (macOS 26.6.2, 18 December 2026) with FlyHigh's switches in System Settings, `tccutil reset`
+  and grants written into macOS's database, while FlyHigh, or a probe signed as FlyHigh, ran:
+
+  |Permission|What changes at once|What does not|How FlyHigh reads it|
+  |---|---|---|---|
+  |Screen Recording|The window list: other apps' windows lose their names, and get them back|`CGPreflightScreenCaptureAccess` keeps its first answer for the life of the process. A running stream does not stop: its frames stop coming|Whether another app's window has a name; only the Dock's and the window server's are named without the permission. When the list holds no other app's window, the preflight answer|
+  |Accessibility|`AXIsProcessTrusted`, once the notification `com.apple.accessibility.api` reaches the process, which System Settings posts when its switch changes; calls into other apps follow it|Without that notification, nothing: a process that had the grant kept it|`AXIsProcessTrusted`|
+  |Microphone|`AVAudioApplication.recordPermission`, both ways through System Settings' switch, and when the grant is removed|`AVCaptureDevice.authorizationStatus` kept saying granted. A grant written into the database reached a new process only|`AVAudioApplication.recordPermission`|
+
+- The check `permission-state` holds all of this for the app itself.
+- Switching Screen Recording off in System Settings, macOS offers to quit FlyHigh: "“FlyHigh”
+  will be able to record the contents of your screen until it is quit", with Quit & Reopen
+  and Later. FlyHigh does not wait for that: its row says Not allowed, and a task stops.
+- Screen Recording given back to a FlyHigh that started without it: the window list shows the
+  names again once macOS announces the change, so the row says Allowed, and setup asks for the
+  restart that recording needs.
+- `SCShareableContent` is no way to read the state: without the permission, asking it makes
+  macOS show its Screen Recording prompt.
 - The microphone also needs the `com.apple.security.device.audio-input` entitlement
   (`App/FlyHigh.entitlements`), because the app runs with the hardened runtime, and the
   `NSMicrophoneUsageDescription` text in `App/Info.plist`.
@@ -1802,6 +1826,7 @@ was measured in the guest and is not a speed number.
 | `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back. With the fixture behind TextEdit, a password and a shortcut with text typed for it arrive in the fixture and never show in TextEdit |
 | `permission-notifications` | A click is allowed on a posted notification and refused on the question whether an app may notify and on the background-activity notice |
 | `permission-prompts` | Sixteen permission prompts and the first opening of a downloaded app are raised, and for each: the watch names the expected process, its words are read, every action is refused, it stays unanswered, and nothing is reported once it is gone |
+| `permission-state` | With setup open, each permission taken away while FlyHigh runs turns its row to Not allowed within 5 seconds, and Screen Recording and Accessibility given back turn it to Allowed, without a restart. A task kept waiting by the stand-in model stops when Screen Recording or Accessibility is taken away, the bar says which, and the model is asked nothing more. Every grant is put back at the end |
 | `permissions` | A new build keeps the Screen Recording and Accessibility grants of the guest |
 | `posted-shortcut` | Keys posted with FlyHigh's signed identity fire another app's global shortcut, FlyHigh's own Control+Space and the system's Spotlight (FLY-4) |
 | `practice-tasks` | Setup is clicked through to its practice step with a local model and no key, and both practice tasks are carried out by the task loop: the sample Reminders shows “Order prints” ticked and setup offers Finish, the sample Mail holds the thank-you. Each reply of `flyhigh-scripted-model` also holds a line that would reach outside the sample (open TextEdit, Command-Q): TextEdit never opens and FlyHigh keeps running. Pictures light and dark; the Reminders task is recorded as `practice.mov` |
@@ -2270,3 +2295,14 @@ by git and must never be committed or published.
 - GPT-Realtime-2.1 carried out a spoken task through the loop on the first try, with the live
   map and a frame sent as the user began to speak, and its reply to the speech run as the
   task's first turn (guest, 18 December 2026, three of three).
+- In the guest, `tccutil reset Accessibility` while the app runs is undone at once: the grant
+  is back in macOS's database before the next read. `tccutil reset` of Screen Recording and
+  the microphone stays. Guest, macOS 26.6.2, 18 December 2026 (FLY-59).
+- System Settings' switches for Screen Recording and Accessibility ask for the user's password;
+  the microphone's does not. The switch shows its new value before the password is typed, and
+  the password window takes keys only while System Settings is in front. Read whether a change
+  went through in macOS's database, not from the switch. Same guest and date.
+- A grant written straight into macOS's database, with its permission service (`tccd`) made to
+  read it again, reached the window server once `com.apple.tcc.access.changed` was posted
+  (`notifyutil -p`), and never reached a running process's microphone answer. The name is one
+  `tccd` holds (macOS 27.2.1). Same guest and date.

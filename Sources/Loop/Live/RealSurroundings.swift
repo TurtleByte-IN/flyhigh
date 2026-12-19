@@ -1,4 +1,5 @@
 import AppKit
+import Capture
 import CoreGraphics
 import Hands
 import Safety
@@ -74,10 +75,14 @@ public struct RealSurroundings: Surroundings {
         }
     }
 
-    /// Accessibility only. Asking macOS whether Screen Recording is granted costs about 13 ms a
-    /// call (Mac17,8, macOS 27.2.1), and its loss needs no asking: ScreenCaptureKit stops the
-    /// stream, and `ScreenEyes` reports that as `.notPermitted`.
+    /// Both permissions, read each turn while the frame is taken. Screen Recording from the
+    /// window list (about 1 ms): its loss stops no stream, the frames just stop coming, and the
+    /// last picture would otherwise go on being sent. Accessibility as this process sees it,
+    /// which follows System Settings once macOS tells the process of the change.
     public func missingPermissions() -> [Permission] {
-        AccessibilityPermission.isGranted ? [] : [.accessibility]
+        var missing: [Permission] = []
+        if !ScreenRecordingPermission.isGranted { missing.append(.screenRecording) }
+        if !AccessibilityPermission.isGranted { missing.append(.accessibility) }
+        return missing
     }
 }
