@@ -11,9 +11,9 @@ map, the clock, what ran), and gives its answer in a form that holds command lin
 
 | Service | Can it drive the grammar? | How | Built |
 |---|---|---|---|
-| OpenAI GPT-Realtime-2.1 | Yes, fully | It can answer in text instead of speech, streamed, so lines run as they arrive | Yes, and checked against the service |
+| OpenAI GPT-Realtime-2.1 | Yes, fully | It can answer in text instead of speech, streamed, so lines run as they arrive | Yes, checked against the service; offered first |
 | OpenAI GPT-Realtime-2.1 mini | The API allows it; the model does not manage | The same API, but it did not keep to the grammar | Works as a setting, not offered |
-| Google Gemini Live 1 | Yes, with limits | It can only speak, so the lines come as the argument of one function call, whole. It writes coordinates on a scale of 0 to 1000 | Yes, checked against the service; not offered |
+| Google Gemini Live 1 | Yes, with limits | It can only speak, so the lines come as the argument of one function call, whole. It writes coordinates on a scale of 0 to 1000 | Yes, checked against the service; offered, labelled Experimental |
 | OpenAI GPT-Live-1.1 | No | It takes no picture and hands every task to a second model | No |
 | Google Gemini Live Duplex 1 | No | It takes no text during a session, and Google says not to leave it on | No |
 
@@ -141,7 +141,8 @@ the service's own detection, so the service's is the default. The numbers are in
   `doneopen NAME "Safari"`. It is left out of the models offered.
 - **Gemini Live 1** passes the live check, typed and spoken, with both kinds of speech
   detection, and was the fastest in the bench (955 ms from the end of speech to the first
-  command with push to talk). Two things stand against offering it yet:
+  command with push to talk). It is offered, labelled Experimental (Tilak, 20 December 2026,
+  FLY-47), for what follows:
   - Its coordinates are on a scale of 0 to 1000 across and down, not in frame pixels, also
     when told to use pixels: `click 500,500` for a button at 400,250 in an 800 by 500 frame,
     and `click 170,819` for one at 160,410. This no longer stands against it: the model's

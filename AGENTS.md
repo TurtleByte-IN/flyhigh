@@ -606,7 +606,7 @@ on while it runs, so the person keeps talking.
   2 again with a note telling it the command would wait (virtual Mac, 18 December 2026,
   `loop-spoken-queue` with `FLYHIGH_LIVE=1`). One engine for the whole listening: the one
   `listen()` opened, closed when listening ends. `LiveEngine` is the real
-  `ListeningEngine`; Gemini Live 1 stays not offered.
+  `ListeningEngine`; Gemini Live 1 is offered as experimental ("The always-listening engine").
 - **"Stop" said aloud** stops the running task at once and drops the commands waiting
   (`StopReason.spoken`), heard in any phrase, partial or final, wherever it stands among
   other words (`Safety.SpokenStop`). Listening goes on for the next command. Only words said
@@ -1727,13 +1727,23 @@ services it can drive, which it cannot and why, their prices and the cost of an 
   the last speech, reply or result, and keeps the half second before `speechStarted`, so a
   request keeps its first word. The connection stays open meanwhile, which neither vendor
   charges for, so the default costs no speed. `always` sends everything.
-- **Settings** are `LiveSettings`, the `live` field of `ModelSettings`. The one model offered
-  first is GPT-Realtime-2.1 (`ModelChoice.suggestedLive`). The other two run when set by hand
-  and are not offered: GPT-Realtime-2.1 mini did not keep to the grammar. Gemini Live 1 states
-  its scale of 0 to 1000 now, but some of its lines are not the grammar's and it misheard a
-  one-word request (`docs/research/live-services.md`). GPT-Realtime-2.1 names a control of
-  the live map by its `#ID` every time, but clicks beside one it can only see in the picture
-  about 7 times in 8 ("The aim bench").
+- **Settings** are `LiveSettings`, the `live` field of `ModelSettings`. The model picker
+  (`ModelsView`, shared by setup and Settings, its list from `Models.offered`) lists the
+  always-listening models after the turn-based ones, each on a key only: GPT-Realtime-2.1
+  first (`ModelChoice.suggestedLive`), then Gemini Live 1, labelled Experimental
+  (`ModelChoice.experimentalLive`; Tilak, 20 December 2026, FLY-46 and FLY-47).
+  - GPT-Realtime-2.1 aims well at the controls the app lists, and often misses what it can
+    only see in the picture: it named the listed control by its `#ID` 48 times of 48, and hit
+    8 of 48 buttons it could only see, typically about 60 pixels off ("The aim bench"). It is
+    offered as it is, with no rule against its clicks by picture.
+  - Gemini Live 1 is the fastest spoken route with the talk key, under a second from the end
+    of speech to the first command ("The engine bench"), and experimental because of what goes
+    wrong: some of its action lines are not the grammar's (`click 670, 962`, `open -a
+    Finder`), which fail and are told to the model; 19 of 36 of its drawing lines were not the
+    grammar's either (FLY-89); the width of a lying line can be up to 1.8 times off on a 16:9
+    screen ("The scale a model writes in"); and with the talk key it heard "Stop" as "star".
+  - GPT-Realtime-2.1 mini runs when set by hand and is not offered: it did not keep to the
+    grammar (`docs/research/live-services.md`).
 - **GPT-Realtime-2.1 sees a smaller picture than it is sent.** It shrinks an image until its
   short side is 512 pixels and answers in the pixels of the shrunk picture, so a frame is
   captured that small for it (`FrameLimits`, "What we learnt"). Its picture is then a third of
@@ -1804,7 +1814,8 @@ Milliseconds from the last sound:
 - **So the default stays the turn-based engine with Terra.** On OpenAI the live engine gains
   no time and cost about 2.7 times as much per request: $0.312 for its 36 measured requests
   ($0.0087 each) against $0.076 for the turn-based engine's 24 ($0.0032 each), by the engines'
-  own estimates. On Gemini it gains time, but its commands cannot be trusted yet.
+  own estimates. On Gemini it gains time, but some of its lines are not the grammar's, so
+  Gemini Live 1 is offered labelled Experimental ("Settings" under "The always-listening engine").
 - With 12 runs a way, a p95 is the slowest run. One Realtime reply clicked at 1400,860 in the
   1280 by 720 frame.
 
@@ -2201,6 +2212,7 @@ was measured in the guest and is not a speed number.
 | `loop-spoken-bench` | Spoken tasks on the always-listening engine: a request recorded with the system voice is played to Hearing in place of the microphone, Hearing's sound and speech marks reach the engine through the loop, and the loop carries out its reply on the fixture with the hands acting for real; five tasks with a stand-in model, all finished, with `speech_end_to_first_action_ms` measured. Sound only, since the guest cannot turn speech into text ("What the virtual Mac cannot do"). With `FLYHIGH_LIVE=1` also GPT-Realtime-2.1, three spoken tasks |
 | `loop-spoken-queue` | Three spoken commands in a row, from one recording played to Hearing in place of the microphone, each started by the loop as soon as Hearing found its end, with no click, and carried out on the fixture in the order said, on both engines with the stand-in: the fixture reports "apple", "banana" and "cherry" submitted in that order, two runs each. Once with each command done before the next is said, once with the stand-in slowed to four seconds a reply so the second and third wait their turn. The words of each request are given from the script when its speech ends (`--known-words`), since the guest cannot turn speech into text. With `FLYHIGH_LIVE=1`, instead, GPT-6.1 Terra and GPT-Realtime-2.1, two runs each |
 | `loop-typed-task` | A task typed into FlyHigh's command bar on the guest's keyboard is carried out on the fixture, sharing the whole screen: the fixture reports Submit pressed with the task's words, the bar says done, and the pictures FlyHigh sent show the menu bar. The model is `flyhigh-scripted-model`, a stand-in Chat Completions server, which keeps each picture (`frame-N.jpg`). The task is recorded as `task.mov` |
+| `model-picker` | Settings' model picker lists GPT-Realtime-2.1 after the turn-based models and Gemini Live 1 after it, as "Google · Gemini Live 1 (Experimental)"; chosen, Gemini Live 1 is saved as the always-listening engine on Google and "Experimental" shows under the picker. Pictures: `picker-open`, `gemini-live-light`, `gemini-live-dark` |
 | `overlay` | The pointer overlay's preview appears in each of its looks (light, dark, small, text, background, indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs |
 | `password-field` | The map marks a password field secure, Safety pauses before typing into it, the text arrives whole with secure input on, and no other program can read it back. With the fixture behind TextEdit, a password and a shortcut with text typed for it arrive in the fixture and never show in TextEdit |
 | `permission-notifications` | A click is allowed on a posted notification and refused on the question whether an app may notify and on the background-activity notice |

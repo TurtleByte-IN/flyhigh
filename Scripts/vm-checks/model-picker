@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# The model picker of FlyHigh's Settings offers both always-listening models (FLY-46, FLY-47):
+# GPT-Realtime-2.1 after the turn-based models, then Gemini Live 1 labelled Experimental. Chosen,
+# Gemini Live 1 is saved as the always-listening engine on Google, and the label shows under the
+# picker. Pictures: the open menu, and the choice made, light and dark.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+domain=in.turtlebyte.flyhigh
+appearance() { guest /usr/bin/osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1" >/dev/null; }
+cleanup() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to key code 53' >/dev/null 2>&1 || true
+	guest_quit FlyHigh
+	guest_sh "for key in flyhigh.model.settings flyhigh.app.setupComplete; do defaults delete $domain \$key >/dev/null 2>&1; done; true"
+	appearance false || true
+}
+trap cleanup EXIT
+
+# Every element of FlyHigh's windows and open menus with this role, as "name" lines. SwiftUI puts
+# a menu's items under the button that opened it.
+named() {
+	guest /usr/bin/osascript -l JavaScript -e "
+		const found = []
+		const process = Application('System Events').processes.byName('FlyHigh')
+		for (const win of process.windows()) {
+			for (const item of win.entireContents()) {
+				try {
+					if (item.role() !== '$1') continue
+					const name = item.title() || item.name() || item.description() || item.value()
+					if (name) found.push(String(name))
+				} catch (error) {}
+			}
+		}
+		found.join('\n')"
+}
+# Performs an action of the element of FlyHigh's windows with this role and, when given, name.
+act() {
+	guest /usr/bin/osascript -l JavaScript -e "
+		const process = Application('System Events').processes.byName('FlyHigh')
+		let done = false
+		for (const win of process.windows()) {
+			for (const item of win.entireContents()) {
+				try {
+					if (item.role() !== '$2') continue
+					if ('${3:-}' && item.title() !== '${3:-}' && item.name() !== '${3:-}') continue
+					item.actions.byName('$1').perform()
+					done = true
+					break
+				} catch (error) {}
+			}
+			if (done) break
+		}
+		if (!done) throw new Error('not found')" >/dev/null
+}
+# The picker is the window's one menu button; its label is not readable through System Events.
+# Showing its menu returns only once the menu closes, so it runs in the background.
+has_picker() {
+	guest /usr/bin/osascript -l JavaScript -e "
+		if (!Application('System Events').processes.byName('FlyHigh').windows[0].entireContents()
+			.some(e => e.role() === 'AXMenuButton')) throw new Error('none')" >/dev/null
+}
+open_picker() { act AXShowMenu AXMenuButton & }
+menu_lists() { named AXMenuItem | grep -qxF 'Google · Gemini Live 1 (Experimental)'; }
+# The saved model settings as JSON. `defaults read` shortens long data, so the export is read.
+settings_json() {
+	guest /usr/bin/defaults export "$domain" - |
+		awk '/<key>flyhigh.model.settings<\/key>/ { found = 1; next } found && /<data>/ { reading = 1; next }
+			reading && /<\/data>/ { exit } reading { gsub(/[ \t]/, ""); printf "%s", $0 }' | base64 -d
+}
+saved() {
+	settings_json | jq -e '.choice == {"provider": "google", "model": "gemini-live-1", "engine": "alwaysListening"}' >/dev/null
+}
+labelled() { named AXStaticText | grep -qxF 'Experimental'; }
+
+guest /usr/bin/defaults write "$domain" flyhigh.app.setupComplete -bool true
+guest /usr/bin/defaults delete "$domain" flyhigh.model.settings >/dev/null 2>&1 || true
+appearance false
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail 'FlyHigh did not start'
+open_settings() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to tell process "FlyHigh"' \
+		-e 'click menu bar item 1 of menu bar 2' \
+		-e 'click menu item "Settings…" of menu 1 of menu bar item 1 of menu bar 2' -e 'end tell' >/dev/null
+}
+within 10 open_settings || fail 'could not open Settings'
+within 10 has_picker || fail 'Settings shows no model picker'
+open_picker
+within 5 menu_lists || { guest_screenshot at-menu; named AXMenuItem; fail 'the picker does not list Gemini Live 1 as Experimental'; }
+items=$(named AXMenuItem)
+echo "The picker lists:"
+echo "$items"
+order=$(grep -nxF -e 'Google · Gemini 4 Hydrogen' -e 'OpenAI · GPT-Realtime-2.1' -e 'Google · Gemini Live 1 (Experimental)' <<<"$items" | cut -d: -f2-)
+[ "$order" = $'Google · Gemini 4 Hydrogen\nOpenAI · GPT-Realtime-2.1\nGoogle · Gemini Live 1 (Experimental)' ] ||
+	fail "the always-listening models are not listed after the turn-based ones, Realtime first: $order"
+guest_screenshot picker-open
+labelled && fail 'Experimental shows while GPT-6.1 Terra is chosen'
+
+within 5 act AXPress AXMenuItem 'Google · Gemini Live 1 (Experimental)' || fail 'could not choose Gemini Live 1'
+wait
+within 5 saved || { settings_json || true; fail 'Gemini Live 1 was not saved as the always-listening engine'; }
+within 5 labelled || fail 'Experimental does not show under the picker'
+guest_screenshot gemini-live-light
+appearance true
+guest_screenshot gemini-live-dark
+echo "Gemini Live 1 is offered after GPT-Realtime-2.1, labelled Experimental, and saved when chosen."
