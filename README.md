@@ -57,8 +57,10 @@ Press Control+Space by default to show the command bar, ready for typing. It wid
 as you type, wraps longer requests and scrolls after eight lines. Shift+Return inserts a line
 break. Return submits the request, and FlyHigh starts on it at once in the app in front. The
 bar shows what it does, counts down before a risky step (press Now to go ahead, Cancel to
-stop), and says why when it stops. Moving or typing yourself hands the task back to you;
-**Resume** in the bar or the feather menu carries on. Escape twice stops everything.
+stop), and says why when it stops. A message it writes goes into the app you named, unsent:
+FlyHigh asks first and sends only when you press **Send** or say yes, with no countdown;
+Cancel or a spoken no leaves the draft where it is. Moving or typing yourself hands the task
+back to you; **Resume** in the bar or the feather menu carries on. Escape twice stops everything.
 The bar is there only while you use it. Escape empties the field, and closes the bar once
 the field is empty; a click elsewhere closes it too, and what you typed is there when it
 opens again. A task's answer appears only in the command bar, even with **On-screen notes**

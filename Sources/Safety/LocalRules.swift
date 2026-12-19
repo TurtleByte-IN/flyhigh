@@ -21,7 +21,13 @@ public struct LocalRules: SafetyRules {
         if let reason = offLimitsReason(action) { return .refuse(reason: reason) }
         if let danger = dangerousText(action) { return .refuse(reason: danger.reason) }
         if let pause = pause(for: action) {
-            return .confirm(reason: Self.reason(for: pause), milliseconds: settings.pauseMilliseconds)
+            guard pause == .sending else {
+                return .confirm(reason: Self.reason(for: pause), milliseconds: settings.pauseMilliseconds)
+            }
+            // Typed text sends only through its line break, in an app where Return sends: the
+            // message would go out with the text, before anyone could see the draft.
+            if action.kind == .typeText { return .refuse(reason: Self.lineBreakSendsReason) }
+            return .askToSend(reason: Self.reason(for: pause))
         }
         return .allow
     }
@@ -155,9 +161,12 @@ public struct LocalRules: SafetyRules {
 
     // MARK: The five pauses
 
+    static let lineBreakSendsReason =
+        "In this app a line break sends the message. Type the message without line breaks; FlyHigh asks the user before it is sent."
+
     static func reason(for pause: SafetySettings.Pause) -> String {
         switch pause {
-        case .sending: "This looks like sending a message, so FlyHigh waits first."
+        case .sending: "This sends a message, so FlyHigh waits for your yes."
         case .deleting: "This looks like deleting something for good, so FlyHigh waits first."
         case .paying: "This looks like a payment, so FlyHigh waits first."
         case .passwordField: "This types into a password field, so FlyHigh waits first."

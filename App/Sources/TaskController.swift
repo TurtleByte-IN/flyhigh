@@ -314,6 +314,10 @@ import Loop
             // The bar counts down to the loop's deadline; the loop alone lets the action run.
             let left = max(0, until.milliseconds(since: .now))
             panel.show(.confirm(reason, ContinuousClock.now + .milliseconds(Int(left))))
+        case .askingToSend:
+            // No countdown: the loop sends only on Send or a spoken yes. The bar names no
+            // recipient: the loop cannot know one for sure, and a wrong name would be trusted.
+            panel.show(.confirmSend(to: nil))
         case .waitingForPrompt(let reason, let words):
             // The prompt's own first line, so the user knows which one to answer.
             let line = words?.split(whereSeparator: \.isNewline).first.map { String($0.prefix(80)) }

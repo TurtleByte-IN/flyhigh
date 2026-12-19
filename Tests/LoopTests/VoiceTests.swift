@@ -276,6 +276,46 @@ struct VoiceHarness {
         rest.open()
     }
 
+    /// A spoken task that drafts a message and asks before sending it.
+    private func asked(then: [[String]] = [["done"]]) async throws -> (VoiceHarness, ScriptedEngine, Instant) {
+        let engine = ScriptedEngine(lines: [["click #2", "text Thanks, Mira", "click #1"]] + then)
+        let harness = VoiceHarness(engine: engine)
+        harness.hands.state.withLock {
+            $0.map = SeenMap(version: 1, app: ScriptedSurroundings.notes, elements: [.field(2, "Message"), .button(1, "Send")])
+        }
+        try await harness.listening()
+        let began = Instant.now
+        harness.ears.hears(.phrase(text: "Write Mira a thank-you and send it", isFinal: true, request: 1, speechStart: began, speechEnd: .now))
+        try await harness.until("the question") { harness.states.last == .askingToSend }
+        return (harness, engine, began)
+    }
+
+    @Test func yesSaidAloudSendsButNotWordsBegunBeforeTheQuestion() async throws {
+        let (harness, _, began) = try await asked()
+        // Words whose speech began before the question answer nothing.
+        harness.ears.says("yes", request: 2, startedAt: began)
+        // Not yet final.
+        harness.ears.says("yes", final: false, request: 2)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(!harness.hands.ran.contains("click #1"))
+        #expect(harness.states.last == .askingToSend)
+
+        harness.ears.says("Yes, send it.", request: 2)
+
+        #expect(try await harness.ended() == .finished(summary: ""))
+        #expect(harness.hands.ran.contains("click #1"))
+    }
+
+    @Test func noSaidAloudLeavesTheDraftUnsent() async throws {
+        let (harness, engine, _) = try await asked(then: [["done Left it"]])
+
+        harness.ears.says("No, don't send it", request: 2)
+
+        #expect(try await harness.ended() == .finished(summary: "Left it"))
+        #expect(!harness.hands.ran.contains("click #1"))
+        #expect(engine.turns.withLock { $0[1] }.confirmed.contains { $0.result.contains("said no") })
+    }
+
     @Test func aMicrophoneNotAllowedSaysSoAndNoTaskStarts() async throws {
         let engine = ScriptedEngine(lines: [["done"]])
         let harness = VoiceHarness(engine: engine)

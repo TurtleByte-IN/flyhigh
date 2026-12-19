@@ -303,6 +303,9 @@ enum Drive {
                 case .confirm(let reason, _):
                     report.verdict = "confirm"
                     report.reason = reason
+                case .askToSend(let reason):
+                    report.verdict = "askToSend"
+                    report.reason = reason
                 case .refuse(let reason):
                     report.verdict = "refuse"
                     report.reason = reason

@@ -8,11 +8,15 @@ private func isRefused(_ verdict: Verdict) -> Bool {
     return false
 }
 
+/// Whether the verdict is the pause given. Sending is no timed pause: it waits for the user's yes.
 private func pauses(_ verdict: Verdict, for pause: SafetySettings.Pause, milliseconds: Int = 3000) -> Bool {
+    if pause == .sending {
+        guard case .askToSend(let reason) = verdict else { return false }
+        return reason.contains("sends a message")
+    }
     guard case .confirm(let reason, let length) = verdict else { return false }
     let words: [SafetySettings.Pause: String] = [
-        .sending: "sending", .deleting: "deleting", .paying: "payment", .passwordField: "password",
-        .closingUnsaved: "unsaved",
+        .deleting: "deleting", .paying: "payment", .passwordField: "password", .closingUnsaved: "unsaved",
     ]
     return length == milliseconds && reason.contains(words[pause]!)
 }
@@ -251,7 +255,10 @@ private func type(_ text: String, in app: String) -> ProposedAction {
     @Test func returnSendsInAMessagingApp() {
         for app in ["com.apple.MobileSMS", "com.tinyspeck.slackmacgap", "net.whatsapp.WhatsApp"] {
             #expect(pauses(rules.verdict(for: press("enter", in: app)), for: .sending))
-            #expect(pauses(rules.verdict(for: type("On my way\n", in: app)), for: .sending))
+            // Its line break would send the text with it, before anyone saw the draft.
+            #expect(rules.verdict(for: type("On my way\n", in: app)) == .refuse(
+                reason: "In this app a line break sends the message. Type the message without line breaks; FlyHigh asks the user before it is sent."
+            ))
             #expect(rules.verdict(for: type("On my way", in: app)) == .allow)
             #expect(rules.verdict(for: press("shift", "enter", in: app)) == .allow)
         }
@@ -428,10 +435,12 @@ private func type(_ text: String, in app: String) -> ProposedAction {
 
     // MARK: Settings
 
-    @Test func thePauseLengthIsTheSetting() {
+    @Test func thePauseLengthIsTheSettingAndSendingHasNone() {
         var settings = SafetySettings()
         settings.pauseMilliseconds = 5000
-        #expect(pauses(LocalRules(settings: settings).verdict(for: click("Send")), for: .sending, milliseconds: 5000))
+        let rules = LocalRules(settings: settings)
+        #expect(pauses(rules.verdict(for: click("Delete")), for: .deleting, milliseconds: 5000))
+        #expect(rules.verdict(for: click("Send")) == .askToSend(reason: "This sends a message, so FlyHigh waits for your yes."))
     }
 
     @Test func sendingAndClosingPausesCanBeTurnedOffAndTheOthersCannot() {
@@ -439,6 +448,9 @@ private func type(_ text: String, in app: String) -> ProposedAction {
         for pause in SafetySettings.Pause.allCases { settings.turn(pause, on: false) }
         let rules = LocalRules(settings: settings)
         #expect(rules.verdict(for: click("Send")) == .allow)
+        #expect(rules.verdict(for: press("enter", in: "com.apple.MobileSMS")) == .allow)
+        // With the pause off, a line break that sends is the user's choice too.
+        #expect(rules.verdict(for: type("On my way\n", in: "com.apple.MobileSMS")) == .allow)
         #expect(rules.verdict(for: press("cmd", "q", unsaved: true)) == .allow)
         #expect(pauses(rules.verdict(for: click("Delete")), for: .deleting))
         #expect(pauses(rules.verdict(for: click("Pay")), for: .paying))
@@ -450,12 +462,18 @@ private func type(_ text: String, in app: String) -> ProposedAction {
     // MARK: The model's confirm line
 
     @Test func aModelsConfirmLineCanLengthenAPauseButNeverShortenOrRemoveOne() {
-        let send = click("Send")
-        #expect(pauses(rules.verdict(for: send, modelPauseMilliseconds: 8000), for: .sending, milliseconds: 8000))
-        #expect(pauses(rules.verdict(for: send, modelPauseMilliseconds: 500), for: .sending))
-        #expect(pauses(rules.verdict(for: send, modelPauseMilliseconds: 0), for: .sending))
-        #expect(pauses(rules.verdict(for: send, modelPauseMilliseconds: -1), for: .sending))
-        #expect(pauses(rules.verdict(for: send, modelPauseMilliseconds: nil), for: .sending))
+        let delete = click("Delete")
+        #expect(pauses(rules.verdict(for: delete, modelPauseMilliseconds: 8000), for: .deleting, milliseconds: 8000))
+        #expect(pauses(rules.verdict(for: delete, modelPauseMilliseconds: 500), for: .deleting))
+        #expect(pauses(rules.verdict(for: delete, modelPauseMilliseconds: 0), for: .deleting))
+        #expect(pauses(rules.verdict(for: delete, modelPauseMilliseconds: -1), for: .deleting))
+        #expect(pauses(rules.verdict(for: delete, modelPauseMilliseconds: nil), for: .deleting))
+    }
+
+    @Test func aModelsConfirmLineNeverPutsADeadlineOnASend() {
+        for milliseconds in [8000, 500, 0, -1, 10_000_000] {
+            #expect(pauses(rules.verdict(for: click("Send"), modelPauseMilliseconds: milliseconds), for: .sending))
+        }
     }
 
     @Test func aModelsConfirmLineAddsAPauseToAnAllowedActionAndNeverLiftsARefusal() {

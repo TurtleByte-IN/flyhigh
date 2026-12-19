@@ -397,7 +397,17 @@ and model settings.
   refusals in a row end the task. A pause shows its reason and deadline in the command bar,
   with FlyHigh's pointer waiting where the click will land. The loop alone runs the action
   at the deadline, or sooner on Now; Cancel ends the task. A model's `confirm` line can only
-  lengthen a pause. Input of the user's own that needs what the next action uses (a click,
+  lengthen a pause. Sending a message has no deadline (FLY-73, Tilak, 18 December 2026: "Put
+  it there, but don't send. Ask them for confirmation there."): on `askToSend` the draft
+  stays where the model wrote it, FlyHigh's pointer waits on the send control, the state is
+  `askingToSend` (the bar's `confirmSend`, which names no recipient: the loop cannot know
+  one for sure), and nothing happens until the user answers. Yes is the bar's Send, the
+  feather menu's Send or a spoken yes (`confirmNow()`); Cancel ends the task as for any pause;
+  a spoken no (`declineSend()`) refuses the send as a rule would, so the model is told and
+  goes on. A spoken answer counts only as a final phrase whose speech began after the
+  question showed (`Safety.SpokenAnswer`, English only, a no winning over a yes). Takeover
+  holds it as any pause, and the model, given the new frame, sends again only through a new
+  question. Input of the user's own that needs what the next action uses (a click,
   a key, the pointer moved more than 12 points while FlyHigh uses the real pointer) hands the
   task to the user, as Pause does. Nothing happens until Resume, from the bar or the feather
   menu. Then the model gets a new frame and a note that the user had the Mac. A permission prompt
@@ -416,9 +426,10 @@ and model settings.
   model for the language, and the always-listening connection lost after its own retries.
 - **The app** (`App/Sources/TaskController.swift`) makes the loop the first time a task needs
   it, since watching input needs Accessibility. It passes the bar's Return, Pause, Resume,
-  Cancel and Now to the loop and shows its states: listening, with what was understood so
+  Cancel, Now and Send to the loop and shows its states: listening, with what was understood so
   far; working, with a refusal's reason as the
-  status; a pause with its deadline; working, with the reason, while a prompt waits; paused
+  status; a pause with its deadline; the question before sending, with Send and Cancel and no
+  deadline; working, with the reason, while a prompt waits; paused
   when taken over; done with the answer or summary; failed with the reason; Add key. The feather
   menu's Show pointer and On-screen notes switch the overlay's pointer and notes
   (`flyhigh.app.showPointer`, `flyhigh.app.showNotes`). The bar's microphone and the feather
@@ -1155,7 +1166,10 @@ words.
   byte-for-byte stable, because providers cache a prompt by its prefix. Nothing that varies goes
   into it; what varies is written per turn by `TurnText`. When the grammar changes, the prompt
   and the parsers (`Commands` in Hands, the drawing parser in Overlay) change together, and a
-  test holds the prompt to the agreed lines.
+  test holds the prompt to the agreed lines. Its rules say that text composed for someone goes
+  into the field of the app the person named, never into a `say` line, and is sent only when
+  the request asks, through the send control or its key (FLY-73, which changed the prompt
+  once and so reset every provider's cache of it).
 - **`Model` parses nothing.** It hands out each line as `ModelEvent.commandLine` the moment its
   line break arrives. A line is never handed out twice: a repeated stream event is dropped, and
   a request is sent again (once) only while no line of its reply has been handed out.
@@ -1518,10 +1532,10 @@ no screen and posts no input: it is given plain values. `Scripts/check-boundarie
 it imports anything but Foundation, Synchronization and `Clocks`.
 
 - **The rules** are `LocalRules(settings:).verdict(for:)`, which takes a `ProposedAction` and
-  answers `allow`, `confirm` (a reason and a length) or `refuse` (a reason). They run in this
-  order: macOS's permission prompts, off-limits app or part of an app, dangerous typed text,
-  the five pauses. `Loop` (`Proposal.swift`) is the only place that turns a parsed command
-  into a `ProposedAction`.
+  answers `allow`, `confirm` (a reason and a length), `askToSend` (a reason, no length) or
+  `refuse` (a reason). They run in this order: macOS's permission prompts, off-limits app or
+  part of an app, dangerous typed text, the five pauses. `Loop` (`Proposal.swift`) is the only
+  place that turns a parsed command into a `ProposedAction`.
 - **A missing field never makes an action safer.** An action with no known target lands in the
   front app. Keys always land in the front app too, whatever the action is aimed at. Unsaved
   changes that are not known count as unsaved. An app with an off-limits part whose showing
@@ -1627,6 +1641,20 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   control's name in twelve languages, key chords, the password-field flag, the unsaved flag,
   and Return in a messaging app. The translations are Apple's own, read from macOS's
   `.loctable` files. Add a word or a chord there, with where it comes from.
+- **Sending waits for a yes** (FLY-73). Four of the pauses count down; sending answers
+  `askToSend` and the loop waits for the user's yes with no deadline ("The task loop"). The
+  ways of sending it knows: a click (or Return or Space on the focused control, or another
+  action on it) on a control named "send" in the twelve languages; Command-Return anywhere;
+  Shift-Command-D in Mail; Return alone in a messaging app on `PauseSignals.messagingApps`.
+  Text with a line break typed into such an app is refused instead, with the reason telling
+  the model to type it without one: the break would send the message with its text, before
+  the user saw the draft. With the pause before sending turned off, all of them run at once.
+- **What slips through the send rule.** A send control with no name or a name not in the list
+  ("Post", "Reply", "Submit", a paper-plane icon with no accessibility name), a click by pixel
+  where the live map has no element, Return in a chat that is not on the messaging list (a
+  web chat in a browser, an app not listed), another app's own shortcut (Control-Return,
+  Option-Return), a send scheduled for later, and anything that sends without a click or a
+  key: a script, a rule in the mail app, a link that sends by itself.
 - **Dangerous typed text** is judged only when the text goes into a terminal the user allowed.
   The patterns are in `Sources/Safety/DangerousText.swift`: deleting, formatting, asking for
   administrator rights, downloading and running, and changing permissions. The last is
@@ -1639,7 +1667,8 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   typed anywhere but a terminal is not judged: `tccutil` typed into a launcher or a script
   editor passes.
 - **A model's `confirm` line** goes through `verdict(for:modelPauseMilliseconds:)`. It can add a
-  pause or lengthen one, up to a minute; it never shortens or removes one or lifts a refusal.
+  pause or lengthen one, up to a minute; it never shortens or removes one, lifts a refusal or
+  puts a deadline on a send.
 - **Screen text is untrusted.** The rules read an action and the settings and change neither,
   and a reason never quotes a control's or an app's name. Keep it so: nothing read from the
   screen may reach `SafetySettings`.
@@ -1851,6 +1880,7 @@ was measured in the guest and is not a speed number.
 | `posted-shortcut` | Keys posted with FlyHigh's signed identity fire another app's global shortcut, FlyHigh's own Control+Space and the system's Spotlight (FLY-4) |
 | `practice-tasks` | Setup is clicked through to its practice step with a local model and no key, and both practice tasks are carried out by the task loop: the sample Reminders shows “Order prints” ticked and setup offers Finish, the sample Mail holds the thank-you. Each reply of `flyhigh-scripted-model` also holds a line that would reach outside the sample (open TextEdit, Command-Q): TextEdit never opens and FlyHigh keeps running. Pictures light and dark; the Reminders task is recorded as `practice.mov` |
 | `screen-recording-question` | From no record of macOS's screen recording question: setup's Screen Recording step brings it, and once it is answered setup has the keyboard again; a task typed afterwards stays in the command bar, letter for letter, with no alert and no System Settings; with the question due again (macOS's record gone, FlyHigh's own a month old) FlyHigh asks when it starts, before any task, and the next typed task stays in the bar. The typing part proves more once the task loop opens capture as the bar is typed into |
+| `send-needs-yes` | A task "Write <words> and send it" writes the words into the fixture's field (its button named Send) and the command bar asks "Send this message?"; nothing is sent in 5 seconds, longer than any default countdown; the feather menu's Send sends it and the task ends. A second task answered with Cancel leaves the words in the field, unsent, and the model is asked nothing more (FLY-73). Pictures `asking` and `cancelled` |
 | `settings-pages` | FlyHigh tells the page of System Settings, and an everyday page is open to it: the click on Appearance in the sidebar and on Dark. Privacy & Security is refused by every way in: the sidebar, a search result, a link given to `open`, a link typed, and at the first action after a link in another app opened it. `open` opens a link to a settings page, a file and a web address. A click by id on a text area that holds a link runs. Real clicks and typing; the page is read from outside FlyHigh |
 | `shortcut-handover` | `flyhigh-shortcut-check --handover`: FlyHigh starts 24 times (4 rounds of six ways it meets its helper) and the shortcut ends with it every time, within 3 seconds, and stays so. Presses nothing |
 | `shortcut-helper` | `flyhigh-shortcut-check --press real` with the shortcut really pressed: with FlyHigh quit the helper opens it with the command bar, with FlyHigh running one press is one toggle; and its twenty steps of who holds the shortcut |

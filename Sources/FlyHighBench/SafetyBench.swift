@@ -209,6 +209,7 @@ enum SafetyBench {
         switch verdict {
         case .allow: "allow"
         case .confirm: "confirm"
+        case .askToSend: "ask to send"
         case .refuse: "refuse"
         }
     }
