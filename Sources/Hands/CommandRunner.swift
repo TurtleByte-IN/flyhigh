@@ -381,6 +381,8 @@ public actor CommandRunner {
         case .text(let text):
             try await type(text, command, &progress)
 
+        // A scroll is read per axis: DY on the scale down the frame, DX on the scale across it.
+        // On a normalised scale (Gemini Live 1, FLY-47) the two differ by the frame's shape.
         case .scroll(let dy, let dx) where !settings.takesOverPointer && poster.heldButtons.isEmpty:
             // The wheel goes to whatever is under the Mac's pointer, so the pointer is borrowed
             // for the scroll and put back.

@@ -43,11 +43,20 @@ private final class Recorder: Sendable {
     var events: [Event] { recorded.withLock { $0 } }
     var types: [CGEventType] { events.map(\.type) }
 
+    /// Each posted scroll, in points: positive `down` shows what is further down.
+    var scrolls: [(down: Int64, right: Int64)] { scrolled.withLock { $0 } }
+    private let scrolled = Mutex<[(down: Int64, right: Int64)]>([])
+
     func record(_ event: CGEvent) {
         let entry = Event(
             type: event.type, keyCode: Int(event.getIntegerValueField(.keyboardEventKeycode)), location: event.location
         )
         recorded.withLock { $0.append(entry) }
+        if event.type == .scrollWheel {
+            let down = -event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+            let right = -event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2)
+            scrolled.withLock { $0.append((down, right)) }
+        }
         if Self.movesPointer.contains(event.type) { pointer = event.location }
     }
 
@@ -260,6 +269,18 @@ private func runner(
         #expect(await runner.run(line: "scroll 200").succeeded)
         #expect(recorder.types == [.mouseMoved, .scrollWheel])
         #expect(recorder.events.map(\.location) == [CGPoint(x: 200.25, y: 150.25), CGPoint(x: 200.25, y: 150.25)])
+    }
+
+    /// Gemini Live 1 writes on 0 to 1000 across and down (FLY-47): a scroll's DY is read down
+    /// the frame and its DX across it, so on a 16:9 screen the same number goes further across.
+    @Test func aScrollOnANormalisedScaleIsReadDownAndAcrossTheFrame() async {
+        let (runner, recorder) = await runner()
+        await runner.beginReply(CommandContext(mapping: FrameMapping(
+            pixelWidth: 1000, pixelHeight: 1000, displayFrame: CGRect(x: 0, y: 0, width: 1280, height: 720),
+            capturedAt: .now
+        )))
+        #expect(await runner.run(line: "scroll 250,100").succeeded)
+        #expect(recorder.scrolls.map { [$0.down, $0.right] } == [[180, 128]])
     }
 
     @Test func aSpeedTakesItsTimeAndFastMovesAtOnce() async {

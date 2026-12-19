@@ -97,7 +97,7 @@ public enum SystemPrompt {
         """
 
     /// The prompt for a model that writes in this scale. For frame pixels it is `text` itself.
-    /// A model that writes on a normalised scale is told so, in the three sentences that name
+    /// A model that writes on a normalised scale is told so, in the four phrases that name
     /// the scale; each text is fixed, so each model's prompt stays stable and cacheable.
     public static func text(for scale: CoordinateScale) -> String {
         switch scale {
@@ -112,16 +112,24 @@ public enum SystemPrompt {
         "Coordinates are whole pixels of the frame you were sent, origin top left.",
         "Sizes are frame pixels.",
         "X,Y,W,H is the element's box in frame pixels.",
+        "whole pixels, at the pointer",
     ]
 
     private static let normalized1000 = normalized(1000)
 
+    /// Gemini Live 1, measured on 19 December 2026 (FLY-47, AGENTS.md "The scale a model writes
+    /// in"), wrote a circle's radius and a line's width on the scale across the frame, so a size
+    /// is said to be on that scale; and told only "whole pixels", it wrote `scroll 0,N` to scroll
+    /// down, which is a scroll to the right, so the scroll line says which number goes which way.
     private static func normalized(_ extent: Int) -> String {
         let sentences = [
             "Coordinates are whole numbers on a scale of 0 to \(extent) across the frame you were sent and "
                 + "0 to \(extent) down it, whatever its size in pixels, origin top left.",
-            "Sizes are on the same scale of 0 to \(extent).",
+            "A size is on the scale across the frame: \(extent) is the frame's width.",
             "X,Y,W,H is the element's box on the same scale of 0 to \(extent).",
+            "at the pointer; DY first, how far down, then DX, how far right; \(extent) is the frame's height "
+                + "down and its width across: scroll \(extent / 4) shows a quarter frame further down, "
+                + "scroll 0,\(extent / 4) a quarter frame further right",
         ]
         return zip(pixelSentences, sentences).reduce(text) { $0.replacing($1.0, with: $1.1) }
     }

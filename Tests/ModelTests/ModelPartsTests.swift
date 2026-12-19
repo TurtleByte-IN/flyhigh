@@ -46,9 +46,14 @@ import Testing
             #expect(SystemPrompt.text.ranges(of: sentence).count == 1)
         }
         let normalized = SystemPrompt.text(for: .normalized(extent: 1000))
-        #expect(!normalized.contains("frame pixels") && !normalized.contains("whole pixels of the frame"))
+        #expect(!normalized.contains("frame pixels") && !normalized.contains("whole pixels"))
         #expect(normalized.contains("on a scale of 0 to 1000 across the frame"))
         #expect(normalized.contains("X,Y,W,H is the element's box on the same scale of 0 to 1000."))
+        // Measured on Gemini Live 1 (FLY-47): told only "whole pixels" it wrote scroll 0,N to
+        // scroll down; a size it wrote on the scale across the frame.
+        #expect(normalized.contains("\nscroll DY[,DX]              at the pointer; DY first, how far down, then DX, how far right;"))
+        #expect(normalized.contains("scroll 250 shows a quarter frame further down, scroll 0,250 a quarter frame further right\n"))
+        #expect(normalized.contains("A size is on the scale across the frame: 1000 is the frame's width."))
         // The grammar itself is the same.
         #expect(normalized.contains("\nclick X,Y [left|right|middle] [COUNT]"))
     }
