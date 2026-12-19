@@ -273,6 +273,30 @@ struct LiveEngineTests {
         #expect(((result["result"] as? [String: Any])?["result"] as? String)?.contains("open Safari -> ok") == true)
     }
 
+    /// Gemini Live 1 reports the session's running total on a status update (captured
+    /// 19 December 2026), so each reply is priced by what the total grew by.
+    @Test func eachGeminiReplyReportsWhatItAddedToTheSessionsTotal() async throws {
+        let service = try ScriptedLive(session: "live-gemini-typed")
+        let engine = try liveEngine(.geminiLive, service)
+        var replies: [Reply] = []
+        for text in ["Click the blue rectangle, then write done.", "The click ran. Write done.", "Ten clicks.", "Write done."] {
+            replies.append(try await collect(engine.respond(to: TurnInput(instruction: text, frame: frame()))))
+        }
+
+        #expect(replies.map(\.lines.count) == [2, 1, 11, 1])
+        #expect(replies.last?.lines == ["say done"])
+        // Text in, image in, and output with thinking, as the total grew: 1807, 1092, 20 + 32;
+        // then 1920, 1092, 28; 1974, 1370, 142; 2110, 1370, 33.
+        #expect(replies.map { $0.usage?.inputTokens } == [2899, 3012, 3344, 3480])
+        #expect(replies.map { $0.usage?.outputTokens } == [52, 28, 142, 33])
+        #expect(replies.map { $0.usage?.cachedInputTokens } == [0, 0, 0, 0])
+        // Per million: $0.75 text in, $1 image in, $4.50 out.
+        let costs = replies.map { $0.usage?.estimatedCostUSD ?? 0 }
+        for (cost, expected) in zip(costs, [0.00268125, 0.002658, 0.0034895, 0.003101]) {
+            #expect(abs(cost - expected) < 1e-9)
+        }
+    }
+
     @Test func geminiPicksItsSessionUpAfterAReconnectAndRepeatsNothing() async throws {
         let service = try ScriptedLive(session: "live-gemini-reconnect")
         let engine = try liveEngine(.geminiLive, service)

@@ -53,6 +53,8 @@ struct GeminiLive: LiveProvider {
         private var seen: Set<String> = []
         private var transcripts: [String: (fromUser: Bool, text: String)] = [:]
         private var counts = LiveCounts()
+        /// The session's running total, as the last `interaction.status_update` reported it.
+        private var sessionTotal = LiveCounts()
 
         init(settings: ModelSettings) {
             self.settings = settings
@@ -73,6 +75,7 @@ struct GeminiLive: LiveProvider {
             replying = false
             pending = []
             transcripts = [:]
+            sessionTotal = LiveCounts()
             var audio: [String: Any] = ["input_stream": "audio/pcm;rate=16000"]
             if detectsOnDevice {
                 audio["vad_mode"] = "manual"
@@ -181,10 +184,8 @@ struct GeminiLive: LiveProvider {
             case "output.interrupted":
                 replying = false
                 return [.speechStarted]
-            case "usage_update":
-                add(event["usage"] as? [String: Any] ?? event)
-                return []
             case "interaction.status_update":
+                if let usage = event["usage"] as? [String: Any] { addTotal(usage) }
                 switch event["status"] as? String {
                 case "idle", "requires_action": return end(.completed)
                 case "failed": return [.failed("Gemini Live reported that the session failed.")]
@@ -246,10 +247,27 @@ struct GeminiLive: LiveProvider {
             return muted ? [] : begin() + [.text("say \(text)\n")]
         }
 
-        /// `usage_update` "reports incremental per-turn token usage deltas". The field names are
-        /// those of the Interactions API's usage object
+        /// What Gemini Live 1 sends is not what its page says. The page: `usage_update` "reports
+        /// incremental per-turn token usage deltas" on `gemini-live-1`, and only
+        /// `gemini-live-duplex-1` carries "cumulative usage statistics" on
+        /// `interaction.status_update` (https://aistudio.google.com/docs/live-api/live-interactions,
+        /// "Wire events reference", read 19 December 2026). Captured from `gemini-live-1` the
+        /// same day, typed and spoken (`Streams/live-gemini-typed.session`): no `usage_update` at
+        /// all, and a `usage` on an `in_progress` status update after the reply's lines and just
+        /// before the `requires_action` or `idle` that ends it, holding the session's running
+        /// total: over four replies the output read 20, 20, 130 and 130, the third reply being ten
+        /// clicks. So a reply's usage is what the total grew by. One that comes after its reply
+        /// has ended counts towards the next. A total smaller than the last one counts whole, in
+        /// case a new connection starts its own.
+        private mutating func addTotal(_ usage: [String: Any]) {
+            let total = Self.counts(of: usage)
+            counts += total.includes(sessionTotal) ? total - sessionTotal : total
+            sessionTotal = total
+        }
+
+        /// The field names are those of the Interactions API's usage object
         /// (https://aistudio.google.com/api-reference/interactions).
-        private mutating func add(_ usage: [String: Any]) {
+        private static func counts(of usage: [String: Any]) -> LiveCounts {
             func byModality(_ key: String) -> [String: Int] {
                 var tokens: [String: Int] = [:]
                 for entry in usage[key] as? [[String: Any]] ?? [] {
@@ -276,7 +294,7 @@ struct GeminiLive: LiveProvider {
             more.textOut = max(
                 0, LiveWire.int(usage["total_output_tokens"]) + LiveWire.int(usage["total_thought_tokens"]) - more.audioOut
             )
-            counts += more
+            return more
         }
 
         private func result(_ call: (id: String, name: String), isError: Bool, text: String) -> String {

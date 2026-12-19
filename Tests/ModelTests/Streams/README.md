@@ -30,12 +30,13 @@ always-listening engine. A line that starts with `> ` names the type of the clie
 recorded service waits for; the lines after it are what the service then sends, one JSON
 message per line. `! drop` breaks the connection at that point, `! close` ends it cleanly, and
 `===` starts the next connection. They were written by hand from the documented event shapes
-too, on the same day and for the same reason.
+too, on the same day and for the same reason, except where the table says captured.
 
 | File | Shape taken from |
 |---|---|
 | `live-openai-*.session` | https://developers.openai.com/api/reference/resources/realtime/server-events |
 | `live-gemini-*.session` | https://aistudio.google.com/docs/live-api/live-interactions, "Wire events reference" |
+| `live-gemini-typed.session` | Captured from `gemini-live-1` on 19 December 2026: four typed turns of one session, the first two with a picture. The client's `input.video.append` and the model's thought text (`step.delta`) were left out. Its usage is the shape the service really sends, not the page's `usage_update`; `live-gemini-spoken.session` carries usage in that shape too |
 
 ## Claude Code
 
