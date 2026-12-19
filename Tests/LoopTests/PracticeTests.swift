@@ -150,7 +150,7 @@ import Testing
         ]))
         #expect(await harness.run() == .finished(summary: ""))
         #expect(harness.sample.draft == "Thanks for reviewing the layouts, Mira!")
-        let told = harness.engine.turns.withLock { $0[1].confirmed.map(\.result) }
+        let told = try harness.engine.turn(1).confirmed.map(\.result)
         #expect(told.first?.hasPrefix("failed (keyboardElsewhere)") == true)
     }
 
