@@ -98,6 +98,9 @@ final class ScriptedHands: HandsPort {
         var started: [String: Latch] = [:]
         /// The next read of the map opens `entered` and waits for `release`, as a slow app would.
         var mapHold: (entered: Latch, release: Latch)?
+        /// The line is done, and the hands open `entered` and wait for `release` before they
+        /// return: what the loop does after an action can be met at its very start.
+        var finishing: [String: (entered: Latch, release: Latch)] = [:]
         var stops = 0
         var replies = 0
         var mappings: [FrameMapping] = []
@@ -142,14 +145,19 @@ final class ScriptedHands: HandsPort {
                 return ActionResult(failure: CommandFailure(.interrupted, "Stopped."))
             }
         }
-        return state.withLock { state in
+        let (result, finishing) = state.withLock { state -> (ActionResult, (entered: Latch, release: Latch)?) in
             guard command != nil else {
-                return ActionResult(failure: CommandFailure(.rejected, "Not a command."))
+                return (ActionResult(failure: CommandFailure(.rejected, "Not a command.")), nil)
             }
-            if let failure = state.failures[line] { return ActionResult(failure: failure) }
+            if let failure = state.failures[line] { return (ActionResult(failure: failure), nil) }
             state.ran.append(line)
-            return ActionResult(started: .now)
+            return (ActionResult(started: .now), state.finishing[line])
         }
+        if let finishing {
+            finishing.entered.open()
+            await finishing.release.wait()
+        }
+        return result
     }
 
     func refuse(line: String, reason: String) async {

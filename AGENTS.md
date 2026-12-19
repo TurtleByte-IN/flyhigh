@@ -396,7 +396,9 @@ and model settings.
 - **Safety.** A refusal is told to the model and shown in the command bar, and three
   refusals in a row end the task. A pause shows its reason and deadline in the command bar,
   with FlyHigh's pointer waiting where the click will land. The loop alone runs the action
-  at the deadline, or sooner on Now; Cancel ends the task. A model's `confirm` line can only
+  at the deadline, or sooner on Now; Cancel ends the task. A takeover or a stop that comes
+  while FlyHigh's pointer moves to the click starts no countdown: the bar says at once that
+  the user has the Mac, or the task ends at once (FLY-81). A model's `confirm` line can only
   lengthen a pause. Sending a message has no deadline (FLY-73, Tilak, 18 December 2026: "Put
   it there, but don't send. Ask them for confirmation there."): on `askToSend` the draft
   stays where the model wrote it, FlyHigh's pointer waits on the send control, the state is

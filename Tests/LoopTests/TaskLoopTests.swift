@@ -580,6 +580,29 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(!harness.hands.ran.contains("click #1"))
     }
 
+    @Test func takingOverWhileThePointerMovesToAPausedClickStartsNoCountdown() async throws {
+        var safety = SafetySettings()
+        // Longer than the test waits: a countdown that ran on would fail it.
+        safety.pauseMilliseconds = 60_000
+        let harness = harness([["click #1"], ["done"]], elements: [.button(1, "Delete")], safety: safety)
+        let moved = (entered: Latch(), release: Latch())
+        harness.hands.state.withLock { $0.finishing["move #1"] = moved }
+        await harness.loop.start("Delete it")
+        // FlyHigh's pointer has reached the button, and the user presses Pause just then.
+        await moved.entered.wait()
+        await harness.loop.pause()
+        moved.release.open()
+
+        try await harness.reached("taken over") { $0 == .takenOver }
+        #expect(!harness.states.contains { if case .pausing = $0 { true } else { false } })
+        #expect(harness.hands.ran == ["move #1"])
+        await harness.loop.resume()
+        #expect(await harness.finished().last == .finished(summary: ""))
+        #expect(!harness.hands.ran.contains("click #1"))
+        let second = harness.engine.turns.withLock { $0[1] }
+        #expect(second.confirmed.contains { $0.line == "click #1" && $0.result.hasPrefix("failed (interrupted)") })
+    }
+
     @Test func stopEndsAnActionInFlightAndLetsGoOfEverything() async throws {
         let harness = harness([["sleep 60000", "click 5,5"]], elements: [])
         let started = Latch()

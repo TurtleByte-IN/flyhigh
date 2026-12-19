@@ -855,10 +855,16 @@ public actor TaskLoop {
             inFlight = use
             let end: PauseEnd
             if case .confirm(let reason, let milliseconds) = verdict {
-                let until = Instant(nanoseconds: Instant.now.nanoseconds + UInt64(max(milliseconds, 0)) * 1_000_000)
-                emit(.pausing(reason: reason, until: until))
-                await parts.showing.pointer(.waiting)
-                end = await pause(until: until)
+                // A stop or a takeover while the pointer moved found no countdown to end, so
+                // none starts: the user has the Mac.
+                if interrupt == nil {
+                    let until = Instant(nanoseconds: Instant.now.nanoseconds + UInt64(max(milliseconds, 0)) * 1_000_000)
+                    emit(.pausing(reason: reason, until: until))
+                    await parts.showing.pointer(.waiting)
+                    end = interrupt == nil ? await pause(until: until) : .cancelled
+                } else {
+                    end = .cancelled
+                }
             } else {
                 // Sending waits for the user's yes, with no deadline. What was written stays
                 // where it is meanwhile, for the user to read there. Nothing awaits between the
