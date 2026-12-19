@@ -75,7 +75,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         _ = await harness.run()
 
         #expect(harness.hands.ran == ["done"])
-        let second = engine.turns.withLock { $0[1] }
+        let second = try engine.turn(1)
         #expect(second.confirmed == [ConfirmedCommand(
             line: "click #9", result: "failed (elementGone): #9 is no longer on screen. Released: shift."
         )])
@@ -197,7 +197,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         await harness.loop.start("Quit")
         // cmd held, then q: the rules see cmd+q, which may close unsaved work, and pause.
         try await harness.reached("a pause") { if case .pausing = $0 { true } else { false } }
-        #expect(engine.turns.withLock { $0[1].heldKeys } == ["cmd"])
+        #expect(try engine.turn(1).heldKeys == ["cmd"])
         await harness.loop.confirmNow()
         #expect(await harness.finished().last == .finished(summary: ""))
         #expect(harness.hands.ran == ["hold cmd", "press q", "done"])
@@ -286,7 +286,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(harness.hands.ran == ["done"])
         // The command bar says why.
         #expect(states.contains(.working(status: harness.hands.refused[0].reason)))
-        let told = harness.engine.turns.withLock { $0[1].confirmed }
+        let told = try harness.engine.turn(1).confirmed
         #expect(told.first?.result.hasPrefix("failed (refused): Keychain Access is off limits") == true)
     }
 
@@ -464,7 +464,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(await harness.finished().last == .finished(summary: "Left the draft"))
         #expect(!harness.hands.ran.contains("click #1"))
         #expect(harness.hands.refused.map(\.line) == ["click #1"])
-        let second = harness.engine.turns.withLock { $0[1] }
+        let second = try harness.engine.turn(1)
         #expect(second.confirmed.contains { $0.line == "click #1" && $0.result.contains("said no") })
     }
 
@@ -479,7 +479,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
 
         #expect(await harness.finished().last == .finished(summary: "Kept it"))
         #expect(!harness.hands.ran.contains("click #1"))
-        let second = harness.engine.turns.withLock { $0[1] }
+        let second = try harness.engine.turn(1)
         #expect(second.confirmed.contains { $0.line == "click #1" && $0.result.hasPrefix("failed (declined)") })
     }
 
@@ -513,7 +513,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         // The model tries again after the takeover, and is asked about again.
         try await harness.until("asked again") { harness.states.filter { $0 == .askingToSend }.count == 2 }
         #expect(!harness.hands.ran.contains("click #1"))
-        let second = harness.engine.turns.withLock { $0[1] }
+        let second = try harness.engine.turn(1)
         #expect(second.confirmed.contains { $0.result.contains("The user took over") })
         await harness.loop.confirmNow()
         #expect(await harness.finished().last == .finished(summary: ""))
@@ -624,7 +624,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         await harness.loop.resume()
         #expect(await harness.finished().last == .finished(summary: ""))
         #expect(!harness.hands.ran.contains("click #1"))
-        let second = harness.engine.turns.withLock { $0[1] }
+        let second = try harness.engine.turn(1)
         #expect(second.confirmed.contains { $0.line == "click #1" && $0.result.hasPrefix("failed (interrupted)") })
     }
 
@@ -696,7 +696,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
 
         await harness.loop.resume()
         #expect(await harness.finished().last == .finished(summary: ""))
-        let second = harness.engine.turns.withLock { $0[1] }
+        let second = try harness.engine.turn(1)
         #expect(second.confirmed.contains { $0.result.contains("The user took over") })
     }
 
@@ -739,7 +739,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         await harness.loop.resume()
         #expect(await harness.finished().last == .finished(summary: ""))
         #expect(harness.hands.ran == ["done"])
-        let second = harness.engine.turns.withLock { $0[1] }
+        let second = try harness.engine.turn(1)
         #expect(second.confirmed.contains { $0.line == "click #1" && $0.result.hasPrefix("failed (interrupted)") })
     }
 
@@ -823,7 +823,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         harness.around.answerPrompt()
         #expect(await harness.finished().last == .finished(summary: ""))
         // A new frame and a new map, and the model is told the user answered.
-        let second = engine.turns.withLock { $0[1] }
+        let second = try engine.turn(1)
         #expect(second.frame != nil)
         #expect(second.confirmed.contains { $0.result.contains("the user answered it") })
         // That frame arrived after the prompt was gone: the newest one may still show it.
@@ -932,7 +932,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(engine.turns.withLock { $0.count } == 3)
         // The line after the prose never ran: a reply fails at its first bad line.
         #expect(harness.hands.ran.isEmpty)
-        let told = engine.turns.withLock { $0[1].confirmed }
+        let told = try engine.turn(1).confirmed
         #expect(told.first?.result.hasPrefix("failed (rejected)") == true)
     }
 

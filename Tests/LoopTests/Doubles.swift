@@ -7,6 +7,7 @@ import Hands
 import Model
 import Safety
 import Synchronization
+import Testing
 
 /// Opens once; whoever waits goes on then.
 final class Latch: Sendable {
@@ -297,6 +298,13 @@ final class ScriptedEngine: ModelEngine {
 
     private let replies: Mutex<[[Step]]>
     let turns = Mutex<[TurnInput]>([])
+
+    /// The turn of that number, counted from 0. A turn that was never asked fails the test it
+    /// is read in, instead of ending every test of the run with an index out of range.
+    func turn(_ index: Int) throws -> TurnInput {
+        try #require(turns.withLock { $0.indices.contains(index) ? $0[index] : nil }, "turn \(index) was never asked")
+    }
+
     /// What a turn beyond the script is answered with.
     let afterwards: [Step]
 

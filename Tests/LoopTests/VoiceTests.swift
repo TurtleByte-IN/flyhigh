@@ -370,7 +370,7 @@ struct VoiceHarness {
 
         #expect(try await harness.ended() == .finished(summary: "Left it"))
         #expect(!harness.hands.ran.contains("click #1"))
-        #expect(engine.turns.withLock { $0[1] }.confirmed.contains { $0.result.contains("said no") })
+        #expect(try engine.turn(1).confirmed.contains { $0.result.contains("said no") })
     }
 
     @Test func aMicrophoneNotAllowedSaysSoAndNoTaskStarts() async throws {
@@ -670,7 +670,7 @@ struct VoiceHarness {
 
         #expect(try await harness.ended() == .finished(summary: "Kept"))
         #expect(!harness.hands.ran.contains("click #1"))
-        #expect(engine.turns.withLock { $0[1].instruction } == "No, don't send it")
+        #expect(try engine.turn(1).instruction == "No, don't send it")
     }
 
     @Test func stopStopsTheRunningTaskAndEmptiesTheQueue() async throws {
@@ -812,7 +812,7 @@ struct VoiceHarness {
 
         #expect(try await harness.ended() == .finished(summary: "Whole"))
         #expect(harness.hands.ran == ["done Whole"])
-        #expect(engine.turns.withLock { $0[1].instruction } == "Create a folder called invoices")
+        #expect(try engine.turn(1).instruction == "Create a folder called invoices")
     }
 
     @Test func aCommandSaidDuringATaskHoldsItOnlyUntilItsWordsAreKnown() async throws {
@@ -1102,10 +1102,10 @@ struct VoiceHarness {
 
         #expect(try await harness.ended() == .finished(summary: "Kept"))
         #expect(!harness.hands.ran.contains("click #1"))
-        let told = engine.turns.withLock { $0[1].confirmed }
+        let told = try engine.turn(1).confirmed
         #expect(told.last?.result.hasPrefix("failed (declined)") == true)
         // The request stays the same: the no was an answer, not a correction.
-        #expect(engine.turns.withLock { $0[1].instruction }.isEmpty)
+        #expect(try engine.turn(1).instruction.isEmpty)
         #expect(harness.commands.first?.corrections == 0)
     }
 
