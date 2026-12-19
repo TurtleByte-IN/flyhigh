@@ -19,6 +19,8 @@ enum HearingBench {
         var modes: [HearingSettings.Mode] = [.open, .pushToTalk]
         /// Open listening: the pause that ends a request, in seconds.
         var pauseSeconds = HearingSettings().pauseSeconds
+        /// The language the recordings are in, a BCP 47 tag.
+        var language = "en-US"
         var output: String?
         /// Listen to the real microphone for this many seconds instead of measuring.
         var microphoneSeconds: Double?
@@ -31,6 +33,8 @@ enum HearingBench {
               --engine NAME         speech, dictation or both (default both)
               --mode NAME           open, push or both (default both)
               --pause SECONDS       open listening: the pause that ends a request (default 0.6)
+              --language TAG        the language of the recordings (default en-US); a speech
+                                    model not on this Mac is downloaded from Apple first
               --output PATH         where to write the raw runs as JSON
                                     (default bench-results/flyhigh-hearing-<time>.json)
               --microphone SECONDS  instead of measuring, listen to the microphone for this
@@ -79,6 +83,7 @@ enum HearingBench {
                     case let other: throw .init(description: "--mode is open, push or both, got \(other)")
                     }
                 case "--pause": options.pauseSeconds = try seconds()
+                case "--language": options.language = try value()
                 case "--output": options.output = try value()
                 case "--microphone": options.microphoneSeconds = try seconds()
                 default: throw .init(description: "unknown option \(flag)")
@@ -164,8 +169,13 @@ enum HearingBench {
             "sample              engine     mode        run  speech_to_started_ms  speech_end_to_ended_ms  "
                 + "speech_to_first_partial_ms  speech_end_to_final_ms  heard")
         for engine in options.engines {
-            guard await SpeechLanguages.state(language: "en-US", engine: engine) == .installed else {
-                print("The en-US model of the \(engine.rawValue) engine is not on this Mac; skipped.")
+            switch await SpeechLanguages.state(language: options.language, engine: engine) {
+            case .installed: break
+            case .downloadable:
+                print("Downloading the \(options.language) model of the \(engine.rawValue) engine.")
+                try await SpeechLanguages.download(language: options.language, engine: engine)
+            case .unsupported:
+                print("The \(engine.rawValue) engine does not read \(options.language); skipped.")
                 continue
             }
             for mode in options.modes {
@@ -235,7 +245,7 @@ enum HearingBench {
         var settings = HearingSettings()
         settings.mode = mode
         settings.engine = engine
-        settings.language = "en-US"
+        settings.language = options.language
         settings.pauseSeconds = options.pauseSeconds
         settings.keepsMicrophoneOpen = false
         let source = AudioFileSource(
