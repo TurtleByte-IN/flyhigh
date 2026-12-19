@@ -184,6 +184,12 @@ tells them apart before either parser runs.
   a burst of notifications. Nothing is walked per frame. `MapSnapshot.lines(in:)` writes the
   lines the model is given, most useful first (open menus, sheets and dialogs, the focused
   window, the menu bar, other windows), 150 at most; `secureFrames` is what Capture masks.
+- An app that has only just started answers no accessibility call for a while, a request for
+  its notifications included. The map registered them once, so the map of a newly opened app
+  stayed as empty as its first walk found it, and a task that opened Mail could not go on in
+  it (FLY-68). The map now asks again for every notification the app did not take, and walks
+  again a walk the app did not answer, every 100 ms for three seconds and every second after
+  that (it was every second from the start), and walks the app once it has taken them all.
 - An open menu is known from the app's notice that it opened. The first walk of an app also
   looks for menus open before the map listened (FLY-36): the menu of the menu bar's selected
   item, and a menu shown for the focused element or the app itself, as TextEdit's context menu
@@ -282,6 +288,11 @@ tells them apart before either parser runs.
   `AppOpener.application(opening:)` names that app without opening anything: the loop puts its
   bundle identifier into `ProposedAction.targetBundleIdentifier`, so a file that a terminal
   opens is judged as the terminal.
+  After opening, the live map follows the app that was opened at once, not when macOS says it
+  came forward (that came after the next turn had read the map), and `open` returns once the
+  app answers and is walked, after 3 s at most, or at once on Stop (`LiveMap.followOpened`).
+  So the next turn's map and picture are of that app, instead of a turn that showed the model
+  the app before, or an empty map, while the app was starting.
 - `HandsSettings.takesOverPointer`, off by default, makes FlyHigh move the Mac's pointer for
   everything and leave it where it acts.
 - Once a reply has posted events, the rest of that reply goes by events too. An accessibility
@@ -1817,6 +1828,7 @@ was measured in the guest and is not a speed number.
 | `login-item-approval` | With the helper on, FlyHigh is listed in Login Items & Extensions; switched off there, the helper needs approval and stops; switched back on, it runs again |
 | `loop-bench` | The loop bench with its stand-in model: 20 tasks on the fixture, each carried out by the app's own loop and parts, finish with the words submitted, and every span of a turn is measured |
 | `loop-first-task` | `loop-typed-task` from fresh sharing settings, as on a new Mac: the typed task runs to Done with no app chosen and the whole screen not shared, and every picture FlyHigh sent shows the fixture alone, the menu bar black (FLY-58) |
+| `loop-open-app` | A typed task "Open Mail" opens Mail, as on a new Mac with its first-run window, and the task goes on in it: the next turn's live map is of Mail, a click in its menu bar runs, the task ends done and Mail is running and in front. The same for Notes, Calendar, and Mail opened before. `open-app-front.log` has the app in front every tenth of a second (FLY-68) |
 | `loop-real-model` | `loop-bench` with GPT-6.1 Terra and with Gemini 4 Hydrogen, three tasks each, all finished. Only with `FLYHIGH_LIVE=1`: it bills our keys, which reach the guest from Doppler on standard input |
 | `loop-permission-prompt` | A real permission prompt (the camera alert) comes in the middle of a typed task, while the stand-in model holds its last line: the command bar says macOS asks, with the prompt's own first line; no click or key reaches the fixture or the prompt and the model is not asked while it is up; once its process is ended the model is asked again with a new frame and the note that the user answered, and the task finishes. A second task holds shift when the prompt comes and is stopped with Cancel: shift is let go, nothing is clicked and the model is asked nothing more. Each failure names its part |
 | `loop-question-due` | With macOS's screen recording question falling due while FlyHigh runs, a task typed with spaces stays in the command bar letter for letter, with no alert and no System Settings; once sent, macOS asks before FlyHigh acts and nothing reaches the fixture; once answered, the task is carried out and FlyHigh notes that macOS asked (FLY-57) |
@@ -2264,6 +2276,13 @@ by git and must never be committed or published.
 - `AXPress` on a menu bar item (TextEdit's Edit) opened its menu and returned at once,
   confirmed, also for the first menu opened since TextEdit started, and left the user's pointer
   where it was. Guest, macOS 26.6.2, 18 December 2026 (FLY-44).
+- An app that has only just started answers every accessibility call, also
+  `AXObserverAddNotification`, with `kAXErrorCannotComplete`, at once, while it is in front:
+  after `open`, Mail took 2.1 and 2.7 s on its first run and 0.9 s opened again, Notes 0.2 and
+  2.0 s, Calendar 0.5 s, in two guests. Such an immediate answer registers nothing: the same
+  notification asked again later was registered then. A call that was waiting when the app
+  began to answer took effect although it was answered so: the next one was told "registered
+  already". Guest, macOS 26.6.2, 18 December 2026 (FLY-68).
 - A password field in the guest: text typed as key events arrives whole while secure input is
   on, System Events reads the field's value as empty, and the live map shows only its
   placeholder. The fixture reports what a field holds, which is how the check knows.

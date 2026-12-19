@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# In the guest: a typed task "Open <App>" opens the app, leaves it in front, and the task goes on
+# in it (FLY-68). Mail first as on a new Mac, its first-run window included; then Notes and
+# Calendar, which FlyHigh had not opened in the task; then Mail again, opened before. FlyHigh
+# looks at the app in front, as on a new Mac.
+#
+# The model is flyhigh-scripted-model: it answers "Open <App>" with `open <App>`, then clicks the
+# menu of the menu bar named <App> in the live map, then presses escape and ends the task. So
+# the task acts in the app only when the live map, which follows the app in front, is of it.
+#
+# Each task passes when the model was sent a live map of the app, the click in its menu bar ran,
+# the task ended done, and the app is running and in front afterwards. front.log has the app in
+# front every tenth of a second through each task.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+port=18080
+model_log="/tmp/open-app-model.log"
+front_log="/tmp/open-app-front.log"
+
+cleanup() {
+	guest /usr/bin/pkill -x FlyHigh || true
+	guest /usr/bin/pkill -f flyhigh-scripted-model || true
+	guest /usr/bin/pkill -f open-app-front || true
+	for app in Mail Notes Calendar; do guest_quit "$app" || true; done
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.model.settings || true
+	for log in "$model_log" "$front_log"; do guest /bin/cp "$log" "$GUEST_RESULTS/" || true; done
+}
+trap cleanup EXIT
+
+# The keys that type $1 on a US keyboard: letters and spaces.
+chords() {
+	local text="$1" i char
+	for ((i = 0; i < ${#text}; i++)); do
+		char="${text:i:1}"
+		case "$char" in
+		" ") printf 'space\n' ;;
+		[A-Z]) printf 'shift+%s\n' "$(tr '[:upper:]' '[:lower:]' <<<"$char")" ;;
+		*) printf '%s\n' "$char" ;;
+		esac
+	done
+}
+
+front() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to name of first process whose frontmost is true'
+}
+
+settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.model.settings -data "$settings"
+guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.application || true
+guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.wholeScreen || true
+
+# Appended to, so that the markers this check writes between tasks stay where they are put.
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port --frames '$GUEST_RESULTS' >>'$model_log' 2>&1" &
+within 10 guest /usr/bin/grep -q listening "$model_log" || fail "the stand-in model did not start"
+
+# The app in front and whether each app runs, every tenth of a second, for reading afterwards.
+cat >"$RESULTS/front-watch.sh" <<'EOF'
+while :; do
+	printf '%s %s mail=%s notes=%s calendar=%s\n' "$(/bin/date +%T)" \
+		"$(/usr/bin/lsappinfo info -only name "$(/usr/bin/lsappinfo front)" | /usr/bin/cut -d'"' -f4)" \
+		"$(/usr/bin/pgrep -x Mail)" "$(/usr/bin/pgrep -x Notes)" "$(/usr/bin/pgrep -x Calendar)"
+	/bin/sleep 0.1
+done
+EOF
+guest_sh "exec -a open-app-front /bin/bash '$GUEST_RESULTS/front-watch.sh' >>'$front_log' 2>&1" &
+
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+
+failed=()
+bar_open() { [ "$(command_bars)" -ge 1 ]; }
+bar_gone() { [ "$(command_bars)" -eq 0 ]; }
+not_running() { ! guest /usr/bin/pgrep -qx "$1"; }
+# What the model was asked and answered in the task $1.
+turns_of() {
+	guest /usr/bin/awk -v name="--- $1" '$0 == name {on=1; next} /^--- /{on=0} on' "$model_log"
+}
+ended() { turns_of "$1" | grep -q '^answered: .*done'; }
+
+# $1: the app; $2: a word for the results.
+open_task() {
+	local app="$1" name="$2"
+	guest_front Finder
+	# A result shown in the bar goes by itself; the shortcut would only take it away.
+	within 10 bar_gone || fail "the command bar of the task before did not go"
+	guest /bin/bash -c "echo '--- $name' >>'$front_log'; echo '--- $name' >>'$model_log'"
+	guest_keys ctrl+space
+	within 5 bar_open || fail "the command bar did not open"
+	# shellcheck disable=SC2046
+	guest_keys $(chords "Open $app")
+	guest_keys return
+	if ! within 30 ended "$name"; then
+		guest_screenshot "$name-stuck"
+		failed+=("$name: the task did not end")
+		return
+	fi
+	guest_screenshot "$name"
+	local turns
+	turns=$(turns_of "$name")
+	echo "$turns"
+	if ! grep -q "^answered: click #" <<<"$turns"; then
+		failed+=("$name: the model was never sent a live map of $app")
+	elif ! grep -q "^answered: press escape | done" <<<"$turns"; then
+		failed+=("$name: the task did not go on in $app")
+	fi
+	guest /usr/bin/pgrep -qx "$app" || failed+=("$name: $app is not running after the task")
+	local now
+	now=$(front)
+	[ "$now" = "$app" ] || failed+=("$name: $now is in front after the task, not $app")
+	guest_quit "$app"
+	within 10 not_running "$app" || true
+}
+
+open_task Mail mail-first-run
+open_task Notes notes
+open_task Calendar calendar
+open_task Mail mail-again
+
+if [ "${#failed[@]}" -gt 0 ]; then
+	printf '%s\n' "${failed[@]}"
+	fail "${#failed[@]} of the tasks did not open their app and go on in it"
+fi
+echo "Mail (first run and again), Notes and Calendar each opened from a task, stayed in front, and the task went on in them."

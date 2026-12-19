@@ -54,6 +54,15 @@ public final class LiveMap: @unchecked Sendable {
     private var walkScheduled = false
     private var generation = 0
     private var counts = Statistics()
+    /// Notifications not yet registered with the app, because it did not answer yet.
+    private var unregistered: [String] = []
+    private var registerAttempts = 0
+    /// Walks in a row that the app did not answer.
+    private var unansweredWalks = 0
+    /// The last walk of the app was answered.
+    private var answered = false
+    /// Whether the map follows the front app, for callers on other threads.
+    private let followsFront = Mutex(false)
     private var workspaceObserver: (any NSObjectProtocol)?
 
     public init() {
@@ -82,6 +91,7 @@ public final class LiveMap: @unchecked Sendable {
     /// windows never count as the front app.
     public func followFrontApp() {
         guard workspaceObserver == nil else { return }
+        followsFront.withLock { $0 = true }
         workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil
         ) { [weak self] notification in
@@ -96,11 +106,44 @@ public final class LiveMap: @unchecked Sendable {
 
     /// Maps one app, in front or not.
     public func follow(processIdentifier: pid_t) {
+        let described = Self.described(processIdentifier)
+        thread.perform { [weak self] in self?.attach(described) }
+    }
+
+    private static func described(_ processIdentifier: pid_t) -> MappedApp {
         let app = NSRunningApplication(processIdentifier: processIdentifier)
-        let described = MappedApp(
+        return MappedApp(
             processIdentifier: processIdentifier, bundleIdentifier: app?.bundleIdentifier, name: app?.localizedName
         )
-        thread.perform { [weak self] in self?.attach(described) }
+    }
+
+    /// After `open`: maps the app that was opened now, not when macOS says it came forward,
+    /// which came after the next turn had read the map (FLY-68). Then waits until the app
+    /// answers and the map has walked it, at most `patience`, or until the task is cancelled:
+    /// an app that has only just started answers no accessibility call for a while (0.2 to
+    /// 2.7 s for Mail, Notes and Calendar in the virtual Mac). Only while the map follows the
+    /// front app.
+    public func followOpened(processIdentifier: pid_t, patience: Duration = .seconds(3)) async {
+        guard processIdentifier != ProcessInfo.processInfo.processIdentifier, followsFront.withLock({ $0 })
+        else { return }
+        let described = Self.described(processIdentifier)
+        let deadline = ContinuousClock.now + patience
+        var attaching = true
+        while true {
+            let attach = attaching
+            let ready = await withCheckedContinuation { continuation in
+                thread.perform { [weak self] in
+                    guard let self else { return continuation.resume(returning: true) }
+                    if attach { self.attach(described) }
+                    // Another app came forward meanwhile: the map follows it, not this one.
+                    continuation.resume(returning: store.app?.processIdentifier != processIdentifier
+                        || (unregistered.isEmpty && answered))
+                }
+            }
+            attaching = false
+            guard !ready, ContinuousClock.now < deadline, !Task.isCancelled else { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     private func follow(_ app: NSRunningApplication) {
@@ -109,6 +152,7 @@ public final class LiveMap: @unchecked Sendable {
     }
 
     public func stop() {
+        followsFront.withLock { $0 = false }
         if let workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
             self.workspaceObserver = nil
@@ -232,12 +276,11 @@ public final class LiveMap: @unchecked Sendable {
                 .received(notification as String, from: AXElement(element))
         }
         if AXObserverCreate(app.processIdentifier, callback, &created) == .success, let created {
-            let context = Unmanaged.passUnretained(self).toOpaque()
-            for notification in Self.notifications {
-                AXObserverAddNotification(created, element.raw, notification as CFString, context)
-            }
             thread.add(AXObserverGetRunLoopSource(created))
             observer = created
+            unregistered = Self.notifications
+            registerAttempts = 0
+            register()
         }
 
         // Ids carry on, so one is never used twice; everything on screen counts as changed now.
@@ -245,6 +288,34 @@ public final class LiveMap: @unchecked Sendable {
         store.app = app
         looksForOpenMenus = true
         walk()
+    }
+
+    /// Registers the notifications not registered yet. An app that has only just started
+    /// answers every accessibility call with "cannot complete" for a while, a registration
+    /// too, and then never posts the notification: the map stayed as its first walk found
+    /// it, empty, for as long as the app was mapped (FLY-68). So the app is asked again, every
+    /// 100 ms for three seconds and every second after that, and walked again once it has
+    /// answered, since nothing told the map what it built meanwhile.
+    private func register() {
+        guard let observer, let application else { return }
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        while let notification = unregistered.first {
+            let error = AXObserverAddNotification(observer, application.raw, notification as CFString, context)
+            if error.isUnresponsive {
+                registerAttempts += 1
+                let expected = generation
+                thread.schedule(after: registerAttempts < 30 ? 0.1 : 1) { [weak self] in
+                    guard let self, generation == expected else { return }
+                    register()
+                }
+                return
+            }
+            // Registered, or never to be: a notification the app does not post, or an app gone.
+            unregistered.removeFirst()
+        }
+        guard registerAttempts > 0 else { return }
+        _ = application.set("AXManualAccessibility", to: kCFBooleanTrue)
+        scheduleWalk()
     }
 
     private func detach() {
@@ -256,6 +327,9 @@ public final class LiveMap: @unchecked Sendable {
         application = nil
         openMenus = []
         walkScheduled = false
+        unregistered = []
+        answered = false
+        unansweredWalks = 0
     }
 
     private func received(_ notification: String, from element: AXElement) {
@@ -358,18 +432,22 @@ public final class LiveMap: @unchecked Sendable {
         walker.partLayout = layout
         let result = walker.walk(application: application, openMenus: openMenus, findOpenMenus: looksForOpenMenus)
         let now = Instant.now
+        answered = !result.unresponsive
         if result.unresponsive {
-            // Keep what was known, say it may be out of date, and ask again in a while.
+            // Keep what was known, say it may be out of date, and ask again in a while: soon
+            // at first, as for an app that is still starting, then every second.
             // The part showing is not kept: an app that does not answer has not said that it
             // still shows what it showed.
             store.isPartial = true
             if layout != nil { store.setPart(.unknown) }
+            unansweredWalks += 1
             let expected = generation
-            thread.schedule(after: 1) { [weak self] in
+            thread.schedule(after: unansweredWalks < 30 ? 0.1 : 1) { [weak self] in
                 guard let self, generation == expected else { return }
                 scheduleWalk()
             }
         } else {
+            unansweredWalks = 0
             looksForOpenMenus = false
             openMenus += result.menusFoundOpen
             store.isPartial = result.isPartial
