@@ -405,9 +405,11 @@ and model settings.
   `askingToSend` (the bar's `confirmSend`, which names no recipient: the loop cannot know
   one for sure), and nothing happens until the user answers. Yes is the bar's Send, the
   feather menu's Send or a spoken yes (`confirmNow()`); Cancel ends the task as for any pause;
-  a spoken no (`declineSend()`) refuses the send as a rule would, so the model is told and
-  goes on. A spoken answer counts only as a final phrase whose speech began after the
-  question showed (`Safety.SpokenAnswer`, English only, a no winning over a yes). Takeover
+  a spoken no (`declineNow()`, the same that declines a safety pause) refuses
+  the send as a rule would, so the model is told and goes on. A spoken answer counts only as a
+  final phrase whose speech began after the question showed (`Safety.SpokenAnswer`, a no
+  winning over a yes, in every language macOS is translated into: "A spoken yes or no
+  answers a pause" under "A spoken task"). Takeover
   holds it as any pause, and the model, given the new frame, sends again only through a new
   question. Input of the user's own that needs what the next action uses (a click,
   a key, the pointer moved more than 12 points while FlyHigh uses the real pointer) hands the
@@ -498,8 +500,13 @@ on while it runs, so the person keeps talking.
   rules. A safety pause, a permission prompt and a takeover hold the running task, and with it
   the queue: the next command starts only once the one before it is done. `TaskLoop.commands`
   publishes the listening's commands (`SpokenCommand`: running, queued, done, stopped,
-  failed; with the corrections each took) each time one changes. The bar does not show it
-  yet: how it looks waits for a design.
+  failed; with the corrections each took) each time one changes.
+- **The bar shows the commands** (FLY-70's design): `TaskController` maps each list to
+  `CommandPanel.showVoiceQueue`: the running command, those waiting in the order said, and
+  that a correction landed (its corrections grew). Each is shown by `SpokenCommand.label`, a
+  short label cut where dictated words begin (a quote, a colon, "saying" and the like, in
+  English) and at seven words, so a message the person dictates does not show in the bar.
+  Between commands the bar shows "Still listening".
 - **A correction steers instead of queueing**: a command said while another runs that starts
   with the word for "no" ("No, open Mail instead"), in English or in the user's language
   (`SpokenCorrection`, Apple's own translations of the button title "No"), or that carries
@@ -508,11 +515,25 @@ on while it runs, so the person keeps talking.
   task. The correction is the next turn's request, with a note that the user changed the
   task (`TaskLoop.correctedNote`, after Skydive's, docs/research/skydive-study.md, 1.9); a
   correction during a safety pause ends the pause without the step.
-- **When listening ends**: when the person stops it other than by saying "stop" (Cancel,
-  Escape twice, also while FlyHigh only listens), when "stop" is said with nothing running,
-  when a command fails (the commands waiting are dropped, and the bar shows why), or when a
-  typed task starts. A finished command leaves listening on; the bar shows Done and goes as
-  after any task, and comes back with the next words heard.
+- **A spoken yes or no answers what FlyHigh waits for**, a safety pause or the question
+  before sending, by one path (`waitingSince`, set while either waits). The words are
+  `Safety.SpokenAnswer`'s: Apple's own translations of the button titles "Yes", "OK" and
+  "No" in each language macOS is translated into, and English yes, yeah, yep, yup, send,
+  sure, ok, okay, confirm / no, nope, cancel, don't, not, wait in every language; a no wins
+  over a yes in the same words. Only a final phrase begun after the wait began counts. Yes
+  is `confirmNow()` (Now, Send); no is `declineNow()`: a pause's step is skipped and the
+  model told the user said no; the send is refused and the draft stays unsent. While FlyHigh
+  waits, the always-listening engine is sent none of the speech (sound, start, end), so an
+  answer neither drops the reply under way nor becomes a turn; a command said meanwhile is
+  queued by the loop as text. A phrase that is all answer ("Yes.", "はい") with nothing to
+  answer is no command; a bare no during a task with nothing waiting corrects it.
+- **When listening ends**: 15 seconds of quiet after the last command (`listeningQuiet`,
+  Tilak's choice, 18 December 2026): no task running and nobody speaking; speech starts the
+  wait again, and before the first command listening waits as long as the person takes.
+  Also when the person stops it other than by saying "stop" (Cancel, Escape twice, also
+  while FlyHigh only listens), when "stop" is said with nothing running, when a command fails
+  (the commands waiting are dropped, and the bar shows why), or when a typed task starts.
+  The bar goes with it.
 - **On the turn-based engine** the final phrase is the command's text, as if typed
   (`.spoken`).
 - **On the always-listening engine** the loop feeds `ListeningEngine.send(_:)` every chunk of

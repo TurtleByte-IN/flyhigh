@@ -69,6 +69,9 @@ public struct LoopSettings: Sendable, Equatable {
     public var unreadableReplies = 3
     /// This many replies in a row ended by a refusal of the rules end the task.
     public var refusedReplies = 3
+    /// Listening ends after this long with no task and no speech, once a command has run
+    /// (Tilak, 18 December 2026: 15 seconds of quiet after the last command).
+    public var listeningQuiet = Duration.seconds(15)
 
     public init() {}
 }
@@ -143,11 +146,15 @@ public actor TaskLoop {
     private var resumeWaiter: CheckedContinuation<Void, Never>?
     private var promptWait: Task<Void, Never>?
 
+    /// `declined`: the user said no to the step or the send, aloud or with the bar's No.
     private enum PauseEnd { case elapsed, now, declined, cancelled }
+    /// Ends listening after `listeningQuiet` with nothing to do.
+    private var quietTimer: Task<Void, Never>?
+    /// Since when FlyHigh waits for the user's answer, a safety pause or the send question:
+    /// only speech begun after it answers.
+    private var waitingSince: Instant?
     private var pauseWaiter: CheckedContinuation<PauseEnd, Never>?
     private var pauseTimer: Task<Void, Never>?
-    /// Since when FlyHigh asks the user before sending, while it does.
-    private var askedToSend: Instant?
 
     private var pump: Task<Void, Never>?
     /// What the action in flight, or paused before, uses.
@@ -204,6 +211,15 @@ public actor TaskLoop {
         /// The always-listening engine: speech that ended before this was dealt with, by a task
         /// that took it in or by "stop". A reply to it starts nothing, unless it is awaited.
         var settledUntil: Instant?
+        /// The always-listening engine: the ends of speech that answered a pause with yes or
+        /// no. The engine's reply to it is no turn.
+        var dismissed: Set<Instant> = []
+        /// The always-listening engine: the speech under way began while FlyHigh waited for an
+        /// answer, and is held from the engine, sound and all, so an answer neither drops the
+        /// reply under way nor becomes a turn. The loop alone hears it.
+        var heldSpeech = false
+        /// When each such held speech began: what it says is the loop's to queue or answer.
+        var unheard: Set<Instant> = []
     }
 
     /// A command waiting for its turn.
@@ -314,6 +330,8 @@ public actor TaskLoop {
         // A reply to speech is waited for only by the task whose turn heard the speech.
         awaitingSpoken = false
         releaseLines()
+        quietTimer?.cancel()
+        quietTimer = nil
         running = Task { await self.run(request) }
     }
 
@@ -362,10 +380,10 @@ public actor TaskLoop {
         endPause(.now)
     }
 
-    /// Answers no when FlyHigh asks before sending: nothing is sent, the draft stays where it
-    /// was written, and the model is told, as for a refusal. Does nothing at any other time.
-    public func declineSend() {
-        guard askedToSend != nil else { return }
+    /// Answers no to what FlyHigh waits for: a safety pause ends without its step, and the send
+    /// question leaves the draft unsent where it was written. The task goes on and the model is
+    /// told. A spoken no reaches the same place. Does nothing when FlyHigh waits for nothing.
+    public func declineNow() {
         endPause(.declined)
     }
 
@@ -468,6 +486,7 @@ public actor TaskLoop {
         emit(final)
         guard done else {
             if let late { drop(late) }
+            startQuiet()
             return true
         }
         // A correction that came as the task finished is a command of its own, said first.
@@ -482,6 +501,7 @@ public actor TaskLoop {
         } else if let late {
             startFromReply(late)
         }
+        if running == nil { startQuiet() }
         return true
     }
 
@@ -1017,8 +1037,11 @@ public actor TaskLoop {
                 // none starts: the user has the Mac.
                 if interrupt == nil {
                     let until = Instant(nanoseconds: Instant.now.nanoseconds + UInt64(max(milliseconds, 0)) * 1_000_000)
-                    emit(.pausing(reason: reason, until: until))
+                    // Nothing awaits between the pause showing and the wait, so a yes said at
+                    // once is not lost.
                     await parts.showing.pointer(.waiting)
+                    waitingSince = .now
+                    emit(.pausing(reason: reason, until: until))
                     end = interrupt == nil ? await pause(until: until) : .cancelled
                 } else {
                     end = .cancelled
@@ -1028,14 +1051,14 @@ public actor TaskLoop {
                 // where it is meanwhile, for the user to read there. Nothing awaits between the
                 // question showing and the wait, so a yes given at once is not lost.
                 await parts.showing.pointer(.waiting)
-                askedToSend = .now
+                waitingSince = .now
                 emit(.askingToSend)
                 // A stop or a takeover while the pointer moved found no wait to end.
                 end = interrupt == nil ? await pause(until: nil) : .cancelled
-                askedToSend = nil
             }
+            waitingSince = nil
             inFlight = nil
-            if end == .declined, interrupt == nil {
+            if end == .declined, interrupt == nil, case .askToSend = verdict {
                 let reason = Self.declinedReason
                 reply.refusal = reason
                 task.status = true
@@ -1043,9 +1066,11 @@ public actor TaskLoop {
                 await refuse(reason)
                 return
             }
-            guard end != .cancelled, end != .declined, interrupt == nil else {
+            guard end == .elapsed || end == .now, interrupt == nil else {
                 reply.failed = true
-                record("failed (interrupted): The pause before this step was cancelled. Nothing was done.")
+                record(end == .declined
+                    ? "failed (declined): The user said no to this step. Nothing was done; do not try it again unless they ask."
+                    : "failed (interrupted): The pause before this step was cancelled. Nothing was done.")
                 return
             }
             // The screen had the length of the pause to change.
@@ -1220,7 +1245,29 @@ public actor TaskLoop {
         spokenSink = nil
         settleSpoken(nil)
         releaseLines()
+        quietTimer?.cancel()
+        quietTimer = nil
         if closingEyes, running == nil { await parts.eyes.close() }
+    }
+
+    /// Listening goes on for the next command, for `listeningQuiet` of quiet, then ends: the
+    /// microphone goes off and the bar goes, as after Cancel. Speech starts the wait again.
+    private func startQuiet() {
+        quietTimer?.cancel()
+        // Before the first command, listening waits as long as the person takes to start.
+        guard let session = voice?.id, running == nil, voice?.commands.isEmpty == false else { return }
+        let quiet = settings.listeningQuiet
+        quietTimer = Task {
+            guard (try? await Task.sleep(for: quiet)) != nil else { return }
+            await self.quietEnded(session)
+        }
+    }
+
+    private func quietEnded(_ session: UUID) async {
+        guard let current = voice, current.id == session, running == nil, !current.speaking, current.awaiting.isEmpty
+        else { return }
+        await endVoice()
+        emit(.stopped)
     }
 
     /// Hearing failed, or the always-listening connection could not be kept: a task running
@@ -1241,9 +1288,10 @@ public actor TaskLoop {
         guard let current = voice, current.id == session else { return }
         switch heard {
         case .audio(let samples):
-            current.listening?.send(.audio(samples))
+            if waitingSince == nil, !current.heldSpeech { current.listening?.send(.audio(samples)) }
         case .speechStarted(let at):
             voice?.speaking = true
+            quietTimer?.cancel()
             guard let listening = current.listening else {
                 // The turn-based engine: the person goes on with the running command after its
                 // pause. Its reply acts no further until the words are known, so the first half
@@ -1255,6 +1303,11 @@ public actor TaskLoop {
                 }
                 return
             }
+            if waitingSince != nil {
+                voice?.heldSpeech = true
+                voice?.unheard.insert(at)
+                return
+            }
             // First the moment, so the engine starts streaming, then the screen it is to see.
             listening.send(.speechStarted)
             if running != nil { awaitingSpoken = true }
@@ -1262,9 +1315,14 @@ public actor TaskLoop {
             heardTurn = Task { await self.screen(for: listening) }
         case .speechEnded(let at):
             voice?.speaking = false
-            lastSpeechEnd = at
-            current.listening?.send(.speechEnded)
+            if current.heldSpeech {
+                voice?.heldSpeech = false
+            } else {
+                lastSpeechEnd = at
+                current.listening?.send(.speechEnded)
+            }
             if spokenWaiter != nil { startSpokenTimer() }
+            if running == nil { startQuiet() }
             if linesHeld {
                 // Speech with no words, a noise, gives no final phrase: the reply goes on.
                 linesTimer?.cancel()
@@ -1282,6 +1340,14 @@ public actor TaskLoop {
 
     private func phrase(_ text: String, isFinal: Bool, request: Int, speechStart: Instant?, speechEnd: Instant?) async {
         guard var session = voice else { return }
+        // A bare yes, or a bare no with no task, said while FlyHigh waits for nothing is no
+        // command. A bare no during a task still corrects it.
+        if isFinal, waitingSince == nil, request != session.taskRequest, let answer = SpokenAnswer(text),
+            answer == .yes || running == nil
+        {
+            dismissReply(to: speechEnd)
+            return
+        }
         guard running != nil else {
             if isFinal, SpokenStop.isOnly(text) {
                 await stop(.spoken)
@@ -1332,25 +1398,52 @@ public actor TaskLoop {
             await stop(.spoken)
             return
         }
-        // While FlyHigh asks before sending, a yes said aloud sends and a no leaves the draft
-        // unsent. Only a whole phrase begun after the question counts: words said before it,
-        // the request's own among them, never answer it.
-        if let asked = askedToSend, isFinal, let start = speechStart, start >= asked,
-            let answer = SpokenAnswer.answer(in: text)
-        {
-            switch answer {
-            case .yes: confirmNow()
-            case .no: declineSend()
-            }
-            return
-        }
         guard isFinal, added.contains(where: \.isLetter) else { return }
+        // While FlyHigh waits for an answer (a safety pause, or the question before sending),
+        // a yes said aloud goes ahead, as Now and Send do, and a no declines, as the bar's no
+        // does: one path for both. A no wins over a yes in the same words, so nothing goes
+        // ahead on a doubtful answer. Only a phrase begun after the question counts: words
+        // said before it, the request's own among them, never answer it. A correction that
+        // says more than no ("No, send it to Tom") steers instead: it ends the wait without
+        // the step too, and keeps what was said.
+        if let since = waitingSince, request != session.taskRequest, let answer = SpokenAnswer.answer(in: text),
+            SpokenAnswer(text) != nil || !SpokenCorrection.corrects(text)
+        {
+            if let start = speechStart, start >= since {
+                dismissReply(to: speechEnd)
+                answer == .yes ? confirmNow() : declineNow()
+                return
+            }
+            // An answer begun too early is no command either.
+            if SpokenAnswer(text) != nil { return }
+        }
+        queueOrSteer(text, request: request, speechStart: speechStart, speechEnd: speechEnd, own: own)
+    }
+
+    /// The always-listening engine's reply to speech that was an answer is no turn.
+    private func dismissReply(to speechEnd: Instant?) {
+        guard voice?.listening != nil else { return }
+        if let speechEnd { voice?.dismissed.insert(speechEnd) }
+        if let pending = pendingSpoken, pending.speechEnd == speechEnd {
+            pendingSpoken = nil
+            drop(pending)
+        }
+        awaitingSpoken = false
+    }
+
+    /// What was said during a task, that is neither "stop" nor an answer: the running command
+    /// carried on, a correction, or a command of its own.
+    private func queueOrSteer(_ text: String, request: Int, speechStart: Instant?, speechEnd: Instant?, own: Bool) {
+        guard let session = voice else { return }
+        // Speech held from the always-listening engine while FlyHigh waited for an answer: the
+        // engine never heard it, so the loop queues it, as on the turn-based engine.
+        let engineHeard = session.listening != nil && !(speechStart.map(session.unheard.contains) ?? false)
         if own {
             // The running command, carried on after its pause: the task follows all of it.
             voice?.taskText = text
             mark(session.current) { $0.text = text }
-            steer(text, request: request, speechEnd: speechEnd)
-        } else if session.listening != nil {
+            steer(text, request: request, speechEnd: speechEnd, engineHeard: engineHeard)
+        } else if engineHeard {
             // The always-listening engine heard it and takes it into the running task: a
             // correction changes it, a command of its own follows in the order said.
             if SpokenCorrection.corrects(text) {
@@ -1365,7 +1458,7 @@ public actor TaskLoop {
             voice?.queue[index].speechEnd = speechEnd
             mark(session.queue[index].id) { $0.text = text }
         } else if SpokenCorrection.corrects(text) {
-            steer(text, request: request, speechEnd: speechEnd)
+            steer(text, request: request, speechEnd: speechEnd, engineHeard: false)
         } else {
             let id = newCommand(text, .queued)
             voice?.queue.append(Queued(id: id, text: text, request: request, speechEnd: speechEnd))
@@ -1419,14 +1512,14 @@ public actor TaskLoop {
         if openly, let ears = parts.ears { Task { await ears.listenOpenly() } }
     }
 
-    /// The user corrected the running task, on the turn-based engine: it is told with the next
-    /// turn, and the reply under way ends now.
-    private func steer(_ text: String, request: Int, speechEnd: Instant?) {
+    /// The user corrected the running task: the next turn carries the correction, and the reply
+    /// under way ends now. When the always-listening engine heard it itself, its own reply to
+    /// it is the next turn instead.
+    private func steer(_ text: String, request: Int, speechEnd: Instant?, engineHeard: Bool) {
         mark(voice?.current) { $0.corrections += 1 }
         // Going on with the correction after a pause carries it on.
         voice?.taskSpeechEnd = speechEnd
-        // The always-listening engine heard it itself: its reply to it is the next turn.
-        guard voice?.listening == nil else { return }
+        guard !engineHeard else { return }
         steering = (text, request, speechEnd)
         // Stopped or handed to the user: the correction waits for the next turn all the same.
         guard interrupt == nil else { return }
@@ -1475,6 +1568,7 @@ public actor TaskLoop {
         let ended = current.awaiting.filter { ids.contains($0.id) }.map(\.id)
         voice?.awaiting.removeAll { ids.contains($0.id) }
         for id in ended { mark(id) { $0.status = .done } }
+        startQuiet()
     }
 
     /// A reply of the always-listening engine with no task running starts one: to new speech,
@@ -1500,6 +1594,11 @@ public actor TaskLoop {
             spokenSink = sink
             let reply = SpokenReply(stream: stream, seen: heardTurn, speechEnd: lastSpeechEnd)
             heardTurn = nil
+            // A yes or no that answered a pause, or said with nothing to answer, is no turn.
+            if let end = reply.speechEnd, voice?.dismissed.contains(end) == true {
+                drop(reply)
+                return
+            }
             guard running == nil else {
                 settleSpoken(reply)
                 return

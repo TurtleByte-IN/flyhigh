@@ -86,6 +86,12 @@ import Loop
             }
         })
         feeds.append(Task { [weak self] in
+            for await commands in loop.commands {
+                let listening = await loop.isListening
+                self?.showCommands(commands, listening: listening)
+            }
+        })
+        feeds.append(Task { [weak self] in
             for await event in events {
                 await loop.noteUser(event)
                 // A loop that runs no task ignores it.
@@ -326,7 +332,9 @@ import Loop
             panel.show(.paused(""))
         case .finished(let summary):
             panel.draft = ""
-            panel.show(.finished(summary.isEmpty ? String(localized: "Done") : summary), briefly: true)
+            afterSpoken { [panel] in
+                panel.show(.finished(summary.isEmpty ? String(localized: "Done") : summary), briefly: true)
+            }
         case .failed(let failure):
             // A failure the person must act on stays until they do or dismiss it; the bar keeps
             // the task's text either way, for Try again or the next time it opens.
@@ -336,8 +344,59 @@ import Loop
                 panel.show(.error(failure.message), briefly: !failure.kind.needsPerson)
             }
         case .stopped:
-            // Cancel already took the bar away; a stop from the keyboard has not.
-            if !panel.canCompose { panel.show(.hidden) }
+            afterSpoken { [panel] in
+                // Cancel already took the bar away; a stop from the keyboard has not.
+                if !panel.canCompose { panel.show(.hidden) }
+            }
         }
+    }
+
+    // MARK: - Spoken commands
+
+    /// The running command and the corrections it took, to tell a correction in the next list.
+    private var spokenRunning: (id: Int, corrections: Int)?
+
+    /// A task of the listening ended. While listening goes on (a command done, or "stop"
+    /// said), the bar shows FlyHigh still listening; the loop ends listening after its quiet,
+    /// and the bar then goes. Otherwise the task's end shows as for a typed one.
+    private func afterSpoken(otherwise: @escaping @MainActor () -> Void) {
+        guard let loop else { return otherwise() }
+        Task { [panel] in
+            guard await loop.isListening else {
+                panel.showVoiceQueue(current: nil, waiting: [], listening: false)
+                otherwise()
+                return
+            }
+            // The next command may have started meanwhile: its own state shows it.
+            guard !(await loop.isRunning) else { return }
+            panel.show(.listening(""))
+            panel.showVoiceQueue(current: nil, waiting: [], listening: true)
+        }
+    }
+
+    /// The listening's commands, as the bar shows them: the one running and those waiting, by
+    /// short labels, never a message dictated in them (FLY-70).
+    private func showCommands(_ commands: [SpokenCommand], listening: Bool) {
+        guard listening else {
+            spokenRunning = nil
+            panel.showVoiceQueue(current: nil, waiting: [], listening: false)
+            return
+        }
+        // Before the first command the bar keeps its own listening look, with Run for push to talk.
+        guard !commands.isEmpty else { return }
+        let running = commands.filter { $0.status == .running }
+        let current = running.first
+        let corrected = current.map { now in
+            spokenRunning.map { $0.id == now.id && now.corrections > $0.corrections } ?? false
+        } ?? false
+        spokenRunning = current.map { ($0.id, $0.corrections) }
+        // The always-listening engine takes commands said during a task into it: they show
+        // after the running one, as next.
+        let next = running.dropFirst() + commands.filter { $0.status == .queued }
+        let label = current.map(\.label).flatMap { $0.isEmpty ? nil : $0 }
+        panel.showVoiceQueue(
+            current: label ?? (current == nil ? nil : String(localized: "Working")),
+            waiting: next.map(\.label).filter { !$0.isEmpty }, corrected: corrected, listening: true
+        )
     }
 }

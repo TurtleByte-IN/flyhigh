@@ -1,4 +1,5 @@
 import Clocks
+import Foundation
 import Model
 
 // What the loop needs to take a task by voice, as plain protocols and values, like `Ports.swift`.
@@ -80,6 +81,34 @@ public struct SpokenCommand: Sendable, Equatable, Identifiable {
         self.text = text
         self.status = status
         self.corrections = corrections
+    }
+
+    /// A short label of the task for showing, never the words of a message dictated in it:
+    /// what was said up to where the dictated words begin (a quote, a colon, or "saying" and
+    /// the like), at most `labelWords` words. "Reply to Mira saying thanks for dinner" shows as
+    /// "Reply to Mira". The words that start dictation are English only; in other languages
+    /// the word limit alone keeps a message mostly out.
+    public var label: String {
+        Self.label(of: text)
+    }
+
+    static let labelWords = 7
+    static let dictationStarts = [
+        "saying", "that says", "which says", "to say", "and say", "telling them", "telling her", "telling him",
+        "with the message", "with the text", "the message", "that reads",
+    ]
+    static let quotes: Set<Character> = ["\"", "“", "”", "«", "»", "„", "「", "『", ":", "："]
+
+    static func label(of text: String) -> String {
+        var cut = text.prefix { !quotes.contains($0) }
+        // Where the earliest of the words that start dictation stands.
+        let padded = String(cut) + " "
+        let starts = dictationStarts.compactMap { padded.range(of: " \($0) ", options: .caseInsensitive)?.lowerBound }
+        if let first = starts.min() { cut = cut.prefix(padded.distance(from: padded.startIndex, to: first)) }
+        let words = cut.split(whereSeparator: \.isWhitespace)
+        let kept = words.prefix(labelWords).joined(separator: " ")
+            .trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
+        return words.count > labelWords || cut.endIndex < text.endIndex ? kept + "…" : kept
     }
 }
 

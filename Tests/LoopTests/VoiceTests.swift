@@ -7,6 +7,15 @@ import Safety
 import Synchronization
 import Testing
 
+/// FlyHigh waits for the user's yes: a safety pause ("Delete"), or the question before
+/// sending ("Send"), which has no deadline.
+func waitsForAnAnswer(_ state: TaskState) -> Bool {
+    switch state {
+    case .pausing, .askingToSend: true
+    default: false
+    }
+}
+
 /// Ears that hear what the test says they hear.
 final class ScriptedEars: Ears {
     struct State {
@@ -132,12 +141,15 @@ struct VoiceHarness {
     private let listed = CommandLog()
     private let collectors: [Task<Void, Never>]
 
-    init(engine: any ModelEngine, ears: ScriptedEars = ScriptedEars(), safety: SafetySettings = SafetySettings()) {
+    init(
+        engine: any ModelEngine, ears: ScriptedEars = ScriptedEars(), safety: SafetySettings = SafetySettings(),
+        settings: LoopSettings = LoopSettings()
+    ) {
         self.ears = ears
         let loop = TaskLoop(parts: LoopParts(
             eyes: eyes, hands: hands, surroundings: around, showing: ScriptedShowing(eyes: eyes),
             rules: { LocalRules(settings: safety) },
-            model: { LoopModel(engine: engine, settings: LoopSettings()) },
+            model: { LoopModel(engine: engine, settings: settings) },
             ears: ears
         ))
         self.loop = loop
@@ -640,7 +652,7 @@ struct VoiceHarness {
         harness.hands.state.withLock { $0.map = notes([.button(1, "Send")]) }
         try await harness.listening()
         say(harness, "Send the message", request: 1)
-        try await harness.until("the pause") { harness.states.contains { if case .pausing = $0 { true } else { false } } }
+        try await harness.until("the pause") { harness.states.contains(where: waitsForAnAnswer) }
 
         say(harness, "No, don't send it", request: 2)
 
@@ -705,7 +717,7 @@ struct VoiceHarness {
         harness.hands.state.withLock { $0.map = notes([.button(1, "Send")]) }
         try await harness.listening()
         say(harness, "Send the message", request: 1)
-        try await harness.until("the pause") { harness.states.contains { if case .pausing = $0 { true } else { false } } }
+        try await harness.until("the pause") { harness.states.contains(where: waitsForAnAnswer) }
         say(harness, "Open the calendar", request: 2)
         try await harness.until("the second to wait") { harness.commands.count == 2 }
         try await Task.sleep(for: .milliseconds(30))
@@ -987,5 +999,165 @@ struct VoiceHarness {
         #expect(harness.ends.count == 1)
         #expect(!harness.hands.ran.contains("click 8,8"))
         #expect(harness.standing == [": done", "Open the calendar: done"])
+    }
+}
+
+@Suite struct SpokenAnswerAndQuietTests {
+    private func say(_ harness: VoiceHarness, _ text: String, request: Int) {
+        let end = Instant.now
+        harness.ears.hears(.phrase(text: text, isFinal: true, request: request, speechStart: end, speechEnd: end))
+    }
+
+    private func pausing(_ harness: VoiceHarness) async throws {
+        try await harness.until("the pause") { harness.states.contains(where: waitsForAnAnswer) }
+    }
+
+    /// "Send" asks before sending, with no deadline; "Delete" pauses with one.
+    private func sendHarness(_ engine: ScriptedEngine, button: String = "Send") -> VoiceHarness {
+        var safety = SafetySettings()
+        safety.pauseMilliseconds = 60_000
+        let harness = VoiceHarness(engine: engine, safety: safety)
+        harness.hands.state.withLock { $0.map = SeenMap(version: 1, app: ScriptedSurroundings.notes, elements: [.button(1, button)]) }
+        return harness
+    }
+
+    @Test func aSpokenYesAnswersThePauseAndTheStepRuns() async throws {
+        let harness = sendHarness(ScriptedEngine(lines: [["click #1"], ["done Sent"]]))
+        try await harness.listening()
+        say(harness, "Send the message", request: 1)
+        try await pausing(harness)
+
+        say(harness, "Oui", request: 2)
+
+        #expect(try await harness.ended() == .finished(summary: "Sent"))
+        #expect(harness.hands.ran.contains("click #1"))
+        // An answer is no command of its own.
+        #expect(harness.commands.count == 1)
+    }
+
+    @Test func aSpokenNoDeclinesTheStepAndTheTaskGoesOn() async throws {
+        let engine = ScriptedEngine(lines: [["click #1"], ["done Kept"]])
+        let harness = sendHarness(engine, button: "Delete")
+        try await harness.listening()
+        say(harness, "Delete the note", request: 1)
+        try await pausing(harness)
+
+        say(harness, "いいえ", request: 2)
+
+        #expect(try await harness.ended() == .finished(summary: "Kept"))
+        #expect(!harness.hands.ran.contains("click #1"))
+        let told = engine.turns.withLock { $0[1].confirmed }
+        #expect(told.last?.result.hasPrefix("failed (declined)") == true)
+        // The request stays the same: the no was an answer, not a correction.
+        #expect(engine.turns.withLock { $0[1].instruction }.isEmpty)
+        #expect(harness.commands.first?.corrections == 0)
+    }
+
+    @Test func aYesWithNothingToAnswerStartsNothing() async throws {
+        let engine = ScriptedEngine(lines: [["done"]])
+        let harness = VoiceHarness(engine: engine)
+        try await harness.listening()
+        say(harness, "Yes.", request: 1)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(engine.turns.withLock { $0.isEmpty })
+        #expect(harness.commands.isEmpty)
+    }
+
+    @Test func listeningEndsAfterTheQuietThatFollowsTheLastCommand() async throws {
+        var settings = LoopSettings()
+        settings.listeningQuiet = .milliseconds(150)
+        let harness = VoiceHarness(engine: ScriptedEngine(lines: [["done One"], ["done Two"]]), settings: settings)
+        try await harness.listening()
+        say(harness, "Open notes", request: 1)
+        try await harness.until("the first to end") { harness.ends.count == 1 }
+        // Speech within the quiet starts the wait again, and its command runs.
+        harness.ears.hears(.speechStarted(.now))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(harness.ears.isOpen)
+        harness.ears.hears(.speechEnded(.now))
+        say(harness, "Open the calendar", request: 2)
+        try await harness.until("the second to end") { harness.ends.count == 2 }
+
+        try await harness.until("listening to end") { !harness.ears.isOpen && harness.ends.count == 3 }
+        #expect(harness.ends == [.finished(summary: "One"), .finished(summary: "Two"), .stopped])
+        #expect(await !harness.loop.isListening)
+    }
+
+    @Test func beforeTheFirstCommandListeningWaits() async throws {
+        var settings = LoopSettings()
+        settings.listeningQuiet = .milliseconds(50)
+        let harness = VoiceHarness(engine: ScriptedEngine(lines: [["done"]]), settings: settings)
+        try await harness.listening()
+        harness.ears.hears(.speechStarted(.now))
+        harness.ears.hears(.speechEnded(.now))
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(harness.ears.isOpen)
+        await harness.loop.stop(.stopButton)
+    }
+
+    @Test func onTheLiveEngineAnAnswerIsHeldFromTheEngine() async throws {
+        var safety = SafetySettings()
+        safety.pauseMilliseconds = 60_000
+        let engine = ScriptedListeningEngine(ScriptedEngine(lines: [["done"]]))
+        let harness = VoiceHarness(engine: engine, safety: safety)
+        harness.hands.state.withLock { $0.map = SeenMap(version: 1, app: ScriptedSurroundings.notes, elements: [.button(1, "Send")]) }
+        try await harness.listening()
+        harness.ears.hears(.speechStarted(.now))
+        try await harness.until("the screen to be sent") { engine.sentKinds.contains("frame") }
+        harness.ears.hears(.speechEnded(.now))
+        engine.replies(["click #1", "say after"])
+        try await pausing(harness)
+        let before = engine.sent.count
+
+        let start = Instant.now
+        harness.ears.hears(.speechStarted(start))
+        harness.ears.hears(.audio([4, 5, 6]))
+        let end = Instant.now
+        harness.ears.hears(.speechEnded(end))
+        harness.ears.hears(.phrase(text: "Oui", isFinal: true, request: 2, speechStart: start, speechEnd: end))
+
+        #expect(try await harness.ended() == .finished(summary: "after"))
+        // The engine heard nothing of the answer, so the reply under way went on after it.
+        #expect(!engine.sent[before...].contains { $0 == .audio([4, 5, 6]) || $0 == .speechStarted })
+        #expect(engine.state.withLock { $0.cancels } == 0)
+        #expect(harness.hands.ran == ["move #1", "click #1", "say after", "done"])
+    }
+
+    @Test func onTheLiveEngineACommandSaidWhileWaitingIsQueuedAsText() async throws {
+        var safety = SafetySettings()
+        safety.pauseMilliseconds = 60_000
+        let engine = ScriptedListeningEngine(ScriptedEngine(lines: [["done One"], ["done Two"]]))
+        let harness = VoiceHarness(engine: engine, safety: safety)
+        harness.hands.state.withLock { $0.map = SeenMap(version: 1, app: ScriptedSurroundings.notes, elements: [.button(1, "Send")]) }
+        try await harness.listening()
+        harness.ears.hears(.speechStarted(.now))
+        try await harness.until("the screen to be sent") { engine.sentKinds.contains("frame") }
+        harness.ears.hears(.speechEnded(.now))
+        engine.replies(["click #1"])
+        try await pausing(harness)
+
+        let start = Instant.now
+        harness.ears.hears(.speechStarted(start))
+        harness.ears.hears(.speechEnded(.now))
+        harness.ears.hears(.phrase(text: "Open the calendar", isFinal: true, request: 2, speechStart: start, speechEnd: .now))
+        try await harness.until("it to wait") { harness.standing.last == "Open the calendar: queued" }
+        await harness.loop.confirmNow()
+
+        try await harness.until("both to end") { harness.ends.count == 2 }
+        #expect(engine.turns.turns.withLock { $0.map(\.instruction) } == ["", "Open the calendar"])
+        await harness.loop.stop(.stopButton)
+    }
+}
+
+@Suite struct SpokenLabelTests {
+    @Test(arguments: [
+        ("Reply to Mira saying thanks for dinner, see you soon", "Reply to Mira…"),
+        ("Send Mira a WhatsApp: thanks for the lovely evening", "Send Mira a WhatsApp…"),
+        ("Open Safari", "Open Safari"),
+        ("Open Safari and search for flights to Tokyo next week please", "Open Safari and search for flights to…"),
+        ("Text Tom that says I'll be late", "Text Tom…"),
+    ])
+    func aLabelNeverHoldsADictatedMessage(text: String, label: String) {
+        #expect(SpokenCommand(id: 1, text: text, status: .queued).label == label)
     }
 }
