@@ -2329,3 +2329,14 @@ by git and must never be committed or published.
   read it again, reached the window server once `com.apple.tcc.access.changed` was posted
   (`notifyutil -p`), and never reached a running process's microphone answer. The name is one
   `tccd` holds (macOS 27.2.1). Same guest and date.
+- A unit test that reads the Mac's pointer fails whenever the person at the Mac moves it
+  between the test's read and the code's: `aBorrowedPointerIsPutBackWhereTheUserHadIt` did,
+  once in `make check` (FLY-74). `CommandRunner`'s test runner takes the pointer from the test
+  (`locatingPointerWith`, beside `warpingWith`), and the test's recorder moves it as the system
+  would. No unit test reads or moves the real pointer.
+- Hearing hands out a request's first word only while the request is open: a word that reaches
+  it after the pause has closed the request waits for the final phrase. A test that plays the
+  speech and the pause before reading the first word therefore depends on how soon the
+  transcriber's task runs. `mutingStopsTheMicrophoneAndDropsTheRequest` did: 20 hangs in
+  1,600 runs with eight runs at once and every core busy, none in 200 alone (Mac17,8,
+  19 December 2026, FLY-62). Read a partial before sending the pause that ends its request.

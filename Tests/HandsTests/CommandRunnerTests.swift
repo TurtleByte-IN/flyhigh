@@ -8,7 +8,9 @@ import Testing
 
 @testable import Hands
 
-/// What a runner under test would have posted.
+/// What a runner under test would have posted, and the Mac's pointer as the system would move
+/// it: posted pointer events take it along, a warp puts it somewhere. No test reads or moves
+/// the real pointer, so a person using the Mac cannot change a result (FLY-74).
 private final class Recorder: Sendable {
     struct Event: Equatable {
         var type: CGEventType
@@ -18,10 +20,25 @@ private final class Recorder: Sendable {
 
     private let recorded = Mutex<[Event]>([])
     private let warped = Mutex<[CGPoint]>([])
+    private let place: Mutex<CGPoint>
+
+    /// `pointer`: where the user left the Mac's pointer.
+    init(pointer: CGPoint = CGPoint(x: 700, y: 420)) {
+        place = Mutex(pointer)
+    }
+
+    /// Where the Mac's pointer is now.
+    var pointer: CGPoint {
+        get { place.withLock { $0 } }
+        set { place.withLock { $0 = newValue } }
+    }
 
     /// Where the pointer was put back to.
     var warps: [CGPoint] { warped.withLock { $0 } }
-    func warp(_ point: CGPoint) { warped.withLock { $0.append(point) } }
+    func warp(_ point: CGPoint) {
+        warped.withLock { $0.append(point) }
+        pointer = point
+    }
 
     var events: [Event] { recorded.withLock { $0 } }
     var types: [CGEventType] { events.map(\.type) }
@@ -31,7 +48,13 @@ private final class Recorder: Sendable {
             type: event.type, keyCode: Int(event.getIntegerValueField(.keyboardEventKeycode)), location: event.location
         )
         recorded.withLock { $0.append(entry) }
+        if Self.movesPointer.contains(event.type) { pointer = event.location }
     }
+
+    private static let movesPointer: Set<CGEventType> = [
+        .mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp,
+        .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged,
+    ]
 
     func clear() { recorded.withLock { $0 = [] } }
 }
@@ -46,8 +69,8 @@ private func runner(
 ) async -> (CommandRunner, Recorder) {
     let recorder = Recorder()
     let runner = CommandRunner(
-        sendingEventsTo: { recorder.record($0) }, warpingWith: { recorder.warp($0) }, activity: activity,
-        settings: settings
+        sendingEventsTo: { recorder.record($0) }, warpingWith: { recorder.warp($0) },
+        locatingPointerWith: { recorder.pointer }, activity: activity, settings: settings
     )
     await runner.beginReply(CommandContext(mapping: mapping))
     return (runner, recorder)
@@ -72,15 +95,20 @@ private func runner(
 
     @Test func aBorrowedPointerIsPutBackWhereTheUserHadIt() async {
         let (runner, recorder) = await runner()
-        let users = CGEvent(source: nil)?.location ?? .zero
+        let users = recorder.pointer
         let click = await runner.run(line: "click 400,300 2")
         #expect(click.usedRealPointer)
-        #expect(recorder.warps.count == 1)
-        #expect(abs(recorder.warps[0].x - users.x) < 2 && abs(recorder.warps[0].y - users.y) < 2)
+        #expect(recorder.events.allSatisfy { $0.location == CGPoint(x: 200.25, y: 150.25) })
+        #expect(recorder.warps == [users])
+        #expect(recorder.pointer == users)
 
+        // The user moved the pointer between two replies: it goes back to the new place.
+        let moved = CGPoint(x: 40, y: 380)
+        recorder.pointer = moved
         let scroll = await runner.run(line: "scroll 40")
         #expect(scroll.usedRealPointer)
-        #expect(recorder.warps.count == 2)
+        #expect(recorder.warps == [users, moved])
+        #expect(recorder.pointer == moved)
     }
 
     @Test func aDragKeepsThePointerUntilTheButtonIsLetGo() async {
@@ -405,6 +433,7 @@ private final class Desk: Sendable {
                     if event.type == .leftMouseUp, let app = $0.clickBringsForward { $0.front = app }
                 }
             },
+            warpingWith: { [recorder] in recorder.warp($0) }, locatingPointerWith: { [recorder] in recorder.pointer },
             keyboard: keyboard
         )
         let map = shown.map {

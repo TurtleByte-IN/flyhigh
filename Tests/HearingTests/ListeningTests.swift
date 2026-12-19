@@ -201,9 +201,11 @@ import Testing
         #expect(source.starts == 2)
 
         await source.send(.speech, seconds: 0.5)
-        await source.send(.hush, seconds: 0.7)
-        // No final "delete everything" ever arrives.
+        // No final "delete everything" ever arrives. The first word is read while the request is
+        // still open: a word that reaches the listener after the request ended is not handed out
+        // before the final phrase, and how soon it comes depends on scheduling (FLY-62).
         #expect(try await phrases.next()?.text == "never")
+        await source.send(.hush, seconds: 0.7)
         let final = try #require(await phrases.next())
         #expect(final.text == "never mind")
         #expect(final.isFinal)

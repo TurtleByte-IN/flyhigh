@@ -126,15 +126,17 @@ public actor CommandRunner {
     }
 
     /// A runner whose input goes to `sink` instead of the system and which sends no
-    /// accessibility action, for tests. `keyboard` answers for the system about who has the
-    /// keyboard.
+    /// accessibility action, for tests. `locate` answers for the Mac's pointer and `warp` moves
+    /// it, so a test never reads or moves the real one. `keyboard` answers for the system about
+    /// who has the keyboard.
     init(
         sendingEventsTo sink: @escaping @Sendable (CGEvent) -> Void,
-        warpingWith warp: @escaping @Sendable (CGPoint) -> Void = { _ in }, activity: UserActivity? = nil,
+        warpingWith warp: @escaping @Sendable (CGPoint) -> Void,
+        locatingPointerWith locate: @escaping @Sendable () -> CGPoint, activity: UserActivity? = nil,
         settings: HandsSettings = HandsSettings(), keyboard: KeyboardOwner = .none
     ) {
         self.keyboard = keyboard
-        poster = InputPoster(sendingTo: sink, warpingWith: warp)
+        poster = InputPoster(sendingTo: sink, warpingWith: warp, locatingPointerWith: locate)
         usesAccessibility = false
         map = nil
         self.activity = activity
