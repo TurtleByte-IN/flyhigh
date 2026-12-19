@@ -166,7 +166,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(mapping.pixelWidth == 1000 && mapping.pixelHeight == 1000)
         #expect(mapping.displayFrame == ScriptedEyes.screen)
         // The picture itself keeps its real size.
-        #expect(engine.turns.withLock { $0[0].frame?.pixelWidth } == 1280)
+        #expect(try engine.turn(0).frame?.pixelWidth == 1280)
     }
 
     @Test func aLaterTurnWaitsForTheScreenToShowTheLastAction() async throws {

@@ -217,7 +217,7 @@ struct VoiceHarness {
         harness.ears.hears(.phrase(text: "Press OK", isFinal: true, request: 1, speechStart: spoken, speechEnd: spoken))
 
         #expect(try await harness.ended() == .finished(summary: "Pressed"))
-        #expect(engine.turns.withLock { $0[0].instruction } == "Press OK")
+        #expect(try engine.turn(0).instruction == "Press OK")
         #expect(harness.hands.ran == ["click #1", "done Pressed"])
         // The turn knows when the request was said, for the bench.
         try await harness.until("the turns") { harness.timings.count == 2 }
@@ -285,7 +285,7 @@ struct VoiceHarness {
         try await Task.sleep(for: .milliseconds(30))
         let over = harness.states.contains { $0.isFinal }
         #expect(!over)
-        #expect(engine.turns.withLock { $0[0].instruction } == "Stop the timer")
+        #expect(try engine.turn(0).instruction == "Stop the timer")
 
         // The user carries the same request on after its pause.
         harness.ears.hears(.phrase(text: "Stop the timer stop", isFinal: false, request: 1, speechStart: began, speechEnd: nil))
@@ -489,7 +489,7 @@ struct VoiceHarness {
         #expect(harness.hands.refused.map(\.line) == ["click 50,50"])
         #expect(harness.hands.refused[0].reason.contains("Keychain Access is off limits"))
         #expect(!harness.hands.ran.contains("text never"))
-        let told = engine.turns.turns.withLock { $0[0].confirmed }
+        let told = try engine.turns.turn(0).confirmed
         #expect(told.first?.result.hasPrefix("failed (refused): Keychain Access is off limits") == true)
     }
 
