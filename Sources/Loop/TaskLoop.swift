@@ -57,8 +57,8 @@ public struct LoopParts: Sendable {
 public struct LoopSettings: Sendable, Equatable {
     /// The scale the chosen model writes coordinates in (`ModelChoice.coordinateScale`).
     public var scale = CoordinateScale.framePixels
-    /// The provider, for the size of picture it takes. `nil` sets no limit.
-    public var provider: ProviderID?
+    /// The model chosen, for the size of picture it takes (`FrameLimits`). `nil` sets no limit.
+    public var choice: ModelChoice?
     /// How long FlyHigh keeps off after the user's own input (`HandsSettings`).
     public var quiet = QuietPeriods(pointerMilliseconds: 250, keyboardMilliseconds: 600, clickMilliseconds: 500)
     /// Whether FlyHigh moves the Mac's own pointer for everything.
@@ -299,7 +299,7 @@ public actor TaskLoop {
         (model.engine as? any ListeningEngine)?.start()
         await parts.showing.open()
         guard !parts.eyes.questionMayBeDue else { return }
-        try? await parts.eyes.open(longEdge: longEdge(for: model.settings.provider))
+        try? await parts.eyes.open(longEdge: longEdge(for: model.settings.choice))
     }
 
     /// Stops seeing the screen and drops the engine when no task came of `prepare()`.
@@ -423,22 +423,22 @@ public actor TaskLoop {
         stateEvents.yield(state)
     }
 
-    private func longEdge(for provider: ProviderID?) -> @Sendable (Int, Int, Int) -> Int {
-        { width, height, wanted in FrameLimits.longEdge(for: provider, nativeWidth: width, nativeHeight: height, wanted: wanted) }
+    private func longEdge(for choice: ModelChoice?) -> @Sendable (Int, Int, Int) -> Int {
+        { width, height, wanted in FrameLimits.longEdge(for: choice, nativeWidth: width, nativeHeight: height, wanted: wanted) }
     }
 
     /// Opens the screen. When macOS's screen capture does not answer, it is started afresh
     /// once before the task fails (FLY-88): a stall costs the person its 5 seconds, not their
     /// task. Two in a row end it, as one did before.
-    private func openEyes(for provider: ProviderID?) async throws(EyesError) {
+    private func openEyes(for choice: ModelChoice?) async throws(EyesError) {
         do {
-            try await parts.eyes.open(longEdge: longEdge(for: provider))
+            try await parts.eyes.open(longEdge: longEdge(for: choice))
         } catch {
             guard error == .notAnswering, stopControl.stopped == nil else { throw error }
             // Front-app sharing keeps what it was asked for until closed: close it, so the
             // second open starts from nothing.
             await parts.eyes.close()
-            try await parts.eyes.open(longEdge: longEdge(for: provider))
+            try await parts.eyes.open(longEdge: longEdge(for: choice))
         }
     }
 
@@ -638,7 +638,7 @@ public actor TaskLoop {
         // The overlay first: the screen stream leaves out only windows that exist when it starts.
         await parts.showing.open()
         do {
-            try await openEyes(for: settings.provider)
+            try await openEyes(for: settings.choice)
         } catch {
             return .failed(Self.failure(error))
         }
@@ -1229,7 +1229,7 @@ public actor TaskLoop {
         await parts.showing.open()
         if !parts.eyes.questionMayBeDue {
             do {
-                try await openEyes(for: settings.provider)
+                try await openEyes(for: settings.choice)
             } catch {
                 await voiceFailed(Self.failure(error), session: session.id)
                 return

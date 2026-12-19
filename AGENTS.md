@@ -68,6 +68,7 @@ another program between seeing and acting. `Scripts/check-boundaries` enforces t
 | `make vm-setup` | Makes that virtual Mac's clean state, once per Mac |
 | `make vm-test ARGS='bar-bench'` | Times the command bar opening from its shortcut, in the virtual Mac ("The bar bench") |
 | `make bench ARGS='live'` | Times both engines on the same spoken requests; needs model keys |
+| `make bench ARGS='aim'` | Asks OpenAI's models to click a drawn button and reports where the clicks land ("The aim bench"); needs a model key |
 | `make check` | Everything a pull request must pass: module boundaries, the list of virtual Mac checks in this file, tests, app build |
 | `make project` | Generates `FlyHigh.xcodeproj`, to open in Xcode |
 
@@ -427,9 +428,10 @@ replies), so a test holds time still (`TestClock`) and none runs out by itself (
   program, or the always-listening connection. `standDown()` (the bar hid with no task)
   undoes it. While macOS's screen recording question may be due (`Eyes.questionMayBeDue`,
   from `ScreenRecordingReminder`) `prepare()` leaves the screen shut, and it opens when the
-  task is sent (FLY-57, "Permissions"). Frames are captured no larger than the provider
-  takes without shrinking them (`FrameLimits`, with the vendors' pages it was read from): a
-  shrunk picture would move every click.
+  task is sent (FLY-57, "Permissions"). Frames are captured no larger than the model
+  takes without shrinking them (`FrameLimits`, with the vendors' pages it was read from, and
+  for GPT-Realtime-2.1, whose size no page gives, what was measured): a shrunk picture would
+  move every click.
 - **Safety.** A refusal is told to the model and shown in the command bar, and three
   refusals in a row end the task. A pause shows its reason and deadline in the command bar,
   with FlyHigh's pointer waiting where the click will land. The loop alone runs the action
@@ -1609,7 +1611,7 @@ down it. `Model` rewrites no command line and no live-map line.
   |---|---|---|---|
   |GPT-6.1 Terra|turn-based|frame pixels|the button's centre, 8 of 8|
   |Gemini 4 Hydrogen|turn-based|frame pixels|within 3 pixels of the centre, 8 of 8|
-  |GPT-Realtime-2.1|always listening|frame pixels|6 of 8 on the button; the two misses were up to 160 pixels off, and not on a 0 to 1000 scale|
+  |GPT-Realtime-2.1|always listening|frame pixels|6 of 8 on the button; the two misses were up to 160 pixels off, and not on a 0 to 1000 scale. A larger sample found it mostly beside the button ("The aim bench")|
   |Gemini Live 1|always listening|0 to 1000|within 10 of the centre on that scale, 8 of 8|
   |Claude Haiku 5.5|turn-based|frame pixels, not measured|no Anthropic key exists|
 
@@ -1729,7 +1731,13 @@ services it can drive, which it cannot and why, their prices and the cost of an 
   first is GPT-Realtime-2.1 (`ModelChoice.suggestedLive`). The other two run when set by hand
   and are not offered: GPT-Realtime-2.1 mini did not keep to the grammar. Gemini Live 1 states
   its scale of 0 to 1000 now, but some of its lines are not the grammar's and it misheard a
-  one-word request (`docs/research/live-services.md`).
+  one-word request (`docs/research/live-services.md`). GPT-Realtime-2.1 names a control of
+  the live map by its `#ID` every time, but clicks beside one it can only see in the picture
+  about 7 times in 8 ("The aim bench").
+- **GPT-Realtime-2.1 sees a smaller picture than it is sent.** It shrinks an image until its
+  short side is 512 pixels and answers in the pixels of the shrunk picture, so a frame is
+  captured that small for it (`FrameLimits`, "What we learnt"). Its picture is then a third of
+  the 1568 by 882 frame it was, and the service bills the same two tiles for it.
 - **Checked against the real services, 17 December 2026.** The live check passes on
   GPT-Realtime-2.1 and on Gemini Live 1: a typed request with a frame, and a recorded spoken
   request with each kind of speech detection. The typed check reads the click in the scale the
@@ -1799,6 +1807,48 @@ Milliseconds from the last sound:
   own estimates. On Gemini it gains time, but its commands cannot be trusted yet.
 - With 12 runs a way, a p95 is the slowest run. One Realtime reply clicked at 1400,860 in the
   1280 by 720 frame.
+
+### The aim bench
+
+`make bench ARGS='aim'` asks a model to click a button it is shown and reads where the click
+lands (FLY-46). Each picture is a light window with a blue "Continue" button and a grey
+"Cancel" one at places drawn from a fixed sequence, so every model and way of asking sees the
+same pictures; the request is "Click the Continue button.". The frames are 800 by 500, 1280
+by 720 and 1568 by 882, each sent at the size the loop captures for the model
+(`--no-frame-limits` sends them whole, as before FLY-46). "small" is a 56 by 22 button, a
+macOS push button as a 1568-pixel frame of a 5K display shows it; "normal" is 120 by 40.
+`live/typed` is a typed request to the always-listening engine, `live/spoken` the request
+said by the system voice (written to a file by `say`, nothing played) and found by the
+service's own detection, `turn/typed` the turn-based engine. `--map` also sends both buttons
+as live-map lines. It needs `OPENAI_API_KEY`; nothing is clicked or typed.
+`make bench ARGS='aim --help'` lists its options.
+
+On a Mac17,8, macOS 27.2.1, 19 December 2026, four pictures per frame size and button size
+(24 per row), thinking off. Hits on the button, then how far the clicks landed from its
+centre, median and worst, in pixels of the 1568, 1280 or 800 frame:
+
+| Model | Way | Frame sent | 800 by 500 | 1280 by 720 | 1568 by 882 | All |
+|---|---|---|---|---|---|---|
+| GPT-6.1 Terra | `turn/typed` | whole | 8/8, 1 / 3 | 8/8, 1 / 2 | 8/8, 1 / 2 | 24/24, 1 / 3 |
+| GPT-Realtime-2.1 | `live/typed` | whole | 2/8, 33 / 72 | 0/8, 82 / 235 | 2/8, 66 / 356 | 4/24, 59 / 356 |
+| GPT-Realtime-2.1 | `live/spoken` | whole | 3/8, 29 / 57 | 0/8, 178 / 290 | 0/8, 316 / 664 | 3/24, 173 / 664 |
+| GPT-Realtime-2.1 | `live/typed` | short side 512 | 3/8, 44 / 65 | 0/8, 70 / 248 | 2/8, 86 / 255 | 5/24, 58 / 255 |
+| GPT-Realtime-2.1 | `live/spoken` | short side 512 | 2/8, 45 / 66 | 0/8, 70 / 253 | 1/8, 99 / 125 | 3/24, 64 / 253 |
+| GPT-Realtime-2.1 | `live/typed`, `--map` | short side 512 | 8/8 by `#ID` | 8/8 | 8/8 | 24/24 |
+| GPT-Realtime-2.1 | `live/spoken`, `--map` | short side 512 | 8/8 by `#ID` | 8/8 | 8/8 | 24/24 |
+
+- **Sent whole, spoken clicks lay in a smaller picture:** at 0.58 to 0.71 of where the button
+  was on the 1280 and 1568 frames, the size the service shrinks them to. Sent at that size
+  they no longer do: the median miss fell from 173 to 64 pixels. Typed requests missed as
+  much either way. The 800 by 500 frame is sent
+  the same before and after; its rows show how much two runs of the same pictures differ.
+- **What is left is the model's.** It hits about 1 click in 8 on a button it can only see,
+  and some clicks are the frame's centre (`click 640,360`, `click 454,255`), a guess. Neither
+  thinking `low` (3 of 24 typed) nor the frame put into the request's own message, as Gemini's
+  is (5 of 24), did better.
+- **Given the live map, it is right every time:** 48 of 48 by `#ID`, typed and spoken. GPT-6.1
+  Terra, given the map, also clicked by `#ID`, 12 of 12 run.
+- 245 requests in all, about $1.70 by the engines' own estimates.
 
 ## Safety
 
@@ -2466,6 +2516,14 @@ by git and must never be committed or published.
   an image above 30,000 patches is rejected, not shrunk
   (https://developers.openai.com/api/docs/guides/images-vision). Whoever encodes frames must
   keep them under the providers' limits; `Model` sends what it is given.
+- OpenAI's Realtime models take an image's `detail` as `auto`, `low` or `high` only, and no
+  page says how large a picture they keep
+  (https://developers.openai.com/api/reference/resources/realtime/client-events, read
+  19 December 2026). Measured by the input tokens of GPT-Realtime-2.1 with `high`: pictures
+  from 256 by 200 to 512 by 288 cost the same, 576 by 324 to 2048 by 1152 cost 139 tokens
+  more, 1224 by 512 another 139 and 1600 by 400 two more: 512-pixel tiles of the picture
+  shrunk until its short side is 512. Spoken requests on larger frames were answered in the
+  shrunk picture's pixels (FLY-46, "The aim bench"). Mac17,8, macOS 27.2.1, 19 December 2026.
 - Anthropic's Claude 5 models think unless told not to, and Claude Sonnet 5.5 rejects
   `thinking: disabled`; its lowest setting is `between_tools`
   (https://platform.claude.com/docs/en/build-with-claude/thinking).
