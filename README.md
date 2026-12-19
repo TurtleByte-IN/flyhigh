@@ -48,6 +48,13 @@ Under **Models**, choose how to connect. **Data sharing** says who receives your
 - **API key:** available for both providers and the only option for Gemini. Verification sends
   the key directly to the provider. FlyHigh saves it in your login Keychain. Keys are billed
   separately. FlyHigh never switches to a key when your plan reaches a limit.
+- **Always-listening models:** after the usual models, the list offers two that hear you and
+  see the screen as you speak, each with an API key. **GPT-Realtime-2.1** (OpenAI) acts well on
+  the buttons, fields and menus an app lists, and often misses what it can only see in the
+  picture. **Gemini Live 1** (Google) is marked **Experimental**: it starts acting soonest after
+  you speak, but some of its commands come out malformed and fail, many of its on-screen notes
+  are not drawn, some lines it draws come out too thick or thin, and in tests it heard "stop"
+  as another word.
 
 **Speed** saves the pointer speed. **Safety** saves the pause length and individual app
 exceptions. Allowing System Settings covers the whole app, not just Privacy & Security.

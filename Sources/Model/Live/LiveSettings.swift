@@ -45,16 +45,24 @@ public struct LiveSettings: Sendable, Equatable, Codable {
 }
 
 extension ModelChoice {
-    /// OpenAI's Realtime model, asked for text.
+    /// OpenAI's Realtime model, asked for text. Offered first: it names a control the live map
+    /// lists by its `#ID` every time, but often clicks beside one it can only see in the picture
+    /// (FLY-46, "The aim bench" in AGENTS.md).
     public static let realtime = ModelChoice(.openAI, model: "gpt-realtime-2.1", engine: .alwaysListening)
     /// The smaller and cheaper Realtime model. Not offered: against the real service on
     /// 17 December 2026 it did not keep to the command grammar (`docs/research/live-services.md`).
     public static let realtimeMini = ModelChoice(.openAI, model: "gpt-realtime-2.1-mini", engine: .alwaysListening)
     /// Google's Gemini Live 1. It writes coordinates on a scale of 0 to 1000, which
-    /// `coordinateScale` states. Not offered: some of its lines are not the grammar's, and it
-    /// misheard a one-word request (`docs/research/live-services.md`).
+    /// `coordinateScale` states. Offered as experimental (Tilak, 20 December 2026, FLY-47): some
+    /// of its lines are not the grammar's and it misheard a one-word request
+    /// (`docs/research/live-services.md`).
     public static let geminiLive = ModelChoice(.google, model: "gemini-live-1", engine: .alwaysListening)
 
     /// The always-listening choices offered first.
     public static let suggestedLive: [ModelChoice] = [.realtime]
+    /// The always-listening choices offered after those, labelled Experimental.
+    public static let experimentalLive: [ModelChoice] = [.geminiLive]
+
+    /// Whether the model picker labels this choice Experimental.
+    public var isExperimental: Bool { Self.experimentalLive.contains(self) }
 }

@@ -29,6 +29,17 @@ import Observation
     var ready: Bool { if case .ready = status { true } else { false } }
     var busy: Bool { if case .checking = status { true } else { false } }
 
+    /// What the model picker lists, in order: the turn-based models, with the ChatGPT plan's own
+    /// models in place of OpenAI's while signed in with one, then the always-listening models,
+    /// the suggested before the experimental. Those take a key only, plan or not. The picker
+    /// adds the local model itself.
+    func offered(planModels: [ChatGPTPlanModel]) -> [ModelChoice] {
+        let turnBased = usesChat && !planModels.isEmpty
+            ? planModels.map { ModelChoice(.openAI, model: $0.id) } + ModelChoice.suggested.filter { $0.providerID != .openAI }
+            : ModelChoice.suggested
+        return turnBased + ModelChoice.suggestedLive + ModelChoice.experimentalLive
+    }
+
     func select(_ choice: ModelChoice) {
         var next = settings
         next.choice = choice == .haiku && prefersCode ? .haikuThroughClaudeCode : choice

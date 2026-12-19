@@ -51,6 +51,7 @@ struct ModelsView: View {
                 }
             }.accountGroup(setup: setup)
             if claude { Text("Claude Code is slower than an API key.").foregroundStyle(.secondary) }
+            if choice.isExperimental { Text("Experimental").foregroundStyle(.secondary) }
             if !setup { Text("Account").fontWeight(.semibold).padding(.top, 8) }
             account
                 .frame(maxWidth: .infinity, minHeight: setup ? 130 : nil, alignment: .topLeading)
@@ -102,10 +103,7 @@ struct ModelsView: View {
         if models.usesChat, case .signedIn(let account) = models.chat { account } else { nil }
     }
 
-    private var choices: [ModelChoice] {
-        guard models.usesChat, !catalog.isEmpty else { return ModelChoice.suggested }
-        return catalog.map { ModelChoice(.openAI, model: $0.id) } + ModelChoice.suggested.filter { $0.providerID != .openAI }
-    }
+    private var choices: [ModelChoice] { models.offered(planModels: catalog) }
 
     private func loadCatalog() async {
         do {
@@ -287,11 +285,14 @@ struct ModelsView: View {
         }
     }
 
-    private func title(_ model: ModelChoice) -> Text {
+    /// `marked` adds the Experimental label; the closed menu leaves it to the line below it.
+    private func title(_ model: ModelChoice, marked: Bool = true) -> Text {
         switch model {
         case .terra: Text("OpenAI · GPT-6.1 Terra")
         case .haiku, .haikuThroughClaudeCode: Text("Anthropic · Claude Haiku 5.5")
         case .hydrogen: Text("Google · Gemini 4 Hydrogen")
+        case .realtime: Text("OpenAI · GPT-Realtime-2.1")
+        case .geminiLive: marked ? Text("Google · Gemini Live 1 (Experimental)") : Text("Google · Gemini Live 1")
         default:
             if model.providerID == .local { Text("Local · On this Mac") }
             else if let entry = catalog.first(where: { $0.id == model.model }) { Text("OpenAI · \(entry.displayName)") }
@@ -316,7 +317,7 @@ struct ModelsView: View {
             }.pickerStyle(.inline).labelsHidden()
         } label: {
             HStack(spacing: 8) {
-                title(choice).lineLimit(1).minimumScaleFactor(0.8)
+                title(choice, marked: false).lineLimit(1).minimumScaleFactor(0.8)
                     .font(setup ? .system(size: 24, weight: .semibold) : .body)
                     .frame(maxWidth: .infinity, alignment: setup ? .center : .leading)
                 Image(systemName: setup ? "chevron.down" : "chevron.up.chevron.down")
