@@ -235,7 +235,6 @@ enum LoopBench {
         func open() async {}
         func secure(_ fields: [CGRect]?) async {}
         func draw(line: String, mapping: FrameMapping, elements: [SeenElement]) async throws {}
-        func say(_ text: String) async {}
         func pointer(_ state: PointerState) async {}
         func close() async {}
     }

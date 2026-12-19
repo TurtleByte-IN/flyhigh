@@ -45,12 +45,11 @@ import Testing
         #expect(!mark.isHidden)
     }
 
-    @MainActor @Test func symbolIsEmbeddedWithoutChangingAnswerText() throws {
+    @MainActor @Test func symbolIsEmbeddedInLabel() throws {
         let text = "Camera [[sf:camera]]"
-        let label = Lettering().attributed(text, answer: false)
+        let label = Lettering().attributed(text)
         #expect(label.string == "Camera \u{fffc}")
         #expect(label.attribute(.attachment, at: 7, effectiveRange: nil) is NSTextAttachment)
-        #expect(Lettering().attributed(text, answer: true).string == text)
     }
 
     @Test func leanSettlesWithoutMovingTheClickAndRespectsReducedMotion() {

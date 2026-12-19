@@ -270,7 +270,6 @@ final class ScriptedShowing: Showing {
     struct State {
         var opened = 0
         var drawn: [String] = []
-        var said: [String] = []
         var pointer: [PointerState] = []
         var secured: [[CGRect]?] = []
         /// What was open when the overlay opened: the screen must not be, yet.
@@ -296,7 +295,6 @@ final class ScriptedShowing: Showing {
         if line.contains("nowhere") { throw DrawingRefusal("A drawing coordinate is missing or outside the frame.") }
         state.withLock { $0.drawn.append(line) }
     }
-    func say(_ text: String) async { state.withLock { $0.said.append(text) } }
     func pointer(_ pointerState: PointerState) async { state.withLock { $0.pointer.append(pointerState) } }
     func close() async {}
 }

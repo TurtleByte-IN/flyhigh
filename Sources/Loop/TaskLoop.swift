@@ -578,7 +578,8 @@ public actor TaskLoop {
             task.lastAction = timing.lastAction ?? task.lastAction
 
             if interrupt == .stopped || stopControl.stopped != nil { return .stopped }
-            if let done = reply.done { return .finished(summary: done ?? task.said ?? "") }
+            // A completion summary such as "Done" must not replace the answer to a question.
+            if let done = reply.done { return .finished(summary: task.said ?? done ?? "") }
             if interrupt == .takenOver { continue }
             if let error = reply.error { return .failed(TaskFailure(error)) }
             if case .blocked(let reason) = reply.end {
@@ -767,10 +768,7 @@ public actor TaskLoop {
                 reply.ran += 1
                 record("ok")
             default:
-                if case .say(let text) = command {
-                    task.said = text
-                    await parts.showing.say(text)
-                }
+                if case .say(let text) = command { task.said = text }
                 let result = await hand(command)
                 if result.failure == nil {
                     if case .done(let summary) = command { reply.done = .some(summary) }

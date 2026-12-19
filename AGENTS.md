@@ -86,7 +86,7 @@ imported nowhere else, so replacing how FlyHigh sees, hears, thinks or acts touc
 | `Hands` | The live map of the front app, carrying out commands, watching the user's own input, telling which permission prompts are on screen and which notifications may ask for a permission | ApplicationServices, `CGEvent`, `AXUIElement`, `AXObserver`, Carbon's Text Input Sources (`TIS…`, `UCKeyTranslate`), the Accessibility permission | Built: see "Hands" below |
 | `Commands` | The command grammar: the types of every action line and their parser | Nothing: it imports no framework at all | Built |
 | `Safety` | Rules, stop, takeover | Nothing: only Foundation, Synchronization and `Clocks` | The rules (macOS's permission prompts, off-limits apps and parts of apps, dangerous typed text, the five pauses), the stop switch and the takeover detector. `Loop` asks them before every action |
-| `Overlay` | FlyHigh's pointer and drawings | | Quill, drawing parser, marks and text answers over each display |
+| `Overlay` | FlyHigh's pointer and drawings | | Quill, drawing parser and marks over each display |
 | `Loop` | The task loop: one task from the request to its end | Nothing of its own: only FlyHigh's modules, Foundation, Synchronization, CoreGraphics and AppKit | Built for typed and spoken tasks, on either engine: see "The task loop" below |
 | `Clocks` | Timing | | The uptime clock, the names of what is measured, percentiles |
 
@@ -117,7 +117,10 @@ loop"). Open `DesktopOverlay` before `ScreenStream.start`. The loop must require
 before sending a frame to a model. Supply `SecureRegions` in global points and call `refresh()`
 on every change (nil suppresses all content). Pass the sent `FrameGeometry` as `DrawingFrame`
 and its live-map centres in frame pixels to `DrawingParser`. Apply `.draw` with `show`, `.clear`
-with `removeAll`, and send `say` text to `say(_:on:)`. Reject a `DrawingError` like a failed action.
+with `removeAll`. Reject a `DrawingError` like a failed action. A `label X,Y : TEXT` is a note
+at a point. A `say TEXT` is an answer, never a drawing: the command bar alone shows the last
+answer when `done` arrives, or the `done` summary if there was no answer (FLY-66). The answer
+goes with the result, even when dismissed early. On-screen notes switches drawings only.
 Call `close()` at session end.
 
 Forward `CommandRunner.pointer` through `PointerSink.posted`: map `.moved` to `.sampledMove`
@@ -416,7 +419,7 @@ and model settings.
   Cancel and Now to the loop and shows its states: listening, with what was understood so
   far; working, with a refusal's reason as the
   status; a pause with its deadline; working, with the reason, while a prompt waits; paused
-  when taken over; done with the model's summary; failed with the reason; Add key. The feather
+  when taken over; done with the answer or summary; failed with the reason; Add key. The feather
   menu's Show pointer and On-screen notes switch the overlay's pointer and notes
   (`flyhigh.app.showPointer`, `flyhigh.app.showNotes`). The bar's microphone and the feather
   menu's Start listening call `listen()`; Run while listening calls `endTalking()`; Cancel
@@ -1819,6 +1822,7 @@ was measured in the guest and is not a speed number.
 
 | Check | What it proves when it passes |
 |---|---|
+| `answer-once` | Short and multiline answers appear once in the command bar, never in a separate bubble, and disappear with the result after five seconds or on Control+Space. Reads the guest's screenshots in light and dark and with On-screen notes off |
 | `app-icon` | Finder draws FlyHigh's own icon, not the generic one, at 16 to 512 points, a white shape on a blue tile, and FlyHigh's menu bar item is a picture, not a word. Pictures: Finder with large icons, small icons and a list, and the menu bar item, each light and dark |
 | `bar-bench` | The bar bench: the command bar opened by Control+Space 20 times, and the first time after each of five starts of FlyHigh, every opening timed from outside and by FlyHigh's own marks, with FlyHigh's memory before and after |
 | `command-bar-hides` | The command bar is on screen only while it is in use: none at launch; Control+Space opens it ready for typing (the time to open is printed); Escape empties a field with text and closes an empty one; a click elsewhere closes it and the text comes back when it opens again; a typed task's Done shows and goes by itself; a failure the person can only read (no commands, a model that cannot be reached) goes by itself; a missing key stays until dismissed |
