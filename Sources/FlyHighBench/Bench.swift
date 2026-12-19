@@ -65,6 +65,10 @@ struct Bench {
                 try await LiveBench.run(Array(arguments.dropFirst()))
                 return
             }
+            if arguments.first == "aim" {
+                try await AimBench.run(Array(arguments.dropFirst()))
+                return
+            }
             if arguments.first == "bar" {
                 if arguments.contains("--help") { return print(BarBench.usage) }
                 return try await BarBench.run(Array(arguments.dropFirst()))

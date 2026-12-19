@@ -23,7 +23,7 @@ map, the clock, what ran), and gives its answer in a form that holds command lin
 |---|---|---|
 | Transport | WebSocket `wss://api.openai.com/v1/realtime?model=…` with `Authorization: Bearer`; also WebRTC and SIP | https://developers.openai.com/api/docs/guides/voice-websockets?api=realtime |
 | Audio in | PCM 16-bit mono at 24 kHz ("Always `24000`"), or G.711 at 8 kHz; base64 in `input_audio_buffer.append`, at most 15 MiB a message | https://developers.openai.com/api/reference/resources/realtime/client-events |
-| Pictures in | An `input_image` part of a user message, as a data URL. No video and no stated rate: each picture is one item of the conversation | https://developers.openai.com/api/docs/guides/realtime-conversations, "Image inputs" |
+| Pictures in | An `input_image` part of a user message, as a data URL, with `detail` `auto`, `low` or `high`. No video and no stated rate: each picture is one item of the conversation. No stated size either; measured, `high` keeps a picture whose short side is at most 512 pixels and shrinks a larger one to that (`AGENTS.md`, "What we learnt") | https://developers.openai.com/api/docs/guides/realtime-conversations, "Image inputs"; client-events reference |
 | Text in | `conversation.item.create` with `input_text`; it asks for no reply by itself | same, "Text inputs and outputs" |
 | Output | `output_modalities` is `["audio"]` or `["text"]`, not both. Text streams as `response.output_text.delta` | same; client-events reference |
 | Does it write while listening? | No. A reply starts when a turn ends | same |
@@ -127,6 +127,14 @@ the service's own detection, so the service's is the default. The numbers are in
 - **GPT-Realtime-2.1** passed the live check three times running, typed and spoken, with both
   kinds of speech detection, and gave valid command lines in all 36 bench runs. In one of them
   it clicked at 1400,860 in a 1280 by 720 frame.
+- **GPT-Realtime-2.1 aims poorly at what it only sees** (19 December 2026, FLY-46, 245
+  requests, `make bench ARGS='aim'`, the table in `AGENTS.md`, "The aim bench"). Asked to
+  click a drawn button, typed or spoken, on frames of 800 by 500 to 1568 by 882, it hit it
+  in 8 of 48 replies after FlyHigh began sending frames at the size it keeps, typically 60
+  pixels off and up to 255; GPT-6.1 Terra hit 24 of 24 within 3 pixels. Before that change
+  its spoken clicks on the larger frames lay in the shrunk picture's pixels, 173 pixels off
+  in the median. Thinking `low` and the frame inside the request's message did not help.
+  Given the buttons as live-map lines it named the right one by `#ID` 48 of 48 times.
 - **GPT-Realtime-2.1 mini** failed the live check three times out of three. It clicked beside
   the drawn button (600,230 and 382,218 for a button spanning 340 to 460 by 220 to 280) or
   wrote no click, and twice it wrote lines that are not commands: `open NAME Safari` and

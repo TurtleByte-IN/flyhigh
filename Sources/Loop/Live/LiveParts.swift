@@ -8,7 +8,7 @@ extension LoopSettings {
     public init(model: ModelSettings, hands: HandsSettings) {
         self.init()
         scale = model.choice.coordinateScale
-        provider = model.choice.providerID
+        choice = model.choice
         quiet = QuietPeriods(
             pointerMilliseconds: hands.pointerQuietMilliseconds, keyboardMilliseconds: hands.keyboardQuietMilliseconds,
             clickMilliseconds: hands.clickQuietMilliseconds

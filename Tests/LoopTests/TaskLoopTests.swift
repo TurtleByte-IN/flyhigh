@@ -203,23 +203,37 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(harness.hands.ran == ["hold cmd", "press q", "done"])
     }
 
-    @Test func frameLimitsKeepAPictureTheSizeTheProviderTakes() {
+    @Test func frameLimitsKeepAPictureTheSizeTheModelTakes() {
         // A 16:9 display at 1568 across is 1568 by 882: 56 by 32 cells of 28 pixels, above
         // Anthropic's 1,568.
-        #expect(!FrameLimits.fits(.anthropic, width: 1568, height: 882))
-        let edge = FrameLimits.longEdge(for: .anthropic, nativeWidth: 5120, nativeHeight: 2880, wanted: 1568)
+        #expect(!FrameLimits.fits(.haiku, width: 1568, height: 882))
+        let edge = FrameLimits.longEdge(for: .haiku, nativeWidth: 5120, nativeHeight: 2880, wanted: 1568)
         #expect(edge < 1568 && edge >= 1400)
-        #expect(FrameLimits.fits(.anthropic, width: edge, height: edge * 2880 / 5120 + 1))
-        #expect(FrameLimits.longEdge(for: .openAI, nativeWidth: 5120, nativeHeight: 2880, wanted: 1568) == 1568)
-        #expect(FrameLimits.longEdge(for: .openAI, nativeWidth: 5120, nativeHeight: 2880, wanted: 4000) <= 2048)
-        #expect(FrameLimits.longEdge(for: .google, nativeWidth: 5120, nativeHeight: 2880, wanted: 3000) == 3000)
+        #expect(FrameLimits.fits(.haiku, width: edge, height: edge * 2880 / 5120 + 1))
+        #expect(FrameLimits.longEdge(for: .terra, nativeWidth: 5120, nativeHeight: 2880, wanted: 1568) == 1568)
+        #expect(FrameLimits.longEdge(for: .terra, nativeWidth: 5120, nativeHeight: 2880, wanted: 4000) <= 2048)
+        #expect(FrameLimits.longEdge(for: .hydrogen, nativeWidth: 5120, nativeHeight: 2880, wanted: 3000) == 3000)
         // Never larger than the display itself.
         #expect(FrameLimits.longEdge(for: nil, nativeWidth: 1280, nativeHeight: 720, wanted: 1568) == 1280)
     }
 
-    @Test func theLoopAsksForAFrameTheProviderTakes() async throws {
+    @Test func openAIsRealtimeModelIsSentAPictureWhoseShortSideItKeeps() {
+        // GPT-Realtime-2.1 shrinks a picture until its short side is 512 pixels, and answers
+        // in the shrunk picture's pixels (FLY-46); the turn-based OpenAI model keeps 1568.
+        #expect(!FrameLimits.fits(.realtime, width: 1568, height: 882))
+        #expect(!FrameLimits.fits(.realtime, width: 1280, height: 720))
+        #expect(FrameLimits.fits(.realtime, width: 800, height: 500))
+        let edge = FrameLimits.longEdge(for: .realtime, nativeWidth: 5120, nativeHeight: 2880, wanted: 1568)
+        #expect(edge >= 900 && edge <= 910)
+        #expect(Int((Double(edge) * 2880 / 5120).rounded()) + 1 <= 512)
+        // A 16:10 MacBook display is held by its short side too.
+        let laptop = FrameLimits.longEdge(for: .realtime, nativeWidth: 3024, nativeHeight: 1964, wanted: 1568)
+        #expect(laptop >= 780 && Int((Double(laptop) * 1964 / 3024).rounded()) + 1 <= 512)
+    }
+
+    @Test func theLoopAsksForAFrameTheModelTakes() async throws {
         var settings = LoopSettings()
-        settings.provider = .anthropic
+        settings.choice = .haiku
         let harness = Harness(ScriptedEngine(lines: [["done"]]), settings: settings)
         _ = await harness.run()
         let edge = try #require(harness.eyes.state.withLock { $0.longEdge })
