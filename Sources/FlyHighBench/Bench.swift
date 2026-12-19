@@ -69,6 +69,10 @@ struct Bench {
                 if arguments.contains("--help") { return print(BarBench.usage) }
                 return try await BarBench.run(Array(arguments.dropFirst()))
             }
+            if arguments.first == "stalls" {
+                if arguments.contains("--help") { return print(StallBench.usage) }
+                return try await StallBench.run(Array(arguments.dropFirst()))
+            }
             if arguments.first == "loop" {
                 try await LoopBench.run(Array(arguments.dropFirst()))
                 return
