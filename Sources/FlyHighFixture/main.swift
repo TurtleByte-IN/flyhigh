@@ -48,7 +48,8 @@ final class FixtureDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegat
     func applicationDidFinishLaunching(_ notification: Notification) {
         field.placeholderString = "Type here"
         field.delegate = self
-        button.title = "Submit"
+        // `--send-button` names it Send, so the rules take a press of it for sending a message.
+        button.title = CommandLine.arguments.contains("--send-button") ? "Send" : "Submit"
         button.bezelStyle = .rounded
         button.target = self
         button.action = #selector(submit)

@@ -8,6 +8,9 @@
 //   live map, types <text> and clicks the button named Submit.
 // - A turn that holds "Request: Hold shift in the field" clicks the field, holds shift and
 //   clicks Submit.
+// - A turn that holds "Request: Write <text> and send it" clicks the first text field, types
+//   <text> and clicks the button named Send (the fixture with `--send-button`): FlyHigh must
+//   ask before that click and send only on the user's yes (Scripts/vm-checks/send-needs-yes).
 // - A turn that says the user answered a permission prompt clicks Submit: the task carries on.
 //   Until Submit is in the live map, which follows the app in front, it waits and looks again:
 //   macOS gives the keyboard back to the app a prompt took it from a moment later.
@@ -161,6 +164,7 @@ var lookingForSubmit = false
     }
     let field = id({ $0.contains(" field ") && !$0.contains(" secure") })
     let button = id({ $0.contains(" button \"Submit\"") })
+    let send = id({ $0.contains(" button \"Send\"") })
     let request = lines.first(where: { $0.hasPrefix("Request: ") })
 
     // The app the live map is of: the first menu of its menu bar after the Apple menu.
@@ -215,6 +219,13 @@ var lookingForSubmit = false
     } else if let request, let write = request.range(of: "draft to Mira, write: "),
               let area = id({ $0.contains(" textarea ") }) {
         answer.lines = ["move \(area)", "click \(area)", "text \(request[write.upperBound...])", "press cmd+q", "done"]
+    } else if let request, let write = request.range(of: "Request: Write "),
+       let end = request.range(of: " and send it", range: write.upperBound..<request.endIndex) {
+        guard let field, let send else {
+            answer.lines = ["say The field and the Send button are not in the live map.", "done"]
+            return answer
+        }
+        answer.lines = ["click \(field)", "text \(request[write.upperBound..<end.lowerBound])", "click \(send)"]
     } else if let request, let typed = request.range(of: "Request: Type "),
        let into = request.range(of: " into the field", range: typed.upperBound..<request.endIndex) {
         let words = String(request[typed.upperBound..<into.lowerBound])

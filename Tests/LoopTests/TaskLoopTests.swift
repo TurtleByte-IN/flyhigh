@@ -370,8 +370,153 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
         #expect(harness.hands.ran.contains(line))
     }
 
-    @Test func pausesBeforeSending() async throws {
-        try await expectPause("click #1", elements: [.button(1, "Send")], reason: "sending a message")
+    /// A reply that writes a draft and then sends it, in the app given.
+    private func sending(
+        _ send: String, elements: [SeenElement] = [.field(2, "Message"), .button(1, "Send")],
+        front: SeenApp = ScriptedSurroundings.notes, safety: SafetySettings = SafetySettings(), then: [[String]] = [["done"]]
+    ) -> Harness {
+        let harness = harness([["click #2", "text Thanks for the layouts, Mira", send]] + then, elements: elements, safety: safety)
+        harness.around.state.withLock {
+            $0.front = front
+            $0.under = front
+        }
+        return harness
+    }
+
+    private static let messages = app(30, "com.apple.MobileSMS", "Messages")
+    private static let mail = app(31, "com.apple.mail", "Mail")
+
+    /// Every way of sending that Safety knows: the send control by its name in English and in
+    /// Japanese, Return in a messaging app, Command-Return, and Mail's Shift-Command-D.
+    static let sends: [(line: String, elements: [SeenElement], front: SeenApp)] = [
+        ("click #1", [.field(2, "Message"), .button(1, "Send")], ScriptedSurroundings.notes),
+        ("click #1", [.field(2, "メッセージ"), .button(1, "送信")], ScriptedSurroundings.notes),
+        ("press enter", [.field(2, "Message")], messages),
+        ("press cmd+enter", [.field(2, "Message")], ScriptedSurroundings.notes),
+        ("press cmd+shift+d", [.field(2, "Message")], mail),
+    ]
+
+    @Test(arguments: 0..<sends.count)
+    func aSendWaitsForTheUsersYesWithNoDeadline(_ index: Int) async throws {
+        let send = Self.sends[index]
+        var safety = SafetySettings()
+        // The shortest pause there is: a send that waited for it would have gone by now.
+        safety.pauseMilliseconds = 1000
+        let harness = sending(send.line, elements: send.elements, front: send.front, safety: safety)
+        await harness.loop.start("Thank Mira")
+
+        try await harness.reached("the question for \(send.line)") { $0 == .askingToSend }
+        // The draft is written where it was asked for, and the feather waits.
+        #expect(harness.hands.ran.contains("text Thanks for the layouts, Mira"))
+        #expect(harness.showing.state.withLock { $0.pointer.contains(.waiting) })
+        if send.line.hasPrefix("click") { #expect(harness.hands.ran.last == "move #1") }
+        try await Task.sleep(for: .milliseconds(1300))
+        #expect(!harness.hands.ran.contains(send.line))
+        #expect(harness.states.last == .askingToSend)
+        #expect(!harness.states.contains { if case .pausing = $0 { true } else { false } })
+
+        await harness.loop.confirmNow()
+        #expect(await harness.finished().last == .finished(summary: ""))
+        #expect(harness.hands.ran.contains(send.line))
+    }
+
+    @Test func aLineBreakThatWouldSendInAMessagingAppIsRefusedAndNothingIsTyped() async throws {
+        let harness = harness([["text Thanks, Mira\\n"], ["text Thanks, Mira"], ["done"]], elements: [.field(2, "Message")])
+        harness.around.state.withLock { $0.front = Self.messages }
+
+        _ = await harness.run("Thank Mira")
+
+        #expect(harness.hands.refused.map(\.line) == ["text Thanks, Mira\\n"])
+        #expect(harness.hands.refused[0].reason.contains("line break sends the message"))
+        #expect(harness.hands.ran == ["text Thanks, Mira", "done"])
+    }
+
+    @Test func cancelWhileAskedStopsTheTaskAndLeavesTheDraftUnsent() async throws {
+        let harness = sending("click #1")
+        await harness.loop.start("Thank Mira")
+        try await harness.reached("the question") { $0 == .askingToSend }
+
+        await harness.loop.stop(.stopButton)
+
+        #expect(await harness.finished().last == .stopped)
+        #expect(harness.hands.ran == ["click #2", "text Thanks for the layouts, Mira", "move #1"])
+    }
+
+    @Test func noLeavesTheDraftUnsentAndTheModelIsToldAsForARefusal() async throws {
+        let harness = sending("click #1", then: [["done Left the draft"]])
+        await harness.loop.start("Thank Mira")
+        try await harness.reached("the question") { $0 == .askingToSend }
+
+        await harness.loop.declineSend()
+
+        #expect(await harness.finished().last == .finished(summary: "Left the draft"))
+        #expect(!harness.hands.ran.contains("click #1"))
+        #expect(harness.hands.refused.map(\.line) == ["click #1"])
+        let second = harness.engine.turns.withLock { $0[1] }
+        #expect(second.confirmed.contains { $0.line == "click #1" && $0.result.contains("said no") })
+    }
+
+    @Test func noOutsideTheQuestionChangesNothing() async throws {
+        var safety = SafetySettings()
+        safety.pauseMilliseconds = 60_000
+        let harness = harness([["click #1"]], elements: [.button(1, "Delete")], safety: safety)
+        await harness.loop.start("Delete it")
+        try await harness.reached("a pause") { if case .pausing = $0 { true } else { false } }
+
+        await harness.loop.declineSend()
+        try await Task.sleep(for: .milliseconds(30))
+
+        #expect(!harness.isOver)
+        #expect(harness.hands.refused.isEmpty)
+        await harness.loop.stop()
+        _ = await harness.finished()
+    }
+
+    @Test func takingOverWhileAskedHoldsTheTaskAndTheSendWaitsForANewYes() async throws {
+        let harness = sending("click #1", then: [["click #1"], ["done"]])
+        await harness.loop.start("Thank Mira")
+        try await harness.reached("the question") { $0 == .askingToSend }
+
+        // The person clicks into the draft to read it.
+        await harness.loop.noteUser(UserEvent(.click))
+
+        try await harness.reached("taken over") { $0 == .takenOver }
+        #expect(!harness.hands.ran.contains("click #1"))
+        // The click's quiet period (500 ms) ends before the person hands back.
+        try await Task.sleep(for: .milliseconds(600))
+        await harness.loop.resume()
+        // The model tries again after the takeover, and is asked about again.
+        try await harness.until("asked again") { harness.states.filter { $0 == .askingToSend }.count == 2 }
+        #expect(!harness.hands.ran.contains("click #1"))
+        let second = harness.engine.turns.withLock { $0[1] }
+        #expect(second.confirmed.contains { $0.result.contains("The user took over") })
+        await harness.loop.confirmNow()
+        #expect(await harness.finished().last == .finished(summary: ""))
+        #expect(harness.hands.ran.filter { $0 == "click #1" }.count == 1)
+    }
+
+    @Test func withThePauseBeforeSendingTurnedOffItSendsWithoutAsking() async throws {
+        var safety = SafetySettings()
+        safety.turn(.sending, on: false)
+        let harness = sending("click #1", safety: safety)
+
+        #expect(await harness.run("Thank Mira").last == .finished(summary: ""))
+        #expect(harness.hands.ran.contains("click #1"))
+        #expect(!harness.states.contains(.askingToSend))
+    }
+
+    @Test func aPromptThatAppearsWhileAskedStillStopsTheSend() async throws {
+        let harness = sending("click #1")
+        await harness.loop.start("Thank Mira")
+        try await harness.reached("the question") { $0 == .askingToSend }
+
+        harness.around.state.withLock { $0.prompts = .showing(["com.apple.SecurityAgent"]) }
+        await harness.loop.confirmNow()
+
+        try await harness.reached("waiting") { if case .waitingForPrompt = $0 { true } else { false } }
+        #expect(!harness.hands.ran.contains("click #1"))
+        await harness.loop.stop()
+        _ = await harness.finished()
     }
 
     @Test func pausesBeforeDeletingForGood() async throws {
@@ -395,7 +540,7 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
     @Test func aPauseRunsOutByItselfAndThenTheActionRuns() async throws {
         var safety = SafetySettings()
         safety.pauseMilliseconds = 1000
-        let harness = harness([["click #1"], ["done"]], elements: [.button(1, "Send")], safety: safety)
+        let harness = harness([["click #1"], ["done"]], elements: [.button(1, "Delete")], safety: safety)
         let began = Instant.now
 
         let states = await harness.run()
@@ -408,9 +553,9 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
     }
 
     @Test func aModelsConfirmLineLengthensThePauseAndNeverShortensIt() async throws {
-        let harness = harness([["confirm 45000 #1", "click #1"], ["done"]], elements: [.button(1, "Send")])
+        let harness = harness([["confirm 45000 #1", "click #1"], ["done"]], elements: [.button(1, "Delete")])
         let before = Instant.now
-        await harness.loop.start("Send it")
+        await harness.loop.start("Delete it")
 
         try await harness.reached("a pause") { if case .pausing = $0 { true } else { false } }
         guard case .pausing(_, let until)? = harness.states.last else { return }
@@ -597,8 +742,8 @@ private func app(_ pid: Int32, _ identifier: String, _ name: String) -> SeenApp 
     @Test func aPromptThatAppearsDuringAPauseStillStopsTheAction() async throws {
         var safety = SafetySettings()
         safety.pauseMilliseconds = 60_000
-        let harness = harness([["click #1"]], elements: [.button(1, "Send")], safety: safety)
-        await harness.loop.start("Send")
+        let harness = harness([["click #1"]], elements: [.button(1, "Delete")], safety: safety)
+        await harness.loop.start("Delete it")
         try await harness.reached("a pause") { if case .pausing = $0 { true } else { false } }
 
         harness.around.state.withLock { $0.prompts = .showing(["com.apple.SecurityAgent"]) }

@@ -134,9 +134,11 @@ public actor TaskLoop {
     private var resumeWaiter: CheckedContinuation<Void, Never>?
     private var promptWait: Task<Void, Never>?
 
-    private enum PauseEnd { case elapsed, now, cancelled }
+    private enum PauseEnd { case elapsed, now, declined, cancelled }
     private var pauseWaiter: CheckedContinuation<PauseEnd, Never>?
     private var pauseTimer: Task<Void, Never>?
+    /// Since when FlyHigh asks the user before sending, while it does.
+    private var askedToSend: Instant?
 
     private var pump: Task<Void, Never>?
     /// What the action in flight, or paused before, uses.
@@ -297,9 +299,17 @@ public actor TaskLoop {
         resumeWaiter = nil
     }
 
-    /// Ends a safety pause now; the action goes ahead.
+    /// Ends a safety pause now, or answers yes when FlyHigh asks before sending: the action
+    /// goes ahead.
     public func confirmNow() {
         endPause(.now)
+    }
+
+    /// Answers no when FlyHigh asks before sending: nothing is sent, the draft stays where it
+    /// was written, and the model is told, as for a refusal. Does nothing at any other time.
+    public func declineSend() {
+        guard askedToSend != nil else { return }
+        endPause(.declined)
     }
 
     /// Takes in one input of the user's own. Escape twice within a second stops everything;
@@ -810,7 +820,8 @@ public actor TaskLoop {
             if pending.target == target { modelPause = pending.milliseconds }
             task.modelPause = nil
         }
-        switch rules.verdict(for: proposal.action, modelPauseMilliseconds: modelPause) {
+        let verdict = rules.verdict(for: proposal.action, modelPauseMilliseconds: modelPause)
+        switch verdict {
         case .allow:
             break
         case .refuse(let reason):
@@ -819,7 +830,7 @@ public actor TaskLoop {
             emit(.working(status: reason))
             await refuse(reason)
             return
-        case .confirm(let reason, let milliseconds):
+        case .confirm, .askToSend:
             // The feather goes to where the click will land and waits there.
             if case .click(let target, _, _) = command {
                 let move = Command.move(to: target, speed: nil)
@@ -832,12 +843,33 @@ public actor TaskLoop {
                 }
             }
             inFlight = use
-            let until = Instant(nanoseconds: Instant.now.nanoseconds + UInt64(max(milliseconds, 0)) * 1_000_000)
-            emit(.pausing(reason: reason, until: until))
-            await parts.showing.pointer(.waiting)
-            let end = await pause(until: until)
+            let end: PauseEnd
+            if case .confirm(let reason, let milliseconds) = verdict {
+                let until = Instant(nanoseconds: Instant.now.nanoseconds + UInt64(max(milliseconds, 0)) * 1_000_000)
+                emit(.pausing(reason: reason, until: until))
+                await parts.showing.pointer(.waiting)
+                end = await pause(until: until)
+            } else {
+                // Sending waits for the user's yes, with no deadline. What was written stays
+                // where it is meanwhile, for the user to read there. Nothing awaits between the
+                // question showing and the wait, so a yes given at once is not lost.
+                await parts.showing.pointer(.waiting)
+                askedToSend = .now
+                emit(.askingToSend)
+                // A stop or a takeover while the pointer moved found no wait to end.
+                end = interrupt == nil ? await pause(until: nil) : .cancelled
+                askedToSend = nil
+            }
             inFlight = nil
-            guard end != .cancelled, interrupt == nil else {
+            if end == .declined, interrupt == nil {
+                let reason = Self.declinedReason
+                reply.refusal = reason
+                task.status = true
+                emit(.working(status: reason))
+                await refuse(reason)
+                return
+            }
+            guard end != .cancelled, end != .declined, interrupt == nil else {
                 reply.failed = true
                 record("failed (interrupted): The pause before this step was cancelled. Nothing was done.")
                 return
@@ -866,9 +898,14 @@ public actor TaskLoop {
 
     // MARK: - Waiting
 
-    private func pause(until deadline: Instant) async -> PauseEnd {
+    static let declinedReason = "The user said no, so the message was not sent. It stays where it was written."
+
+    /// Waits until the deadline, or until the user ends the wait; with no deadline, only the
+    /// user ends it.
+    private func pause(until deadline: Instant?) async -> PauseEnd {
         await withCheckedContinuation { continuation in
             pauseWaiter = continuation
+            guard let deadline else { return }
             let now = Instant.now
             let nanoseconds = deadline > now ? deadline.nanoseconds - now.nanoseconds : 0
             pauseTimer = Task {
@@ -1072,6 +1109,18 @@ public actor TaskLoop {
         }
         if SpokenStop.matches(counted) {
             await stop(.spoken)
+            return
+        }
+        // While FlyHigh asks before sending, a yes said aloud sends and a no leaves the draft
+        // unsent. Only a whole phrase begun after the question counts: words said before it,
+        // the request's own among them, never answer it.
+        if let asked = askedToSend, isFinal, let start = speechStart, start >= asked,
+            let answer = SpokenAnswer.answer(in: text)
+        {
+            switch answer {
+            case .yes: confirmNow()
+            case .no: declineSend()
+            }
             return
         }
         // The task's own request, carried on after its pause: said again in full, it replaces

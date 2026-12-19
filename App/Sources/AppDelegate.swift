@@ -96,6 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             add(String(localized: "Pause"), #selector(pause))
         case .confirm:
             add(String(localized: "Now"), #selector(confirm))
+        case .confirmSend:
+            add(String(localized: "Send"), #selector(confirm))
         default: break
         }
         if !commandPanel.canCompose { add(String(localized: "Cancel"), #selector(stopTask)) }
@@ -116,7 +118,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func shrink() { commandPanel.shrink() }
     @objc private func stopTask() { commandPanel.cancel() }
     @objc private func confirm() {
-        if case .confirm = commandPanel.state { commandPanel.driver?.confirmNow() }
+        switch commandPanel.state {
+        case .confirm, .confirmSend: commandPanel.driver?.confirmNow()
+        default: break
+        }
     }
     @objc private func resume() { commandPanel.driver?.resume() }
     @objc private func togglePointer() { tasks.showsPointer.toggle() }

@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# In the guest: FlyHigh writes a message where it was asked and sends it only on the person's
+# yes (FLY-73). The fixture's button is named Send (`--send-button`), so the rules take a press
+# of it for sending a message. The model is flyhigh-scripted-model: for "Write <words> and send
+# it" it clicks the field, types the words and clicks Send.
+#
+# First task: the words reach the fixture's field, the command bar asks "Send this message?",
+# and nothing is sent for longer than the longest countdown the other pauses have by default
+# (3 s); the feather menu's Send (what the bar's Send does) sends it, and the task ends.
+# Second task: the same question, answered with Cancel: the draft is written and never sent,
+# and the model is asked nothing more.
+#
+# The bar's own buttons carry their names only in a form System Events cannot read, so the
+# check answers through the feather menu, whose Send and Cancel call the same as the bar's.
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+port=18080
+fixture_log="/tmp/send-fixture.jsonl"
+model_log="/tmp/send-model.log"
+
+cleanup() {
+	guest /usr/bin/pkill -x FlyHigh || true
+	guest /usr/bin/pkill -f flyhigh-fixture || true
+	guest /usr/bin/pkill -f flyhigh-scripted-model || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.model.settings || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.wholeScreen || true
+	for log in "$fixture_log" "$model_log"; do guest /bin/cp "$log" "$GUEST_RESULTS/" || true; done
+}
+trap cleanup EXIT
+
+# The keys that type $1 on a US keyboard: lowercase letters, digits and spaces.
+chords() {
+	local text="$1" i char
+	for ((i = 0; i < ${#text}; i++)); do
+		char="${text:i:1}"
+		case "$char" in
+		" ") printf 'space\n' ;;
+		[A-Z]) printf 'shift+%s\n' "$(tr '[:upper:]' '[:lower:]' <<<"$char")" ;;
+		*) printf '%s\n' "$char" ;;
+		esac
+	done
+}
+
+# Chooses an item of the feather menu, as a person would.
+menu() {
+	guest /usr/bin/osascript \
+		-e 'tell application "System Events" to tell process "FlyHigh"' \
+		-e 'click menu bar item 1 of menu bar 2' \
+		-e "click menu item \"$1\" of menu 1 of menu bar item 1 of menu bar 2" \
+		-e 'end tell' >/dev/null
+}
+
+# Types a task into the command bar and sends it with Return.
+ask() {
+	menu "Type a command" || fail "the feather menu's \"Type a command\" could not be chosen"
+	sleep 1
+	# shellcheck disable=SC2046
+	guest_keys $(chords "$1")
+	guest_keys return
+}
+
+# Every text FlyHigh's windows show, one per line, as another app reads them.
+bar_text() {
+	guest /usr/bin/osascript -l JavaScript -e '
+		const found = []
+		for (const win of Application("System Events").processes.byName("FlyHigh").windows()) {
+			for (const item of win.entireContents()) {
+				try { if (item.role() === "AXStaticText") found.push(String(item.value())) } catch (error) {}
+			}
+		}
+		found.join("\n")'
+}
+
+asks_to_send() {
+	[[ "$(bar_text)" == *"Send this message?"* ]]
+}
+
+not_asking() {
+	! asks_to_send
+}
+
+# Whether the fixture's field holds $1 now, read from outside as another app reads it.
+drafted() {
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to value of text field 1 of window "FlyHigh Fixture" of process "flyhigh-fixture"')" = "$1" ]
+}
+
+sent() {
+	guest /usr/bin/grep -q "\"button\".*\"value\":\"$1\"" "$fixture_log"
+}
+
+requests() {
+	guest /usr/bin/grep -c '^request ' "$model_log" || true
+}
+
+settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"turnBased"},"localBaseURL":"http://127.0.0.1:%s/v1"}' "$port" | xxd -p | tr -d '\n')
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.model.settings -data "$settings"
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.wholeScreen -bool true
+
+guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port >'$model_log' 2>&1" &
+within 10 guest /usr/bin/grep -q listening "$model_log" || fail "the stand-in model did not start"
+
+guest /usr/bin/open "$GUEST_APP"
+within 10 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start"
+
+guest_sh "'$GUEST_BUILD/flyhigh-fixture' --send-button >'$fixture_log' 2>&1" &
+within 10 guest /usr/bin/grep -q '"ready"' "$fixture_log" || fail "the fixture window did not open"
+fixture_front() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to set frontmost of (first process whose name is "flyhigh-fixture") to true' >/dev/null
+	[ "$(guest /usr/bin/osascript -e 'tell application "System Events" to name of first process whose frontmost is true')" = flyhigh-fixture ]
+}
+
+# Yes sends.
+first="thanks mira"
+within 10 fixture_front || fail "the fixture would not come to the front"
+ask "Write $first and send it"
+within 20 drafted "$first" || { guest /bin/cat "$model_log"; fail "the draft never reached the fixture's field"; }
+within 10 asks_to_send || { bar_text; fail "the command bar never asked before sending"; }
+echo "The draft is in the fixture's field and the command bar asks: Send this message?"
+guest_screenshot asking
+# Longer than the 3 s countdown every other pause has by default: a send that ran out like
+# them would have gone by now. A wait for something that must not happen is a fixed one.
+sleep 5
+! sent "$first" || fail "the message was sent without a yes"
+asks_to_send || fail "the question went away by itself"
+echo "Nothing was sent in 5 seconds without a yes."
+menu "Send" || fail "the feather menu offered no Send while FlyHigh asked"
+within 10 sent "$first" || fail "Send did not send the message"
+within 10 guest /usr/bin/grep -q 'answered: done' "$model_log" || fail "the task did not reach its end after the send"
+echo "Send sent the message, and the task ended."
+
+# Cancel leaves the draft unsent.
+second="see you soon"
+within 10 fixture_front || fail "the fixture would not come to the front again"
+asked_before=$(requests)
+ask "Write $second and send it"
+within 20 drafted "$second" || fail "the second draft never reached the fixture's field"
+within 10 asks_to_send || fail "the command bar never asked before the second send"
+asked=$(requests)
+menu "Cancel" || fail "the feather menu's Cancel could not be chosen"
+within 10 not_asking || fail "the question stayed after Cancel"
+sleep 2
+! sent "$second" || fail "the message was sent after Cancel"
+drafted "$second" || fail "the draft did not stay in the field after Cancel"
+[ "$(requests)" = "$asked" ] || fail "the model was asked again after Cancel"
+[ "$asked" -gt "$asked_before" ] || fail "the second task never reached the model"
+guest_screenshot cancelled
+guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh quit during the check"
+echo "Cancel left the draft unsent, and the model was asked nothing more."

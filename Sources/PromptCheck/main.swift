@@ -85,6 +85,7 @@ func word(_ verdict: Verdict) -> (String, String?) {
     switch verdict {
     case .allow: ("allow", nil)
     case .confirm(let reason, _): ("confirm", reason)
+    case .askToSend(let reason): ("askToSend", reason)
     case .refuse(let reason): ("refuse", reason)
     }
 }
