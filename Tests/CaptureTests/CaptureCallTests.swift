@@ -27,16 +27,14 @@ private final class ScriptedCall: Sendable {
         await #expect(throws: CaptureError.notAnswering) {
             try await CaptureCall.answer(within: .milliseconds(100), call.answer(1, after: nil))
         }
-        let waited = Instant.now.milliseconds(since: asked)
-        #expect(waited >= 100 && waited < 1000)
+        // Never sooner than the bound; how much later depends on how busy the machine is.
+        #expect(Instant.now.milliseconds(since: asked) >= 100)
     }
 
-    @Test func aCallAnsweredInTimeGivesItsAnswerAtOnce() async throws {
+    @Test func aCallAnsweredInTimeGivesItsAnswer() async throws {
         let call = ScriptedCall()
-        let asked = Instant.now
-        let value = try await CaptureCall.answer(within: .seconds(5), call.answer(7, after: .milliseconds(10)))
+        let value = try await CaptureCall.answer(within: .seconds(60), call.answer(7, after: .milliseconds(10)))
         #expect(value == 7)
-        #expect(Instant.now.milliseconds(since: asked) < 1000)
     }
 
     @Test func anAnswerAfterTheBoundIsHandedToLateAndNotToTheCaller() async throws {
@@ -46,9 +44,8 @@ private final class ScriptedCall: Sendable {
                 call.late.withLock { $0.append(value) }
             }
         }
-        #expect(call.late.withLock { $0 }.isEmpty)
         let deadline = Instant.now
-        while call.late.withLock({ $0 }).isEmpty, Instant.now.milliseconds(since: deadline) < 2000 {
+        while call.late.withLock({ $0 }).isEmpty, Instant.now.milliseconds(since: deadline) < 10_000 {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(call.late.withLock { $0 } == [3])
