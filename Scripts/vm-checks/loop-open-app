@@ -5,8 +5,9 @@
 # looks at the app in front, as on a new Mac.
 #
 # The model is flyhigh-scripted-model: it answers "Open <App>" with `open <App>`, then clicks the
-# menu of the menu bar named <App> in the live map, then presses escape and ends the task. So
-# the task acts in the app only when the live map, which follows the app in front, is of it.
+# menu of the menu bar named <App> in the live map (again, on the new map, if the click did not
+# run), then presses escape and ends the task. So the task acts in the app only when the live
+# map, which follows the app in front, is of it.
 #
 # Each task passes when the model was sent a live map of the app, the click in its menu bar ran,
 # the task ended done, and the app is running and in front afterwards. front.log has the app in
@@ -24,6 +25,7 @@ cleanup() {
 	guest /usr/bin/pkill -f open-app-front || true
 	for app in Mail Notes Calendar; do guest_quit "$app" || true; done
 	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.model.settings || true
+	guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.setupComplete || true
 	for log in "$model_log" "$front_log"; do guest /bin/cp "$log" "$GUEST_RESULTS/" || true; done
 }
 trap cleanup EXIT
@@ -49,7 +51,16 @@ settings=$(printf '{"choice":{"provider":"local","model":"scripted","engine":"tu
 guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.model.settings -data "$settings"
 guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.application || true
 guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.wholeScreen || true
+# Setup's window would come forward a moment after FlyHigh starts, sometimes after Finder was
+# brought forward for the first task, and the task would start in FlyHigh's own window. Tasks
+# started from there are loop-first-task's; this check starts each in Finder.
+guest /usr/bin/defaults write in.turtlebyte.flyhigh flyhigh.app.setupComplete -bool true
 
+# A run before this one in the same guest left its logs: each task is read from its marker on, and
+# the done of an earlier run's task of the same name ended this one's wait at once, so the check
+# quit the app the task was still opening and went on to the next task while the bar still
+# worked (FLY-78).
+guest /bin/rm -f "$model_log" "$front_log"
 # Appended to, so that the markers this check writes between tasks stay where they are put.
 guest_sh "'$GUEST_BUILD/flyhigh-scripted-model' --port $port --frames '$GUEST_RESULTS' >>'$model_log' 2>&1" &
 within 10 guest /usr/bin/grep -q listening "$model_log" || fail "the stand-in model did not start"
@@ -90,7 +101,8 @@ open_task() {
 	# shellcheck disable=SC2046
 	guest_keys $(chords "Open $app")
 	guest_keys return
-	if ! within 30 ended "$name"; then
+	# open waits up to 20 s for an app that is still starting to answer.
+	if ! within 45 ended "$name"; then
 		guest_screenshot "$name-stuck"
 		failed+=("$name: the task did not end")
 		return

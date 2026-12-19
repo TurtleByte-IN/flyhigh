@@ -193,6 +193,13 @@ tells them apart before either parser runs.
   it (FLY-68). The map now asks again for every notification the app did not take, and walks
   again a walk the app did not answer, every 100 ms for three seconds and every second after
   that (it was every second from the start), and walks the app once it has taken them all.
+  A walk the app answers with nothing at all, though it has a menu bar, counts as not
+  answered too (FLY-78): every menu bar holds the Apple menu, so such an app is still
+  starting. Notes in the virtual Mac answered the first message of a walk and then gave
+  nothing for its menu bar; taken for an answer, its empty map stood for more than ten
+  seconds, until the task gave up. A walk not answered also no longer sets how long the map
+  waits before its next walk, which held the first map of an app that had begun to answer
+  half a second.
 - An open menu is known from the app's notice that it opened. The first walk of an app also
   looks for menus open before the map listened (FLY-36): the menu of the menu bar's selected
   item, and a menu shown for the focused element or the app itself, as TextEdit's context menu
@@ -293,9 +300,11 @@ tells them apart before either parser runs.
   opens is judged as the terminal.
   After opening, the live map follows the app that was opened at once, not when macOS says it
   came forward (that came after the next turn had read the map), and `open` returns once the
-  app answers and is walked, after 3 s at most, or at once on Stop (`LiveMap.followOpened`).
+  app answers and is walked, after 20 s at most, or at once on Stop (`LiveMap.followOpened`).
   So the next turn's map and picture are of that app, instead of a turn that showed the model
-  the app before, or an empty map, while the app was starting.
+  the app before, or an empty map, while the app was starting. The wait was 3 s; a first
+  start in the virtual Mac took up to about 11 s (FLY-78), and the turns sent meanwhile
+  showed an empty map until the model gave up. An app that answers at once costs nothing.
 - `HandsSettings.takesOverPointer`, off by default, makes FlyHigh move the Mac's pointer for
   everything and leave it where it acts.
 - Once a reply has posted events, the rest of that reply goes by events too. An accessibility
@@ -2507,6 +2516,24 @@ by git and must never be committed or published.
   notification asked again later was registered then. A call that was waiting when the app
   began to answer took effect although it was answered so: the next one was told "registered
   already". Guest, macOS 26.6.2, 18 December 2026 (FLY-68).
+- A first start in a new guest took longer than that, and varied: Mail 3 to 11 s, Notes 1.5
+  to more than 10 s, Calendar 1 to 10 s from `open` to the first answered walk; a second start
+  in the same guest 1 to 3 s. Notes once answered the first message of a walk (no window,
+  no focused element, a menu bar) and gave nothing for its menu bar's items. Guest, macOS
+  26.6.2, 19 December 2026 (FLY-78).
+- A check run twice in one guest finds what its first run left in `/tmp`. `loop-open-app`
+  appended to its model log, so the second run read the first run's `done` as its own, quit
+  the app the task was still opening and went on while the bar still worked: every failure
+  of that check on 19 December 2026 after the first run in a guest was this (FLY-78). A
+  check starts its logs empty.
+- Setup's window comes forward a moment after FlyHigh starts, sometimes after a check has
+  brought Finder forward, so a check's first task can start in FlyHigh's own window. Without
+  FLY-69's change the map then followed no app, the picture failed ("The screen is not being
+  watched") and the bar kept that failure. A check that starts tasks from another app sets
+  `flyhigh.app.setupComplete`. Guest, 19 December 2026 (FLY-78).
+- Escape in Mail's first-run account window, with no account set up, cancels it and Mail
+  quits. Mail also replaced its menu bar's elements as that window came up: a click by `#ID`
+  made just before failed as `elementGone`. Guest, macOS 26.6.2, 19 December 2026 (FLY-78).
 - A password field in the guest: text typed as key events arrives whole while secure input is
   on, System Events reads the field's value as empty, and the live map shows only its
   placeholder. The fixture reports what a field holds, which is how the check knows.
