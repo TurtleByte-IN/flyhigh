@@ -100,8 +100,7 @@ if [ "$front" = flyhigh ]; then
 fi
 guest_screenshot before
 
-guest_sh "/usr/sbin/screencapture -x -V 25 '$GUEST_RESULTS/task.mov'" &
-recorder=$!
+guest_record task.mov 25
 
 guest_keys ctrl+space
 # The bar opens ready for typing; the feather menu's "Type a command" opens it the same way,
@@ -143,5 +142,5 @@ else
 	guest /usr/bin/grep -q 'top strip not black' "$model_log" ||
 		fail "sharing the whole screen, no picture FlyHigh sent shows the menu bar"
 fi
-wait "$recorder" || true
+recording_ends
 echo "FlyHigh carried out the typed task: \"$task\"."

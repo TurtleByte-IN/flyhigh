@@ -243,6 +243,56 @@ screen_recording_record_is() {
 	[ "$found" = "$1" ]
 }
 
+# Records the guest's screen for $2 seconds into this check's results as $1 (a .mov file), in the
+# background; `recording_ends` waits for it. Every check that records the screen uses these two.
+# `screencapture -V <seconds>` ends only on the first frame that arrives after its length, and
+# ScreenCaptureKit sends a frame only when the screen changes. The guest's screen is still unless
+# a check changes it, so a recording whose length ran out after the last change never ended
+# (FLY-75): in the guest, 56 recordings of 4 seconds in 58 were still running 15 seconds later.
+# SIGINT did not end one sooner (it took up to two minutes). A menu-bar clock that shows seconds
+# ended every recording on time too, but it changes the screen every second for every check; this
+# changes it once, only for a recording that has outlived its length.
+guest_record() {
+	RECORDING="$1" RECORDING_SECONDS="$2" RECORDING_STARTED=$(date +%s)
+	guest /usr/sbin/screencapture -x -V "$2" "$GUEST_RESULTS/$1" &
+	RECORDER=$!
+}
+
+# Waits for the recording that `guest_record` started. When it has not ended 3 seconds after its
+# length, the screen was still: a 2-point black panel shows in the bottom-left corner for half a
+# second, taking neither the keyboard nor the front (a nonactivating panel of an accessory
+# process), and the recording ends on that frame with its file whole. The log says so. Should
+# even that not end it within 10 seconds, the recording is stopped and its file is lost; the log
+# says that too. Neither fails the check: a recording is evidence, never a step.
+recording_ends() {
+	local deadline=$((RECORDING_STARTED + RECORDING_SECONDS + 3))
+	while kill -0 "$RECORDER" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do sleep 0.25; done
+	if kill -0 "$RECORDER" 2>/dev/null; then
+		echo "The recording $RECORDING had not ended 3 s after its length (the screen was still): the screen is changed once to end it."
+		guest /usr/bin/osascript -l JavaScript -e '
+			ObjC.import("Cocoa")
+			$.NSApplication.sharedApplication.setActivationPolicy(1) // accessory: no Dock icon, never in front
+			// Borderless (0) and nonactivating (1 << 7), buffered (2), at the status bar level (25).
+			const panel = $.NSPanel.alloc.initWithContentRectStyleMaskBackingDefer($.NSMakeRect(0, 0, 2, 2), 128, 2, false)
+			panel.level = 25
+			panel.ignoresMouseEvents = true
+			panel.backgroundColor = $.NSColor.blackColor
+			panel.orderFrontRegardless
+			$.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.5))
+			panel.orderOut($())
+			$.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1))' >/dev/null ||
+			echo "The screen could not be changed to end the recording $RECORDING."
+		deadline=$(($(date +%s) + 10))
+		while kill -0 "$RECORDER" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do sleep 0.25; done
+	fi
+	if kill -0 "$RECORDER" 2>/dev/null; then
+		echo "The recording $RECORDING still had not ended: it is stopped, and $RECORDING is lost."
+		guest /usr/bin/pkill -KILL -f "screencapture -x -V $RECORDING_SECONDS $GUEST_RESULTS/$RECORDING" || true
+		kill "$RECORDER" 2>/dev/null || true
+	fi
+	wait "$RECORDER" || echo "screencapture reported a failure for the recording $RECORDING."
+}
+
 # A step that fails today because FlyHigh is wrong, with the issue that says so. The check goes
 # on, and `make vm-test` lists the step as a known failure instead of failing. When the step
 # passes, the check fails until this mark is removed: a fixed defect is never left marked.

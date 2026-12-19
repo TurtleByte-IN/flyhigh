@@ -18,7 +18,9 @@ preview() {
     fi
     guest_screenshot "$name"
     if [[ "$name" == light ]]; then
-        guest_sh "/usr/sbin/screencapture -x -V 5 '$GUEST_RESULTS/motion.mov' & recorder=\$!; echo demo >'$fifo'; wait \$recorder"
+        guest_record motion.mov 5
+        guest_sh "echo demo >'$fifo'"
+        recording_ends
     fi
     guest_sh "echo done >'$fifo'"
     wait "$pid"
