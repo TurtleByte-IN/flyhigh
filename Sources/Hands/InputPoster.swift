@@ -35,6 +35,7 @@ public final class InputPoster {
     private let source: CGEventSource?
     private let sink: @Sendable (CGEvent) -> Void
     private let warp: @Sendable (CGPoint) -> Void
+    private let locate: @Sendable () -> CGPoint
     private(set) var heldKeys: [Key] = []
     private(set) var heldButtons: [MouseButton] = []
     /// Tells when posted button and wheel events have been routed. `nil` in tests.
@@ -49,19 +50,26 @@ public final class InputPoster {
         self.source = source
         sink = { $0.post(tap: .cghidEventTap) }
         warp = { CGWarpMouseCursorPosition($0) }
+        locate = { Self.pointerLocation }
         echo = EventEcho()
     }
 
-    /// A poster that hands its events to `sink` instead of the system, for tests.
-    init(sendingTo sink: @escaping @Sendable (CGEvent) -> Void, warpingWith warp: @escaping @Sendable (CGPoint) -> Void = { _ in }) {
+    /// A poster that hands its events to `sink` instead of the system, for tests. `locate`
+    /// answers for the Mac's pointer, and `warp` moves it, so a test never reads or moves the
+    /// real one.
+    init(
+        sendingTo sink: @escaping @Sendable (CGEvent) -> Void, warpingWith warp: @escaping @Sendable (CGPoint) -> Void,
+        locatingPointerWith locate: @escaping @Sendable () -> CGPoint
+    ) {
         source = nil
         self.sink = sink
         self.warp = warp
+        self.locate = locate
         echo = nil
     }
 
     /// Where the pointer is now.
-    public var pointerLocation: CGPoint { Self.pointerLocation }
+    public var pointerLocation: CGPoint { locate() }
 
     /// Where the Mac's pointer is now.
     public static var pointerLocation: CGPoint {
