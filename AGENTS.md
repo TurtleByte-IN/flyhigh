@@ -383,7 +383,8 @@ and model settings.
 
 - **One turn.** Unless stopped or handed to the user, the loop reads the live map
   (`snapshotOfFollowedApp()`: right after the map was told to follow another app, it waits
-  for that app's first walk instead of reading the last app's map or an empty one), tells the
+  for that app's first walk instead of reading the last app's map or an empty one, and a map
+  of an app that lists nothing at all is walked again on the spot), tells the
   overlay where password fields are, tells the eyes the app the map is of (`Eyes.follow`),
   and takes a frame with those fields painted black. No
   frame is sent while FlyHigh's own windows could be in it (`ownWindowsHidden`). Meanwhile

@@ -117,8 +117,12 @@ guest_keys $(chords "$task")
 guest_screenshot typed
 guest_keys return
 
-within 20 guest /usr/bin/grep -q "\"button\".*\"value\":\"$words\"" "$fixture_log" ||
-	{ guest /bin/cat "$model_log"; fail "the fixture never saw Submit pressed with \"$words\""; }
+within 20 guest /usr/bin/grep -q "\"button\".*\"value\":\"$words\"" "$fixture_log" || {
+	# The command bar as it stood: at-failure.png is taken after FlyHigh was quit.
+	guest_screenshot not-submitted
+	guest /bin/cat "$model_log"
+	fail "the fixture never saw Submit pressed with \"$words\""
+}
 echo "The fixture saw Submit pressed with \"$words\"."
 
 # The task ends with the model's done; the command bar then shows it as finished.

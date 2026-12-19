@@ -208,13 +208,19 @@ public final class LiveMap: @unchecked Sendable {
     /// The map of the app it was last told to follow, for the moment a turn reads it. Right
     /// after the map was told to follow another app (the app in front changed, or the map was
     /// just made), `snapshot` is still the old app's map, or empty before the first walk; this
-    /// waits until the map's thread has attached that app and walked it. Otherwise it is
-    /// `snapshot`, with no wait.
+    /// waits until the map's thread has attached that app and walked it. A map of an app that
+    /// lists nothing, not even its menu bar, is walked again now: the walk that made it may
+    /// have come while the app had nothing to show (FLY-69). Otherwise it is `snapshot`, with
+    /// no wait.
     public func snapshotOfFollowedApp() async -> MapSnapshot {
-        guard pendingFollows.load(ordering: .acquiring) > 0 else { return snapshot }
-        return await withCheckedContinuation { continuation in
-            thread.perform { [self] in continuation.resume(returning: snapshot) }
+        var current = snapshot
+        if pendingFollows.load(ordering: .acquiring) > 0 {
+            current = await withCheckedContinuation { continuation in
+                thread.perform { [self] in continuation.resume(returning: snapshot) }
+            }
         }
+        guard current.app != nil, current.elements.isEmpty else { return current }
+        return await refreshed()
     }
 
     public var statistics: Statistics {
