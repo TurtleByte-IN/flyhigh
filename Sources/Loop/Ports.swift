@@ -272,3 +272,34 @@ public struct UserEvent: Sendable, Equatable {
         self.at = at
     }
 }
+
+// MARK: - Time
+
+/// The time the loop judges by: when the user's input stops holding an action back, when a
+/// pause runs out, when listening goes quiet, how long a word or a reply is waited for. The
+/// instants it compares with the user's input and speech come from here too, so a test that
+/// holds the clock still decides every one of them, however slow the machine is.
+public protocol LoopClock: Sendable {
+    var now: Instant { get }
+    /// Returns once `duration` has passed on this clock; throws when the task is cancelled.
+    func sleep(for duration: Duration) async throws
+}
+
+/// The Mac's uptime clock, on which Hands and Hearing stamp the user's input and speech.
+public struct UptimeClock: LoopClock {
+    public init() {}
+
+    public var now: Instant { .now }
+
+    /// `Task.sleep` waits on another clock, which runs on while the uptime clock stands still:
+    /// a 1 s sleep returned after 0.59 s of uptime (FLY-86, "What we learnt"). So it sleeps
+    /// again for what is left, until the uptime clock has moved on by `duration`.
+    public func sleep(for duration: Duration) async throws {
+        let (seconds, attoseconds) = duration.components
+        let nanoseconds = UInt64(max(seconds, 0)) * 1_000_000_000 + UInt64(max(attoseconds, 0) / 1_000_000_000)
+        let until = Instant(nanoseconds: Instant.now.nanoseconds + nanoseconds)
+        while case let now = Instant.now, now < until {
+            try await Task.sleep(nanoseconds: until.nanoseconds - now.nanoseconds)
+        }
+    }
+}

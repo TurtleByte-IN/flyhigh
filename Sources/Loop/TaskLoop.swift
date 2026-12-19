@@ -34,11 +34,13 @@ public struct LoopParts: Sendable {
     public var model: @Sendable () throws -> LoopModel
     /// The microphone and speech to text, for a task taken by voice. `nil`: typed tasks only.
     public var ears: (any Ears)?
+    /// What the loop reads the time from and waits on: the uptime clock, unless a test holds it.
+    public var clock: any LoopClock
 
     public init(
         eyes: any Eyes, hands: any HandsPort, surroundings: any Surroundings, showing: any Showing,
         rules: @escaping @Sendable () -> any SafetyRules, model: @escaping @Sendable () throws -> LoopModel,
-        ears: (any Ears)? = nil
+        ears: (any Ears)? = nil, clock: any LoopClock = UptimeClock()
     ) {
         self.eyes = eyes
         self.hands = hands
@@ -47,6 +49,7 @@ public struct LoopParts: Sendable {
         self.rules = rules
         self.model = model
         self.ears = ears
+        self.clock = clock
     }
 }
 
@@ -251,6 +254,9 @@ public actor TaskLoop {
     private var spokenSink: AsyncThrowingStream<ModelEvent, any Error>.Continuation?
     /// A reply to speech that began while a turn of the task was still under way.
     private var pendingSpoken: SpokenReply?
+    /// A reply to speech that began before Hearing said that speech ended: it is taken up at
+    /// that end, with it.
+    private var earlyReply: SpokenReply?
     /// The user has spoken during a task and the engine's reply to it has not begun.
     private var awaitingSpoken = false
     private var spokenWaiter: CheckedContinuation<SpokenReply?, Never>?
@@ -464,15 +470,16 @@ public actor TaskLoop {
         }
         if !awaited.isEmpty {
             let session = voice?.id
+            let clock = parts.clock
             Task {
-                guard (try? await Task.sleep(for: Self.spokenPatience)) != nil else { return }
+                guard (try? await clock.sleep(for: Self.spokenPatience)) != nil else { return }
                 self.stopAwaiting(awaited, session: session)
             }
         }
         voice?.current = nil
         voice?.joined = []
         voice?.answered = []
-        voice?.settledUntil = .now
+        voice?.settledUntil = parts.clock.now
         // The engine's reply to speech that the task did not get to.
         let late = pendingSpoken
         pendingSpoken = nil
@@ -816,7 +823,8 @@ public actor TaskLoop {
     /// the screen stream starts leaving them out about half a second after the first appears.
     private func frameWithoutOwnWindows(after: Instant?, masking: [CGRect]) async throws -> SeenFrame {
         var after = after
-        let began = Instant.now
+        let clock = parts.clock
+        let began = clock.now
         while true {
             let frame: SeenFrame
             do {
@@ -825,10 +833,10 @@ public actor TaskLoop {
                 throw Self.failure(error)
             }
             if parts.eyes.ownWindowsHidden { return frame }
-            guard Instant.now.milliseconds(since: began) < 3000 else {
+            guard clock.now.milliseconds(since: began) < 3000 else {
                 throw TaskFailure(.ownWindowsVisible, "FlyHigh could not keep its own windows out of the picture, so it sent nothing.")
             }
-            try? await Task.sleep(for: .milliseconds(50))
+            try await clock.sleep(for: .milliseconds(50))
             after = .now
         }
     }
@@ -972,7 +980,7 @@ public actor TaskLoop {
         }
 
         if stopControl.stopped != nil { return }
-        if detector.userHolds(use, at: .now) {
+        if detector.userHolds(use, at: parts.clock.now) {
             await takeOver()
             reply.failed = true
             record("failed (interrupted): The user is using the Mac. Nothing was done.")
@@ -1038,11 +1046,11 @@ public actor TaskLoop {
                 // A stop or a takeover while the pointer moved found no countdown to end, so
                 // none starts: the user has the Mac.
                 if interrupt == nil {
-                    let until = Instant(nanoseconds: Instant.now.nanoseconds + UInt64(max(milliseconds, 0)) * 1_000_000)
+                    let until = Instant(nanoseconds: parts.clock.now.nanoseconds + UInt64(max(milliseconds, 0)) * 1_000_000)
                     // Nothing awaits between the pause showing and the wait, so a yes said at
                     // once is not lost.
                     await parts.showing.pointer(.waiting)
-                    waitingSince = .now
+                    waitingSince = parts.clock.now
                     emit(.pausing(reason: reason, until: until))
                     end = interrupt == nil ? await pause(until: until) : .cancelled
                 } else {
@@ -1053,7 +1061,7 @@ public actor TaskLoop {
                 // where it is meanwhile, for the user to read there. Nothing awaits between the
                 // question showing and the wait, so a yes given at once is not lost.
                 await parts.showing.pointer(.waiting)
-                waitingSince = .now
+                waitingSince = parts.clock.now
                 emit(.askingToSend)
                 // A stop or a takeover while the pointer moved found no wait to end.
                 end = interrupt == nil ? await pause(until: nil) : .cancelled
@@ -1107,10 +1115,11 @@ public actor TaskLoop {
         await withCheckedContinuation { continuation in
             pauseWaiter = continuation
             guard let deadline else { return }
-            let now = Instant.now
+            let clock = parts.clock
+            let now = clock.now
             let nanoseconds = deadline > now ? deadline.nanoseconds - now.nanoseconds : 0
             pauseTimer = Task {
-                guard (try? await Task.sleep(nanoseconds: nanoseconds)) != nil else { return }
+                guard (try? await clock.sleep(for: .nanoseconds(nanoseconds))) != nil else { return }
                 self.endPause(.elapsed)
             }
         }
@@ -1243,6 +1252,8 @@ public actor TaskLoop {
         session.listening?.stop()
         heardTurn?.cancel()
         heardTurn = nil
+        earlyReply?.seen?.cancel()
+        earlyReply = nil
         spokenSink?.finish()
         spokenSink = nil
         settleSpoken(nil)
@@ -1259,8 +1270,9 @@ public actor TaskLoop {
         // Before the first command, listening waits as long as the person takes to start.
         guard let session = voice?.id, running == nil, voice?.commands.isEmpty == false else { return }
         let quiet = settings.listeningQuiet
+        let clock = parts.clock
         quietTimer = Task {
-            guard (try? await Task.sleep(for: quiet)) != nil else { return }
+            guard (try? await clock.sleep(for: quiet)) != nil else { return }
             await self.quietEnded(session)
         }
     }
@@ -1322,14 +1334,22 @@ public actor TaskLoop {
             } else {
                 lastSpeechEnd = at
                 current.listening?.send(.speechEnded)
+                // The engine's own detection ended this speech first, and its reply waited
+                // for the end Hearing gives it.
+                if var early = earlyReply {
+                    earlyReply = nil
+                    early.speechEnd = at
+                    takeUp(early)
+                }
             }
             if spokenWaiter != nil { startSpokenTimer() }
             if running == nil { startQuiet() }
             if linesHeld {
                 // Speech with no words, a noise, gives no final phrase: the reply goes on.
                 linesTimer?.cancel()
+                let clock = parts.clock
                 linesTimer = Task {
-                    guard (try? await Task.sleep(for: Self.wordsPatience)) != nil else { return }
+                    guard (try? await clock.sleep(for: Self.wordsPatience)) != nil else { return }
                     self.releaseLines()
                 }
             }
@@ -1470,7 +1490,7 @@ public actor TaskLoop {
     /// Starts a spoken command as a task: one said with nothing running, or the next waiting.
     private func startCommand(_ text: String, request: Int?, speechEnd: Instant?, id: Int? = nil) {
         guard var session = voice else { return }
-        session.taskBegan = .now
+        session.taskBegan = parts.clock.now
         session.taskRequest = request
         session.taskText = text
         session.taskSpeechEnd = speechEnd
@@ -1499,7 +1519,7 @@ public actor TaskLoop {
         // A command said during the task before, whose reply came only now.
         let waited = session.awaiting.firstIndex { $0.speechEnd == reply.speechEnd }.map { session.awaiting.remove(at: $0) }
         let text = words?.text ?? waited.flatMap { waited in session.commands.first { $0.id == waited.id }?.text }
-        session.taskBegan = .now
+        session.taskBegan = parts.clock.now
         session.taskRequest = words?.request ?? waited?.request
         session.taskText = text
         session.taskSpeechEnd = reply.speechEnd
@@ -1556,7 +1576,7 @@ public actor TaskLoop {
     /// Drops the commands waiting: the task before them was stopped, or failed. A reply of the
     /// always-listening engine to speech that ended before now starts nothing.
     private func dropQueue() {
-        voice?.settledUntil = .now
+        voice?.settledUntil = parts.clock.now
         let waiting = (voice?.queue.map(\.id) ?? []) + (voice?.awaiting.map(\.id) ?? [])
         voice?.queue = []
         voice?.awaiting = []
@@ -1594,18 +1614,19 @@ public actor TaskLoop {
             spokenSink?.finish()
             let (stream, sink) = AsyncThrowingStream<ModelEvent, any Error>.makeStream()
             spokenSink = sink
-            let reply = SpokenReply(stream: stream, seen: heardTurn, speechEnd: lastSpeechEnd)
+            // A reply that replaces one still waiting for the end of its speech answers the
+            // same speech, and was shown the same screen.
+            let seen = heardTurn ?? earlyReply?.seen
             heardTurn = nil
-            // A yes or no that answered a pause, or said with nothing to answer, is no turn.
-            if let end = reply.speechEnd, voice?.dismissed.contains(end) == true {
-                drop(reply)
+            earlyReply = nil
+            // The engine found the end of the speech before Hearing did: the service's own
+            // detection ends it after 500 ms of quiet (`servicePauseMilliseconds`), Hearing
+            // after 600. The reply answers the speech under way, whose end is not known yet.
+            if let voice, voice.speaking, !voice.heldSpeech {
+                earlyReply = SpokenReply(stream: stream, seen: seen, speechEnd: nil)
                 return
             }
-            guard running == nil else {
-                settleSpoken(reply)
-                return
-            }
-            startFromReply(reply)
+            takeUp(SpokenReply(stream: stream, seen: seen, speechEnd: lastSpeechEnd))
         case .reply(let event):
             spokenSink?.yield(event)
             if case .replyEnded = event {
@@ -1615,6 +1636,21 @@ public actor TaskLoop {
         case .connected, .reconnecting, .speechStarted, .speechEnded, .heard:
             break
         }
+    }
+
+    /// A reply to speech, with the end of the speech it answers: dropped, carried out by the
+    /// running task, or started as a task.
+    private func takeUp(_ reply: SpokenReply) {
+        // A yes or no that answered a pause, or said with nothing to answer, is no turn.
+        if let end = reply.speechEnd, voice?.dismissed.contains(end) == true {
+            drop(reply)
+            return
+        }
+        guard running == nil else {
+            settleSpoken(reply)
+            return
+        }
+        startFromReply(reply)
     }
 
     /// The screen and the live map as the user begins to speak, sent to the engine that hears.
@@ -1656,8 +1692,9 @@ public actor TaskLoop {
 
     private func startSpokenTimer() {
         spokenTimer?.cancel()
+        let clock = parts.clock
         spokenTimer = Task {
-            guard (try? await Task.sleep(for: Self.spokenPatience)) != nil else { return }
+            guard (try? await clock.sleep(for: Self.spokenPatience)) != nil else { return }
             self.settleSpoken(nil)
         }
     }

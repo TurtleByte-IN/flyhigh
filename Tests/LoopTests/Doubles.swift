@@ -32,6 +32,257 @@ final class Latch: Sendable {
     }
 }
 
+extension Instant {
+    func advanced(by duration: Duration) -> Instant {
+        let (seconds, attoseconds) = duration.components
+        return Instant(nanoseconds: nanoseconds + UInt64(seconds) * 1_000_000_000 + UInt64(attoseconds / 1_000_000_000))
+    }
+}
+
+/// Time that moves only when the test moves it. The loop judges the user's input and its own
+/// deadlines by it and its timers wait on it, so no quiet period, pause or patience runs out
+/// by itself while a slow machine is busy elsewhere.
+final class TestClock: LoopClock {
+    private struct Sleeper {
+        let id: Int
+        let duration: Duration
+        let until: Instant
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private struct State {
+        var now: Instant
+        var nextID = 0
+        var sleepers: [Sleeper] = []
+        /// Sleeps cancelled before they were registered.
+        var cancelled: Set<Int> = []
+        var watchers: [(duration: Duration, continuation: CheckedContinuation<Void, Never>)] = []
+    }
+
+    private let state: Mutex<State>
+
+    init(at start: Instant = .now) {
+        state = Mutex(State(now: start))
+    }
+
+    var now: Instant { state.withLock { $0.now } }
+
+    func sleep(for duration: Duration) async throws {
+        let id = state.withLock { state in
+            defer { state.nextID += 1 }
+            return state.nextID
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                let (cancelled, watchers) = state.withLock { state -> (Bool, [CheckedContinuation<Void, Never>]) in
+                    if state.cancelled.remove(id) != nil { return (true, []) }
+                    state.sleepers.append(Sleeper(
+                        id: id, duration: duration, until: state.now.advanced(by: duration), continuation: continuation
+                    ))
+                    let watching = state.watchers.filter { $0.duration == duration }.map(\.continuation)
+                    state.watchers.removeAll { $0.duration == duration }
+                    return (false, watching)
+                }
+                if cancelled { continuation.resume(throwing: CancellationError()) }
+                watchers.forEach { $0.resume() }
+            }
+        } onCancel: {
+            let sleeper = state.withLock { state -> Sleeper? in
+                guard let index = state.sleepers.firstIndex(where: { $0.id == id }) else {
+                    state.cancelled.insert(id)
+                    return nil
+                }
+                return state.sleepers.remove(at: index)
+            }
+            sleeper?.continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    /// Whether something waits on the clock for this long now.
+    func isSleeping(for duration: Duration) -> Bool {
+        state.withLock { $0.sleepers.contains { $0.duration == duration } }
+    }
+
+    /// Returns once something waits on the clock for this long: the loop started that timer.
+    func sleeping(for duration: Duration) async {
+        await withCheckedContinuation { continuation in
+            let already = state.withLock { state -> Bool in
+                if state.sleepers.contains(where: { $0.duration == duration }) { return true }
+                state.watchers.append((duration, continuation))
+                return false
+            }
+            if already { continuation.resume() }
+        }
+    }
+
+    /// Moves the time on, and wakes every sleep that has run out, the earliest first.
+    func advance(by duration: Duration) {
+        let due = state.withLock { state -> [Sleeper] in
+            state.now = state.now.advanced(by: duration)
+            let now = state.now
+            let due = state.sleepers.filter { $0.until <= now }.sorted { $0.until < $1.until }
+            state.sleepers.removeAll { $0.until <= now }
+            return due
+        }
+        due.forEach { $0.continuation.resume() }
+    }
+}
+
+/// A stream the test feeds and the loop reads, such as what the ears hear. The loop asks for
+/// the next element only once it is done with the last, so `settled()` tells the test that the
+/// loop has dealt with everything fed so far: what happens next is decided by that, however
+/// slow the machine. Each `open()` starts a new stream; the one before ends.
+final class Feed<Element: Sendable>: Sendable {
+    private enum Entry {
+        case element(Element)
+        case failed(any Error)
+    }
+
+    private enum Outcome {
+        case wait
+        case end
+        case give(Entry)
+    }
+
+    private struct State {
+        /// The stream being read, numbered from 1.
+        var session = 0
+        var entries: [Entry] = []
+        var handedOut = 0
+        /// How many entries the reader is done with.
+        var taken = 0
+        var waiter: CheckedContinuation<Element?, any Error>?
+        var cancelled = false
+        var closed: Set<Int> = []
+        var settling: [(upTo: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    }
+
+    private let state = Mutex(State())
+
+    /// Whether the newest stream is still read.
+    var isOpen: Bool { state.withLock { $0.closed.count < $0.session } }
+
+    func open() -> AsyncThrowingStream<Element, any Error> {
+        let (session, earlier) = state.withLock { state -> (Int, (session: Int, waiter: CheckedContinuation<Element?, any Error>?)) in
+            let earlier = (state.session, state.waiter)
+            state.session += 1
+            state.entries = []
+            state.handedOut = 0
+            state.taken = 0
+            state.waiter = nil
+            state.cancelled = false
+            return (state.session, earlier)
+        }
+        if earlier.session > 0 { close(earlier.session) }
+        earlier.waiter?.resume(returning: nil)
+        // However the reader lets go of the stream, it counts as closed then.
+        let closing = Closing { [self] in close(session) }
+        return AsyncThrowingStream { [self] in
+            _ = closing
+            return try await next(in: session)
+        }
+    }
+
+    func yield(_ element: Element) {
+        add(.element(element))
+    }
+
+    func fail(_ error: any Error) {
+        add(.failed(error))
+    }
+
+    /// Returns once the reader has dealt with everything fed so far, or has stopped reading.
+    func settled() async {
+        await withCheckedContinuation { continuation in
+            let done = state.withLock { state -> Bool in
+                let upTo = state.entries.count
+                if state.taken >= upTo || state.closed.contains(state.session) { return true }
+                state.settling.append((upTo, continuation))
+                return false
+            }
+            if done { continuation.resume() }
+        }
+    }
+
+    private func next(in session: Int) async throws -> Element? {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Element?, any Error>) in
+                var settled: [CheckedContinuation<Void, Never>] = []
+                let outcome = state.withLock { state -> Outcome in
+                    guard state.session == session, !state.cancelled else { return .end }
+                    // Asked for the next: everything handed out before is dealt with.
+                    state.taken = state.handedOut
+                    let taken = state.taken
+                    settled = state.settling.filter { $0.upTo <= taken }.map(\.continuation)
+                    state.settling.removeAll { $0.upTo <= taken }
+                    guard state.handedOut < state.entries.count else {
+                        state.waiter = continuation
+                        return .wait
+                    }
+                    defer { state.handedOut += 1 }
+                    return .give(state.entries[state.handedOut])
+                }
+                settled.forEach { $0.resume() }
+                hand(outcome, to: continuation, session: session)
+            }
+        } onCancel: {
+            let waiter = state.withLock { state -> CheckedContinuation<Element?, any Error>? in
+                guard state.session == session else { return nil }
+                state.cancelled = true
+                defer { state.waiter = nil }
+                return state.waiter
+            }
+            close(session)
+            waiter?.resume(returning: nil)
+        }
+    }
+
+    private func hand(_ outcome: Outcome, to continuation: CheckedContinuation<Element?, any Error>, session: Int) {
+        switch outcome {
+        case .wait: break
+        case .end:
+            close(session)
+            continuation.resume(returning: nil)
+        case .give(.element(let element)): continuation.resume(returning: element)
+        case .give(.failed(let error)):
+            close(session)
+            continuation.resume(throwing: error)
+        }
+    }
+
+    private func add(_ entry: Entry) {
+        let (waiter, session, outcome) = state.withLock { state -> (CheckedContinuation<Element?, any Error>?, Int, Outcome) in
+            state.entries.append(entry)
+            guard let waiter = state.waiter else { return (nil, state.session, .wait) }
+            state.waiter = nil
+            defer { state.handedOut += 1 }
+            return (waiter, state.session, .give(state.entries[state.handedOut]))
+        }
+        if let waiter { hand(outcome, to: waiter, session: session) }
+    }
+
+    /// That stream is no longer read: whoever waits for it to take something in waits no longer.
+    private func close(_ session: Int) {
+        let settling = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+            guard state.closed.insert(session).inserted, state.session == session else { return [] }
+            defer { state.settling = [] }
+            return state.settling.map(\.continuation)
+        }
+        settling.forEach { $0.resume() }
+    }
+}
+
+/// Does something when the last reference to it goes.
+private final class Closing: Sendable {
+    let action: @Sendable () -> Void
+
+    init(_ action: @escaping @Sendable () -> Void) {
+        self.action = action
+    }
+
+    deinit { action() }
+}
+
 /// A model that answers from a script: one reply per turn.
 final class ScriptedEngine: ModelEngine {
     enum Step: Sendable {
@@ -342,7 +593,7 @@ struct Harness {
 
     init(
         _ engine: ScriptedEngine, safety: SafetySettings = SafetySettings(), settings: LoopSettings = LoopSettings(),
-        engineError: ModelError? = nil
+        engineError: ModelError? = nil, clock: any LoopClock = UptimeClock()
     ) {
         self.engine = engine
         let eyes = eyes, hands = hands, around = around
@@ -354,7 +605,8 @@ struct Harness {
             model: {
                 if let engineError { throw engineError }
                 return LoopModel(engine: engine, settings: settings)
-            }
+            },
+            clock: clock
         ))
         self.loop = loop
         let seen = seen, final = final
