@@ -65,6 +65,11 @@
     modeButtons = all("[data-mode]");
   const said = one("#said"),
     pending = one("#pending");
+  // The existing demo timeline gives the request its first 2.4 seconds. For a
+  // spoken request, map that interval onto the recording, not the wall clock.
+  const requestMs = 2400;
+  let voice = null;
+  let stalledMs = 0;
   const state = {
     task: "folder",
     mode: "typed",
@@ -154,8 +159,14 @@
     state.frame = 0;
     state.last = 0;
   }
+  function stopVoice() {
+    voice?.pause();
+    voice = null;
+    stalledMs = 0;
+  }
   function reset(phase) {
     halt();
+    stopVoice();
     clearEscape();
     state.paused = false;
     state.elapsed = 0;
@@ -175,30 +186,59 @@
       focusHere(primary);
     }
   }
+  function advance(delta) {
+    if (!voice) {
+      state.elapsed += delta;
+      return;
+    }
+    if (voice.ended) {
+      stopVoice();
+      state.elapsed = requestMs;
+      return;
+    }
+    const position = voice.duration ? voice.currentTime / voice.duration : 0;
+    const elapsed = Math.min(requestMs, position * requestMs);
+    stalledMs = elapsed > state.elapsed ? 0 : stalledMs + delta;
+    // A broken download must not freeze the example or start speaking late.
+    if (voice.error || stalledMs >= requestMs) stopVoice();
+    else state.elapsed = elapsed;
+  }
   function tick(now) {
     if (!inProgress() || state.paused || document.hidden) return;
-    state.elapsed += Math.max(0, now - state.last);
+    advance(Math.max(0, now - state.last));
     state.last = now;
     const ms = state.elapsed;
     if (ms >= 5400) {
       finish();
       return;
     }
-    const phase = ms < 2400 ? (state.mode === "spoken" ? "voice" : "type") : ms < 3850 ? "work" : "edit";
+    const phase = voice || ms < requestMs ? state.phase : ms < 3850 ? "work" : "edit";
     if (phase !== state.phase) {
       state.phase = phase;
       draw();
-    } else if (ms < 2400 && !reduced.matches) writeRequest();
+    } else if (ms < requestMs && !reduced.matches) writeRequest();
     state.frame = requestAnimationFrame(tick);
   }
   function runClock() {
     halt();
-    if (!inProgress() || state.paused || document.hidden) return;
+    if (!inProgress() || state.paused || document.hidden) {
+      voice?.pause();
+      return;
+    }
+    if (voice) {
+      // Start in the click handler. Ignore a rejection from a replaced or
+      // paused clip; if playback is blocked, the text-only timeline still runs.
+      const clip = voice;
+      clip.play().catch((error) => {
+        if (voice === clip && error.name !== "AbortError") stopVoice();
+      });
+    }
     state.last = performance.now();
     state.frame = requestAnimationFrame(tick);
   }
   function play() {
     reset(state.mode === "spoken" ? "voice" : "type");
+    if (state.phase === "voice") voice = new Audio(`${state.task}.mp3`);
     runClock();
   }
   function endSample(phase) {

@@ -2090,6 +2090,11 @@ permissions and sharing in step with the app and README.
   without JavaScript. With it, try both tasks and both input modes, pause, resume, cancel,
   double Escape, replay, and both answers to “Send this message?”. Without it, navigation,
   installation, permissions and downloads must still work.
+- The microphone preview and Spoken samples play a local recording of the request, never
+  the microphone. Typed samples stay silent. Pause or hiding the page pauses playback;
+  cancel or changing examples stops it. A blocked or unavailable recording leaves the text
+  demo working. If a request changes, update its MP3 too (ElevenLabs, River, eleven_v4;
+  `Website/folder.mp3` and `Website/mail.mp3`).
 - GitHub Pages serves only `Website/`. The custom domain is set in Pages, with a DNS-only
   CNAME from `flyhigh.turtlebyte.in` to `turtlebyte-in.github.io` at Cloudflare. No CNAME file
   is used for [workflow publishing](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site).
