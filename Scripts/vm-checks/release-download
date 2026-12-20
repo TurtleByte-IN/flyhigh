@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# The released FlyHigh as a person gets it: the disk image downloaded from GitHub and marked as
+# a browser marks a download, Gatekeeper's answer for it and for the app, the app dragged into
+# Applications and opened, macOS's question for an app from the internet answered with Open,
+# and setup on screen. The helper is then switched on and must run from the notarised app.
+#
+# The newest release by default. FLYHIGH_RELEASE_DMG names a disk image on this Mac instead,
+# for a release not yet published (`make release ARGS=--no-publish` leaves one).
+set -euo pipefail
+source "$(dirname "$0")/../vm-lib.sh"
+
+url="https://github.com/TurtleByte-IN/flyhigh/releases/latest/download/FlyHigh.dmg"
+dmg="$GUEST_HOME/Downloads/FlyHigh.dmg"
+mount="/tmp/flyhigh-release-mount"
+installed="/Applications/FlyHigh.app"
+helper="in.turtlebyte.flyhigh.helper"
+
+cleanup() {
+	# A question for the downloaded app left unanswered is put away as permission-prompts does.
+	guest /usr/bin/sudo /usr/bin/pkill -9 -x CoreServicesUIAgent >/dev/null 2>&1 || true
+	# Only the app can switch its own login item, so it is asked through `open`; it answers and
+	# leaves, and the answer is waited for, never the app.
+	if guest /bin/launchctl print "gui/501/$helper" >/dev/null 2>&1; then
+		guest /usr/bin/open -n --stdout /tmp/flyhigh-helper-off.json "$installed" --args --shortcut-helper off || true
+		within 10 guest /bin/test -s /tmp/flyhigh-helper-off.json || true
+		guest /bin/rm -f /tmp/flyhigh-helper-off.json || true
+	fi
+	guest_quit FlyHigh
+	guest_close_notices || true
+	guest /usr/sbin/diskutil unmount force "$mount" >/dev/null 2>&1 || true
+	guest_sh "rm -rf '$installed' '$dmg'" || true
+}
+trap cleanup EXIT
+
+if [ -n "${FLYHIGH_RELEASE_DMG:-}" ]; then
+	cp "$FLYHIGH_RELEASE_DMG" "$RESULTS/FlyHigh.dmg"
+	guest_sh "cp '$GUEST_RESULTS/FlyHigh.dmg' '$dmg'"
+	echo "Disk image: $FLYHIGH_RELEASE_DMG"
+else
+	guest /usr/bin/curl --fail --silent --show-error --location --output "$dmg" "$url" \
+		|| fail "the release could not be downloaded from $url"
+	echo "Disk image: $url"
+fi
+guest /usr/bin/shasum -a 256 "$dmg"
+# What Safari writes on everything it downloads; Gatekeeper judges only marked files.
+guest_sh "xattr -w com.apple.quarantine \"0083;\$(printf %x \"\$(date +%s)\");Safari;\" '$dmg'"
+
+guest /usr/bin/xcrun stapler validate "$dmg" || fail "the disk image carries no notarisation ticket"
+guest /usr/sbin/spctl --assess --type open --context context:primary-signature -vv "$dmg" 2>&1 \
+	| tee "$RESULTS/spctl-dmg.txt"
+grep -q "source=Notarized Developer ID" "$RESULTS/spctl-dmg.txt" || fail "Gatekeeper does not take the disk image as notarised"
+
+# Dragged out of the image, the app keeps the download's mark, as Finder keeps it.
+guest_sh "
+	set -e
+	rm -rf '$installed'
+	hdiutil attach -quiet -nobrowse -readonly -mountpoint '$mount' '$dmg'
+	ditto '$mount/FlyHigh.app' '$installed'
+	hdiutil detach -quiet '$mount'
+"
+guest /usr/bin/xattr -p com.apple.quarantine "$installed" >/dev/null || fail "the installed app lost the download's mark"
+guest /usr/bin/codesign --verify --deep --strict "$installed" || fail "the installed app's signature does not hold"
+guest /usr/sbin/spctl --assess --type execute -vv "$installed" 2>&1 | tee "$RESULTS/spctl-app.txt"
+grep -q "source=Notarized Developer ID" "$RESULTS/spctl-app.txt" || fail "Gatekeeper does not take the app as notarised"
+
+# As on a new Mac: an earlier check may have finished setup for the guest's FlyHigh.
+guest /usr/bin/defaults delete in.turtlebyte.flyhigh flyhigh.app.setupComplete >/dev/null 2>&1 || true
+
+# macOS asks once whether to open an app from the internet. For a notarised app it says Apple
+# checked it and found nothing, and offers Open; one Gatekeeper refuses gets no Open at all.
+# Read through Hands, as FlyHigh's own watch reads prompts; System Events names no button of it.
+# `open` does not return while the question shows, so it is left running in the guest.
+guest_sh "(open '$installed' >/dev/null 2>&1 &)"
+guest "$GUEST_BUILD/flyhigh-prompt-check" prompt --host com.apple.coreservices.uiagent >"$RESULTS/first-open.json" \
+	|| fail "macOS showed no question for the downloaded app: $(jq -r .failure "$RESULTS/first-open.json")"
+guest_screenshot first-open
+jq -r .words "$RESULTS/first-open.json"
+jq -e '.words | test("checked it for malicious software and none was detected")' "$RESULTS/first-open.json" >/dev/null \
+	|| fail "macOS does not say Apple checked the app"
+# The question's Open is the right of its two buttons, at its bottom, as a person clicks it.
+# The first click can land before the question takes clicks; it is clicked until it is gone.
+IFS=' ' read -r width height < <(guest /usr/bin/osascript -l JavaScript \
+	-e 'ObjC.import("AppKit"); var f = $.NSScreen.mainScreen.frame; f.size.width + " " + f.size.height')
+click="$(jq -r --argjson w "$width" --argjson h "$height" \
+	'.frame as [$x, $y, $fw, $fh] | "click@\(($x + $fw * 0.73) / $w),\(($y + $fh * 0.89) / $h)"' "$RESULTS/first-open.json")"
+answered() { guest "$GUEST_BUILD/flyhigh-prompt-check" idle >/dev/null 2>&1; }
+for try in 1 2 3; do
+	guest_keys "$click"
+	! within 3 answered || break
+	[ "$try" -lt 3 ] || fail "Open did not answer macOS's question"
+done
+# Copied by a script, not moved by Finder, the app runs this first time from a translocated copy.
+within 15 guest /usr/bin/pgrep -qx FlyHigh || fail "FlyHigh did not start after Open"
+
+setup_shows() {
+	guest /usr/bin/osascript -e 'tell application "System Events" to get name of every window of process "FlyHigh"' 2>/dev/null \
+		| grep -q "FlyHigh Setup"
+}
+within 20 setup_shows || fail "FlyHigh showed no setup window"
+guest /usr/bin/osascript -e 'tell application "System Events" to get name of every window of process "FlyHigh"' \
+	| tee "$RESULTS/windows.txt"
+guest_screenshot setup
+guest_quit FlyHigh
+
+# The helper, from the notarised app: registered with launchd and running from Applications.
+answer="/tmp/flyhigh-helper.json"
+guest /bin/rm -f "$answer"
+guest /usr/bin/open -n --stdout "$answer" "$installed" --args --shortcut-helper on
+within 10 guest /bin/test -s "$answer" || fail "FlyHigh did not answer --shortcut-helper on"
+guest /bin/cat "$answer" | tee "$RESULTS/helper.json"
+helper_runs() {
+	guest /bin/launchctl print "gui/$(guest /usr/bin/id -u)/$helper" 2>/dev/null >"$RESULTS/helper-launchd.txt" \
+		&& grep -q "state = running" "$RESULTS/helper-launchd.txt"
+}
+within 15 helper_runs || fail "the helper does not run after it was switched on"
+running="$(guest /usr/sbin/lsof -Fn -p "$(guest /usr/bin/pgrep -x FlyHighHelper)" | sed -n 's/^n\(.*FlyHighHelper\)$/\1/p' | head -n 1)"
+echo "The helper runs from: $running"
+[ "$running" = "$installed/Contents/Helpers/FlyHighHelper.app/Contents/MacOS/FlyHighHelper" ] \
+	|| fail "the helper that runs is not the one inside the installed app"
+guest /usr/sbin/spctl --assess --type execute -vv "$installed/Contents/Helpers/FlyHighHelper.app" 2>&1 \
+	| tee "$RESULTS/spctl-helper.txt"
+echo "The downloaded release opened to setup, and its helper runs."

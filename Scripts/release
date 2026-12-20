@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Makes a FlyHigh release: builds Release, signs the app and its helper with Developer ID and the
+# hardened runtime, notarises and staples the app, packs it into a disk image, signs, notarises
+# and staples that, checks both as Gatekeeper will, and publishes a GitHub release with the
+# image. AGENTS.md, "Releasing". Run it as `make release`, which reads the notary key from
+# Doppler.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+usage() {
+	cat <<-EOF
+	usage: make release [ARGS='--no-publish']
+
+	Makes the release named by MARKETING_VERSION in project.yml, tagged v<version>, with the
+	notes in docs/releases/v<version>.md. Publishing needs a clean checkout of origin/main and a
+	version that has no tag yet.
+
+	  --no-publish   build, sign, notarise, staple and check, but publish nothing: the disk
+	                 image is left in .build/dist/
+
+	Needs a "Developer ID Application" identity in the keychain, and ASC_KEY_ID, ASC_ISSUER_ID
+	and ASC_KEY_P8 (an App Store Connect API key) in the environment.
+	EOF
+}
+
+die() {
+	echo "release: $*" >&2
+	exit 1
+}
+
+publish=1
+case "${1:-}" in
+	"") ;;
+	--no-publish) publish=0 ;;
+	--help | -h) usage; exit 0 ;;
+	*) usage >&2; exit 64 ;;
+esac
+
+identity="$(security find-identity -v -p codesigning \
+	| sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1)"
+[ -n "$identity" ] || die "the keychain holds no Developer ID Application identity"
+for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+	[ -n "${!name:-}" ] || die "$name is not set. Run this as make release, which reads it from Doppler (project flyhigh, config prd)"
+done
+
+# The version lives in one place, project.yml; the built Info.plist is checked against it.
+version="$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)" *$/\1/p' project.yml)"
+build="$(sed -n 's/^ *CURRENT_PROJECT_VERSION: *"\(.*\)" *$/\1/p' project.yml)"
+[ -n "$version" ] && [ -n "$build" ] || die "project.yml names no MARKETING_VERSION or CURRENT_PROJECT_VERSION"
+tag="v$version"
+notes="docs/releases/$tag.md"
+
+if [ "$publish" = 1 ]; then
+	command -v gh >/dev/null || die "the GitHub command line (gh) is missing"
+	[ -f "$notes" ] || die "$notes is missing: write the release notes first"
+	[ -z "$(git status --porcelain)" ] || die "the checkout has changes: a release is made from what is on main"
+	git fetch --quiet origin main
+	[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "HEAD is not origin/main"
+	! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null \
+		|| die "$tag exists already: raise MARKETING_VERSION and CURRENT_PROJECT_VERSION in project.yml"
+fi
+
+out=".build/dist"
+derived="$out/xcode"
+app="$derived/Build/Products/Release/FlyHigh.app"
+helper="$app/Contents/Helpers/FlyHighHelper.app"
+dmg="$out/FlyHigh.dmg"
+rm -rf "$out"
+mkdir -p "$out"
+
+# The notary key exists only for this run, readable only by this user.
+keydir="$(mktemp -d -t flyhigh-notary)"
+trap 'rm -rf "$keydir"; [ ! -d "$out/mount" ] || hdiutil detach -quiet "$out/mount" || true' EXIT
+(umask 077 && printf '%s\n' "$ASC_KEY_P8" >"$keydir/key.p8")
+
+echo "== Building FlyHigh $version ($build)"
+make app CONFIGURATION=Release DERIVED="$derived" SIGN_IDENTITY="$identity"
+plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist"; }
+for bundle in "$app" "$helper"; do
+	[ "$(plist "$bundle" CFBundleShortVersionString)" = "$version" ] \
+		&& [ "$(plist "$bundle" CFBundleVersion)" = "$build" ] \
+		|| die "$bundle does not carry version $version ($build)"
+done
+
+# Xcode's build signs without a secure timestamp and adds get-task-allow, which notarisation
+# refuses. Sign again, inside out: the helper, then the app with its own entitlements only.
+echo "== Signing as $identity"
+sign() { codesign --force --timestamp --options runtime --sign "$identity" "$@"; }
+sign "$helper"
+sign --entitlements App/FlyHigh.entitlements "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+! codesign -d --entitlements - "$app" 2>/dev/null | grep -q get-task-allow \
+	|| die "the app still carries get-task-allow"
+
+# Submits $1, waits for Apple's answer, and prints Apple's log when it is not Accepted.
+notarise() {
+	local answer="$out/notary-$(basename "$1").plist" status id
+	echo "== Notarising $(basename "$1")"
+	xcrun notarytool submit "$1" --key "$keydir/key.p8" --key-id "$ASC_KEY_ID" \
+		--issuer "$ASC_ISSUER_ID" --wait --timeout 1h --output-format plist >"$answer"
+	status="$(plutil -extract status raw "$answer")"
+	id="$(plutil -extract id raw "$answer")"
+	echo "Apple answered $status for submission $id"
+	if [ "$status" != Accepted ]; then
+		xcrun notarytool log "$id" --key "$keydir/key.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" >&2 || true
+		die "notarisation of $(basename "$1") was not accepted"
+	fi
+}
+
+ditto -c -k --keepParent "$app" "$out/FlyHigh-app.zip"
+notarise "$out/FlyHigh-app.zip"
+xcrun stapler staple "$app"
+xcrun stapler validate "$app"
+spctl --assess --type execute -vv "$app"
+
+# The disk image holds the stapled app and a link to Applications to drag it onto.
+echo "== Packing $dmg"
+mkdir "$out/image"
+ditto "$app" "$out/image/FlyHigh.app"
+ln -s /Applications "$out/image/Applications"
+hdiutil create -quiet -volname "FlyHigh $version" -srcfolder "$out/image" -fs HFS+ -format ULFO "$dmg"
+codesign --force --timestamp --sign "$identity" "$dmg"
+notarise "$dmg"
+xcrun stapler staple "$dmg"
+xcrun stapler validate "$dmg"
+spctl --assess --type open --context context:primary-signature -vv "$dmg"
+
+# What a person gets: the app as it comes out of the image.
+hdiutil attach -quiet -nobrowse -readonly -mountpoint "$out/mount" "$dmg"
+codesign --verify --deep --strict "$out/mount/FlyHigh.app"
+xcrun stapler validate "$out/mount/FlyHigh.app"
+spctl --assess --type execute -vv "$out/mount/FlyHigh.app"
+hdiutil detach -quiet "$out/mount"
+
+(cd "$out" && shasum -a 256 FlyHigh.dmg >FlyHigh.dmg.sha256)
+echo "== Ready: $dmg ($(cut -d' ' -f1 "$out/FlyHigh.dmg.sha256"))"
+
+if [ "$publish" = 1 ]; then
+	gh release create "$tag" "$dmg" "$out/FlyHigh.dmg.sha256" --target "$(git rev-parse HEAD)" \
+		--title "FlyHigh $version" --notes-file "$notes"
+fi
