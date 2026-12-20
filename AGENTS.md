@@ -2077,6 +2077,23 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   notification that may ask, 0.0002 ms, and on an ordinary one, 0.0005 to 0.0007 ms; text
   that changes permissions, 0.006 to 0.008 ms.
 
+## Landing website (FLY-101)
+
+[flyhigh.turtlebyte.in](https://flyhigh.turtlebyte.in/) lets people play the typed and spoken
+folder and email examples before downloading FlyHigh. These are simulations in the page, not
+connections to the app or a model. Keep the examples free of microphone, file and mail access.
+Both download links use the stable URL in “Releasing”. Keep requirements, model choices,
+permissions and sharing in step with the app and README.
+
+- Open `Website/index.html` directly to preview. No build step or external resources. The approved
+  design is Open Design → FlyHigh → landing. Check both narrow and wide layouts, with and
+  without JavaScript. With it, try both tasks and both input modes, pause, resume, cancel,
+  double Escape, replay, and both answers to “Send this message?”. Without it, navigation,
+  installation, permissions and downloads must still work.
+- GitHub Pages serves only `Website/`. The custom domain is set in Pages, with a DNS-only
+  CNAME from `flyhigh.turtlebyte.in` to `turtlebyte-in.github.io` at Cloudflare. No CNAME file
+  is used for [workflow publishing](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site).
+
 ## CI
 
 - FlyHigh's jobs run on GitHub's own macOS machines. Tilak decided this on 17 December 2026 as an
@@ -2093,6 +2110,10 @@ it imports anything but Foundation, Synchronization and `Clocks`.
   a shared group keeps one waiting run and cancels the others
   (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency,
   read 17 December 2026).
+- The check job also runs `node --check Website/demo.js`. Only on a successful push to
+  `main` that changes the site (or whose previous revision is outside the checkout), it
+  packages the site for a separate Pages job. Only that job can deploy. Publications run
+  one at a time and skip a site superseded on `main` while checks ran.
 - A job cancelled after 15 minutes with "The job was not acquired by Runner" never ran: GitHub
   had no Mac free. It is not a test failure; run it again (FLY-25).
 - The runner has no signing identity and no Screen Recording or Accessibility grant. CI never

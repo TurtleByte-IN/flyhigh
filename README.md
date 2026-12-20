@@ -10,6 +10,9 @@ us, no server of ours and nothing to pay us.
 
 **FlyHigh is early (version 0.1).** Expect rough edges, and watch what it does.
 
+[Try the folder and email examples on the FlyHigh website](https://flyhigh.turtlebyte.in/#examples).
+The samples run in the page. They don’t access your microphone, files or email.
+
 ## Download
 
 You need a Mac with Apple silicon (M1 or later) on macOS 26 or later.

@@ -25,9 +25,60 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Toolchain
         run: xcodebuild -version && swift --version
       # No signing identity on the runner: sign ad hoc.
       - run: make check SIGN_IDENTITY=-
+
+      - name: Check the landing page demo
+        run: node --check Website/demo.js
+      - name: Identify the site to publish
+        if: github.event_name == 'push'
+        id: site
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Normally a single merge. Publish on a longer push too if its base isn't in the checkout.
+          if git cat-file -e "$BEFORE" && git diff --quiet "$BEFORE" HEAD -- Website; then
+            exit 0
+          fi
+          echo "tree=$(git rev-parse HEAD:Website)" >> "$GITHUB_OUTPUT"
+      - name: Package only the public website
+        if: steps.site.outputs.tree != ''
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: Website
+    outputs:
+      site: ${{ steps.site.outputs.tree }}
+
+  publish:
+    name: Publish flyhigh.turtlebyte.in
+    needs: check
+    if: github.event_name == 'push' && needs.check.outputs.site != ''
+    runs-on: macos-26
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency: github-pages
+    steps:
+      # Concurrent main checks can finish in either order. Never roll back a newer site.
+      - name: Check that main still contains this site
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/main" --jq '.tree[] | select(.path == "Website") | .sha')
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+      - name: Publish to GitHub Pages
+        if: steps.current.outputs.tree == needs.check.outputs.site
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

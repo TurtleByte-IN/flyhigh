@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta http-equiv="x-dns-prefetch-control" content="off" />
+    <meta name="theme-color" content="#30289d" />
+    <meta
+      name="description"
+      content="Speak or type a request and watch FlyHigh use its own pointer in your Mac apps. Free and open source for Apple silicon Macs running macOS 26 or later."
+    />
+    <title>FlyHigh — Talk to your Mac</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="favicon.png" />
+    <link rel="canonical" href="https://flyhigh.turtlebyte.in/" />
+    <link rel="stylesheet" href="site.css" />
+    <script defer src="demo.js"></script>
+  </head>
+  <body id="top">
+    <a href="#main" class="skip">Skip to content</a>
+    <svg class="defs" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <path
+          id="quill"
+          fill-rule="evenodd"
+          d="M4 52Q5 14 59 6L53 24 34 30 49 30Q45 39 36 43L21 45 31 49Q21 55 10 54L39 24Z"
+        />
+        <g id="agent" transform="rotate(-90 32 32)">
+          <use href="#quill" fill="white" stroke="white" stroke-width="8" stroke-linejoin="round" />
+          <use href="#quill" fill="#4841bb" />
+        </g>
+        <path id="arrow" d="M6 18 18 6M7 6h11v11" />
+        <path id="down" d="M12 4v16M5 13l7 7 7-7" />
+        <path id="download" d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+        <path id="mic" d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4" />
+        <path
+          id="folder"
+          d="M2 7V5a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 9h20"
+        />
+        <path id="mail" d="M5 4h14q3 0 3 3v10q0 3-3 3H5q-3 0-3-3V7q0-3 3-3ZM3 6l9 7 9-7" />
+        <path
+          id="keyboard"
+          d="M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Zm2 4h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.5h8"
+        />
+        <path
+          id="play"
+          d="M5 4.4a1.3 1.3 0 0 1 2-1.1l13 7.6a1.3 1.3 0 0 1 0 2.2L7 20.7a1.3 1.3 0 0 1-2-1.1Z"
+        />
+        <path id="pause" d="M5 4h5v16H5zm9 0h5v16h-5z" />
+        <path id="plus" d="M5 12h14M12 5v14" />
+        <path id="hamburger" d="M3 8h18M3 16h18" />
+        <path id="close" d="M5 5l14 14M5 19 19 5" />
+        <path
+          id="github"
+          d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.57.11.78-.25.78-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.27-1.68-1.27-1.68-1.04-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.27-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.75.12 3.04.73.8 1.17 1.83 1.17 3.08 0 4.42-2.69 5.38-5.25 5.67.42.36.78 1.06.78 2.14v3.15c0 .3.21.66.79.55A11.5 11.5 0 0 0 12 .7Z"
+        />
+      </defs>
+    </svg>
+    <header class="showcase inverse">
+      <svg class="current-lines" viewBox="0 0 1440 760" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="windInk">
+            <stop stop-color="#ceceff" stop-opacity=".04" />
+            <stop offset=".28" stop-color="#d4d3ff" stop-opacity=".08" />
+            <stop offset=".62" stop-color="#d7d6ff" stop-opacity=".44" />
+            <stop offset="1" stop-color="#ededff" stop-opacity=".53" />
+          </linearGradient>
+        </defs>
+        <g fill="none" stroke="url(#windInk)" stroke-width=".8">
+          <path d="M-16 592.0 C360 984.0 685 511.0 1000 500.0 S1366 423.0 1530 112.0" />
+          <path d="M-16 598.3 C360 979.2 685 518.0 1000 503.3 S1366 417.5 1530 117.7" />
+          <path d="M-16 604.5 C360 974.4 685 524.9 1000 506.7 S1366 412.0 1530 123.3" />
+          <path d="M-16 610.8 C360 969.7 685 531.9 1000 510.0 S1366 406.5 1530 129.0" />
+          <path d="M-16 617.0 C360 964.9 685 538.8 1000 513.3 S1366 401.0 1530 134.6" />
+          <path d="M-16 623.3 C360 960.1 685 545.8 1000 516.6 S1366 395.5 1530 140.3" />
+          <path d="M-16 629.6 C360 955.3 685 552.7 1000 520.0 S1366 390.0 1530 145.9" />
+          <path d="M-16 635.8 C360 950.5 685 559.7 1000 523.3 S1366 384.5 1530 151.6" />
+          <path d="M-16 642.1 C360 945.7 685 566.7 1000 526.6 S1366 379.0 1530 157.2" />
+          <path d="M-16 648.3 C360 941.0 685 573.6 1000 529.9 S1366 373.5 1530 162.9" />
+          <path d="M-16 654.6 C360 936.2 685 580.6 1000 533.3 S1366 368.0 1530 168.5" />
+          <path d="M-16 660.9 C360 931.4 685 587.5 1000 536.6 S1366 362.5 1530 174.2" />
+          <path d="M-16 667.1 C360 926.6 685 594.5 1000 539.9 S1366 357.0 1530 179.8" />
+          <path d="M-16 673.4 C360 921.8 685 601.4 1000 543.2 S1366 351.5 1530 185.5" />
+          <path d="M-16 679.7 C360 917.0 685 608.4 1000 546.6 S1366 346.0 1530 191.1" />
+          <path d="M-16 685.9 C360 912.3 685 615.3 1000 549.9 S1366 340.5 1530 196.8" />
+          <path d="M-16 692.2 C360 907.5 685 622.3 1000 553.2 S1366 335.0 1530 202.4" />
+          <path d="M-16 698.4 C360 902.7 685 629.3 1000 556.5 S1366 329.5 1530 208.1" />
+          <path d="M-16 704.7 C360 897.9 685 636.2 1000 559.9 S1366 324.0 1530 213.7" />
+          <path d="M-16 711.0 C360 893.1 685 643.2 1000 563.2 S1366 318.5 1530 219.4" />
+          <path d="M-16 717.2 C360 888.3 685 650.1 1000 566.5 S1366 313.0 1530 225.0" />
+          <path d="M-16 723.5 C360 883.6 685 657.1 1000 569.8 S1366 307.5 1530 230.7" />
+          <path d="M-16 729.7 C360 878.8 685 664.0 1000 573.2 S1366 302.0 1530 236.3" />
+          <path d="M-16 736.0 C360 874.0 685 671.0 1000 576.5 S1366 296.5 1530 242.0" />
+          <path d="M-16 742.3 C360 869.2 685 678.0 1000 579.8 S1366 291.0 1530 247.7" />
+          <path d="M-16 748.5 C360 864.4 685 684.9 1000 583.2 S1366 285.5 1530 253.3" />
+          <path d="M-16 754.8 C360 859.7 685 691.9 1000 586.5 S1366 280.0 1530 259.0" />
+          <path d="M-16 761.0 C360 854.9 685 698.8 1000 589.8 S1366 274.5 1530 264.6" />
+          <path d="M-16 767.3 C360 850.1 685 705.8 1000 593.1 S1366 269.0 1530 270.3" />
+          <path d="M-16 773.6 C360 845.3 685 712.7 1000 596.5 S1366 263.5 1530 275.9" />
+          <path d="M-16 779.8 C360 840.5 685 719.7 1000 599.8 S1366 258.0 1530 281.6" />
+          <path d="M-16 786.1 C360 835.7 685 726.7 1000 603.1 S1366 252.5 1530 287.2" />
+          <path d="M-16 792.3 C360 831.0 685 733.6 1000 606.4 S1366 247.0 1530 292.9" />
+          <path d="M-16 798.6 C360 826.2 685 740.6 1000 609.8 S1366 241.5 1530 298.5" />
+          <path d="M-16 804.9 C360 821.4 685 747.5 1000 613.1 S1366 236.0 1530 304.2" />
+          <path d="M-16 811.1 C360 816.6 685 754.5 1000 616.4 S1366 230.5 1530 309.8" />
+          <path d="M-16 817.4 C360 811.8 685 761.4 1000 619.7 S1366 225.0 1530 315.5" />
+          <path d="M-16 823.7 C360 807.0 685 768.4 1000 623.1 S1366 219.5 1530 321.1" />
+          <path d="M-16 829.9 C360 802.3 685 775.3 1000 626.4 S1366 214.0 1530 326.8" />
+          <path d="M-16 836.2 C360 797.5 685 782.3 1000 629.7 S1366 208.5 1530 332.4" />
+          <path d="M-16 842.4 C360 792.7 685 789.3 1000 633.0 S1366 203.0 1530 338.1" />
+          <path d="M-16 848.7 C360 787.9 685 796.2 1000 636.4 S1366 197.5 1530 343.7" />
+          <path d="M-16 855.0 C360 783.1 685 803.2 1000 639.7 S1366 192.0 1530 349.4" />
+          <path d="M-16 861.2 C360 778.3 685 810.1 1000 643.0 S1366 186.5 1530 355.0" />
+          <path d="M-16 867.5 C360 773.6 685 817.1 1000 646.3 S1366 181.0 1530 360.7" />
+          <path d="M-16 873.7 C360 768.8 685 824.0 1000 649.7 S1366 175.5 1530 366.3" />
+          <path d="M-16 880.0 C360 764.0 685 831.0 1000 653.0 S1366 170.0 1530 372.0" />
+        </g>
+      </svg>
+      <nav class="main-nav wrap" aria-label="Main navigation">
+        <a href="#top" class="brand" rel="home"
+          ><svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#quill" /></svg
+          >FlyHigh</a
+        >
+        <button type="button" class="nav-toggle" aria-controls="links" aria-expanded="false">
+          <span>Menu</span
+          ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#hamburger" /></svg>
+        </button>
+        <div class="nav-links" id="links">
+          <div class="row center-nav">
+            <a href="#examples">Examples</a><a href="#how">How it works</a><a href="#privacy">Privacy</a
+            ><a href="#setup">Setup</a>
+          </div>
+          <div class="row ext-nav">
+            <a class="simple-link" href="https://github.com/TurtleByte-IN/flyhigh#readme"
+              >Guide
+              <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#arrow" /></svg></a
+            ><a class="git" href="https://github.com/TurtleByte-IN/flyhigh"
+              ><svg class="icon solid" viewBox="0 0 24 24" aria-hidden="true"><use href="#github" /></svg
+              >GitHub</a
+            >
+          </div>
+        </div>
+      </nav>
+      <div class="hero wrap" id="main" tabindex="-1">
+        <div class="pitch">
+          <h1 class="title"><span>Talk to</span> <span>your Mac.</span></h1>
+          <p class="lead">Speak or type a request. FlyHigh works in your apps with its own pointer.</p>
+          <div class="action cluster">
+            <a
+              class="download"
+              href="https://github.com/TurtleByte-IN/flyhigh/releases/latest/download/FlyHigh.dmg"
+              aria-describedby="compat"
+              ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#download" /></svg
+              >Download for Mac</a
+            ><a class="explore" href="#examples"
+              >See examples
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#down" /></svg
+            ></a>
+          </div>
+          <p class="spec" id="compat">
+            <span>Apple silicon (M1 or later)</span><span class="sep" aria-hidden="true">·</span>
+            <span>macOS 26 or later</span>
+          </p>
+        </div>
+        <div class="work">
+          <svg class="plume" viewBox="0 0 600 414" width="600" height="414" aria-hidden="true">
+            <defs>
+              <linearGradient id="vanes" x1="0" y1="1" x2="1" y2="0">
+                <stop stop-color="#aaaaff" />
+                <stop offset=".54" stop-color="#ddedff" />
+                <stop offset="1" stop-color="#c0ceff" />
+              </linearGradient>
+            </defs>
+            <g transform="translate(57 -20) scale(7.65)" fill="url(#vanes)">
+              <use href="#quill" transform="translate(9.6 10.7)" opacity=".13" />
+              <use href="#quill" transform="translate(7.6 8.55)" opacity=".18" />
+              <use href="#quill" transform="translate(5.6 6.4)" opacity=".26" />
+              <use href="#quill" transform="translate(3.7 4.2)" opacity=".4" />
+              <use href="#quill" transform="translate(1.8 2.05)" opacity=".68" />
+              <use href="#quill" fill="white" />
+            </g>
+          </svg>
+          <div class="command" role="group" aria-label="Try the sample command">
+            <a class="request fill static-request" href="#examples"
+              ><svg class="mini-mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#quill" /></svg
+              ><span>Make a folder on the desktop called Receipts</span></a
+            >
+            <button
+              class="request fill"
+              type="button"
+              data-preview="typed"
+              aria-describedby="simulation-note"
+              title="Play the typed example"
+              aria-label="Make a folder on the desktop called Receipts. Play the typed example."
+            >
+              <svg class="mini-mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#quill" /></svg
+              ><span>Make a folder on the desktop called Receipts</span>
+            </button>
+            <button
+              class="microphone"
+              type="button"
+              data-preview="spoken"
+              aria-describedby="simulation-note"
+              title="Play the spoken example without recording"
+              aria-label="Play the spoken example without recording"
+            >
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#mic" /></svg
+              ><svg class="pointer mic-pointer" viewBox="0 -1 72 72" aria-hidden="true">
+                <use href="#agent" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <main class="flow">
+      <section class="examples wrap" id="examples" aria-labelledby="examples-title">
+        <div class="section-line cluster">
+          <h2 id="examples-title" tabindex="-1">See it in action.</h2>
+          <div class="switcher" role="group" aria-label="Choose a sample task">
+            <button type="button" aria-pressed="true" data-task="folder">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#folder" /></svg>New
+              folder
+            </button>
+            <button type="button" aria-pressed="false" data-task="mail">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#mail" /></svg>Email
+              reply
+            </button>
+          </div>
+        </div>
+        <div
+          class="sample"
+          data-phase="ready"
+          role="group"
+          aria-label="FlyHigh simulation"
+          aria-describedby="simulation-note"
+        >
+          <div class="sample-text">
+            <div class="modes row" role="group" aria-label="Sample input method">
+              <button type="button" data-mode="typed" aria-pressed="true">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#keyboard" /></svg
+                >Typed
+              </button>
+              <button type="button" data-mode="spoken" aria-pressed="false">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#mic" /></svg>Spoken
+              </button>
+            </div>
+            <blockquote class="quote">
+              <span aria-hidden="true"
+                >“<span id="said">Make a folder on the desktop called Receipts.</span
+                ><span class="pending" id="pending"></span>”</span
+              ><span class="sr" id="full-request">Make a folder on the desktop called Receipts.</span>
+            </blockquote>
+          </div>
+          <div class="scene" id="sample-desktop" role="group" aria-label="Sample Mac desktop">
+            <svg
+              class="landscape"
+              viewBox="0 0 720 460"
+              preserveAspectRatio="xMidYMid slice"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="horizon" x2="0" y2="1">
+                  <stop stop-color="#4356b4" />
+                  <stop offset=".47" stop-color="#a0b8fa" />
+                  <stop offset=".75" stop-color="#f5c8d0" />
+                  <stop offset="1" stop-color="#f1afbe" />
+                </linearGradient>
+                <linearGradient id="hill" x2=".25" y2="1">
+                  <stop stop-color="#b3beff" />
+                  <stop offset="1" stop-color="#534bae" />
+                </linearGradient>
+                <linearGradient id="hill2" x1="1" y1=".1" x2=".2" y2="1">
+                  <stop stop-color="#8798f9" />
+                  <stop offset="1" stop-color="#3e359e" />
+                </linearGradient>
+                <linearGradient id="hill3" x1=".2" y1="0" x2=".6" y2="1">
+                  <stop stop-color="#6669dd" />
+                  <stop offset="1" stop-color="#29207e" />
+                </linearGradient>
+              </defs>
+              <path fill="url(#horizon)" d="M0 0h720v460H0z" />
+              <path fill="url(#hill)" d="M0 222Q95 240 225 310C378 386 537 192 720 173V460H0Z" />
+              <path fill="url(#hill2)" d="M0 170C200 209 211 460 720 270V460H0Z" />
+              <path fill="url(#hill3)" d="M0 415C275 470 470 269 720 230V460H0Z" />
+              <path fill="#201874" opacity=".65" d="M0 450Q345 437 720 329V460H0Z" />
+            </svg>
+            <div class="menubar row" aria-hidden="true">
+              <strong id="application">Finder</strong><span>File</span><span>Edit</span><span>View</span
+              ><span class="minor">Window</span><span class="tiny">Help</span
+              ><span class="spacer fill"></span
+              ><svg class="icon" viewBox="0 0 24 24">
+                <path d="M2 8q10-8 20 0M5 12q7-6 14 0M8 16q4-4 8 0m-4 3h.1" /></svg
+              ><svg class="icon battery" viewBox="0 0 24 24">
+                <rect x="1" y="6.5" width="19" height="11" rx="3" />
+                <path d="M22.5 10v4" />
+                <rect x="4" y="9.5" width="12" height="5" rx=".8" fill="currentColor" stroke="none" />
+              </svg>
+            </div>
+            <div class="desktop-body">
+              <div class="status cluster">
+                <div
+                  class="status-line row"
+                  id="status-line"
+                  tabindex="-1"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  <svg class="mini-mark" viewBox="0 0 64 64" aria-hidden="true">
+                    <use href="#quill" /></svg
+                  ><span id="status-text">Receipts is on the desktop.</span>
+                </div>
+                <div
+                  class="decision cluster"
+                  id="decision"
+                  role="group"
+                  aria-labelledby="status-text"
+                  aria-describedby="mail-text simulation-note"
+                  hidden
+                >
+                  <button type="button" class="cancel" id="decline-sample">Cancel</button>
+                  <button
+                    type="button"
+                    class="play"
+                    id="send-sample"
+                    aria-describedby="status-text mail-text simulation-note"
+                  >
+                    Send in sample
+                  </button>
+                </div>
+              </div>
+              <div class="output">
+                <div class="file" id="folder-result">
+                  <svg class="folder-art" viewBox="0 0 112 92" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="blueFolder" x2="0" y2="1">
+                        <stop stop-color="#83dcff" />
+                        <stop offset="1" stop-color="#259af5" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M4 77V16Q4 8 12 8H40Q44 8 47 12L54 19H100Q108 19 108 27V77Z"
+                      fill="#248de6"
+                      stroke="#157ed9"
+                    />
+                    <rect x="7" y="23" width="98" height="41" rx="6" fill="#def5ff" />
+                    <rect
+                      x="3"
+                      y="26"
+                      width="106"
+                      height="59"
+                      rx="8"
+                      fill="url(#blueFolder)"
+                      stroke="#318be9"
+                    />
+                    <path
+                      d="M4 35Q4 27 12 27H100Q108 27 108 35"
+                      fill="none"
+                      stroke="#c5f2ff"
+                      stroke-width="2"
+                    />
+                  </svg>
+                  <span class="file-name" id="folder-name">Receipts</span
+                  ><svg class="pointer" viewBox="0 -1 72 72" aria-hidden="true">
+                    <use href="#agent" />
+                  </svg>
+                </div>
+                <div class="draft" id="mail-result" hidden>
+                  <div class="draft-title row">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#mail" /></svg
+                    ><span id="mail-title">Reply to last email</span>
+                  </div>
+                  <p id="mail-text">I’ll be there.</p>
+                  <svg class="pointer" viewBox="0 -1 72 72" aria-hidden="true">
+                    <use href="#agent" />
+                  </svg>
+                </div>
+                <svg class="pointer rest-pointer" viewBox="0 -1 72 72" aria-hidden="true" hidden>
+                  <use href="#agent" />
+                </svg>
+              </div>
+            </div>
+          </div>
+          <div class="sample-controls">
+            <div class="sample-actions cluster">
+              <button
+                type="button"
+                class="play"
+                id="play-sample"
+                aria-controls="sample-desktop"
+                aria-describedby="simulation-note"
+              >
+                <svg class="icon solid" viewBox="0 0 24 24" aria-hidden="true"><use href="#play" /></svg
+                ><span>Play sample</span></button
+              ><button type="button" class="cancel" id="cancel-sample" hidden>Cancel</button>
+            </div>
+            <p class="note demo-description" id="simulation-note">
+              This is a simulation. No real data is used. It won’t record your voice, change files or
+              send email.
+            </p>
+            <p class="note escape-hint" role="status" id="escape-hint"></p>
+          </div>
+        </div>
+        <noscript
+          ><p class="note sample-note">
+            <strong>Email reply</strong> · “Reply to the last email saying I’ll be there.” FlyHigh asks
+            “Send this message?” before sending. Enable JavaScript to play the typed and spoken samples.
+          </p></noscript
+        >
+      </section>
+      <div class="instructions" id="how">
+        <section class="spread wrap" aria-labelledby="ask-title">
+          <div class="keys" aria-hidden="true">
+            <kbd
+              ><svg class="icon caret" viewBox="0 0 24 24"><path d="M4 15l8-8 8 8" /></svg>control</kbd
+            ><span class="plus">+</span><kbd class="space-key">space</kbd>
+          </div>
+          <div class="prose">
+            <h2 id="ask-title">Say it or type it.</h2>
+            <p>
+              Press <kbd class="inline-key">Control + Space</kbd> to open FlyHigh. Type what you want and
+              press <kbd class="inline-key">Return</kbd>, or press the microphone and speak.
+            </p>
+            <p>Watch the little feather move. That’s FlyHigh’s pointer working in your app.</p>
+          </div>
+        </section>
+        <section class="spread wrap" aria-labelledby="stop-title">
+          <div class="keys" aria-hidden="true"><kbd>esc</kbd><kbd>esc</kbd></div>
+          <div class="prose">
+            <h2 id="stop-title">Step in at any time.</h2>
+            <p>
+              Choose <strong>Pause</strong> to take over and <strong>Resume</strong> to continue. To
+              stop, choose <strong>Cancel</strong> or press <kbd class="inline-key">Escape</kbd> twice.
+            </p>
+            <p>
+              By default, FlyHigh asks before a Send action it recognizes. It can miss one. This is an
+              early release, so watch what it does.
+            </p>
+          </div>
+        </section>
+      </div>
+      <section class="models inverse" id="models" aria-labelledby="model-title">
+        <div class="wrap spread">
+          <div>
+            <h2 id="model-title">Choose your model.</h2>
+            <p class="prose">
+              FlyHigh is free and open source under the MIT license. You don’t need a FlyHigh account.
+              Your model provider may charge fees.
+            </p>
+          </div>
+          <dl class="records">
+            <div>
+              <dt>ChatGPT</dt>
+              <dd>Use your ChatGPT Plus or Pro plan.</dd>
+            </div>
+            <div>
+              <dt>Claude</dt>
+              <dd>
+                Use your Claude plan through Claude Code installed on your Mac. This option is slower.
+              </dd>
+            </div>
+            <div>
+              <dt>API key</dt>
+              <dd>Connect with a key from OpenAI, Anthropic or Google Gemini.</dd>
+            </div>
+            <div>
+              <dt>Local model</dt>
+              <dd>Use a compatible model running on your Mac.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+      <div class="privacy wrap" id="privacy">
+        <section class="spread" aria-labelledby="privacy-title">
+          <h2 id="privacy-title">What your model sees.</h2>
+          <div class="prose">
+            <p>
+              FlyHigh sends your request, pictures of the app and information about its controls directly
+              to the model you choose. There’s no FlyHigh server in between.
+            </p>
+            <p>
+              By default, FlyHigh shares only the app it’s working in. Live models also receive audio.
+            </p>
+          </div>
+        </section>
+        <section class="spread requirements" aria-labelledby="permission-title">
+          <div>
+            <h2 id="permission-title">What to allow.</h2>
+            <p class="prose">
+              FlyHigh needs Screen Recording and Accessibility. Microphone access is optional.
+            </p>
+          </div>
+          <div>
+            <details class="permit">
+              <summary>
+                Screen Recording<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#plus" />
+                </svg>
+              </summary>
+              <p>This lets FlyHigh take pictures of the app so your model can see what’s on screen.</p>
+            </details>
+            <details class="permit">
+              <summary>
+                Accessibility<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#plus" />
+                </svg>
+              </summary>
+              <p>
+                This lets FlyHigh read and use controls in your apps, including buttons and text fields.
+              </p>
+            </details>
+            <details class="permit">
+              <summary>
+                Microphone<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#plus" />
+                </svg>
+              </summary>
+              <p>
+                Allow this if you want to speak your requests. You can leave it off and type instead.
+              </p>
+            </details>
+          </div>
+        </section>
+      </div>
+      <section class="setup" id="setup" aria-labelledby="install-title">
+        <div class="wrap spread">
+          <div>
+            <img class="app-icon" src="flyhigh.webp" alt="" width="256" height="256" loading="lazy" />
+            <h2 id="install-title">Get FlyHigh for Mac.</h2>
+            <a
+              class="download"
+              href="https://github.com/TurtleByte-IN/flyhigh/releases/latest/download/FlyHigh.dmg"
+              aria-describedby="compat-install"
+              ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#download" /></svg
+              >Download for Mac</a
+            >
+            <p class="spec" id="compat-install">
+              <span>Apple silicon (M1 or later)</span><span class="sep" aria-hidden="true">·</span>
+              <span>macOS 26 or later</span>
+            </p>
+          </div>
+          <div class="install">
+            <h3>After the download</h3>
+            <ol>
+              <li>
+                <span>Open the <strong>FlyHigh.dmg</strong> disk image.</span>
+              </li>
+              <li>
+                <span>Drag FlyHigh into <strong>Applications</strong>.</span>
+              </li>
+              <li>
+                <span>Open FlyHigh. Setup will guide you through permissions and choosing a model.</span>
+              </li>
+            </ol>
+            <a class="simple-link" href="https://github.com/TurtleByte-IN/flyhigh#readme"
+              >Read the guide
+              <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#arrow" /></svg
+            ></a>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap footer">
+      <a class="brand" href="#top" aria-label="FlyHigh, back to top"
+        ><svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#quill" /></svg
+        >FlyHigh</a
+      >
+      <p class="note">Free and open source under the MIT license.</p>
+      <nav aria-label="Footer" class="footlinks cluster">
+        <a href="#models">Models</a><a href="#privacy">Privacy</a
+        ><a class="simple-link" href="https://github.com/TurtleByte-IN/flyhigh#readme"
+          >Guide
+          <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true">
+            <use href="#arrow" /></svg></a
+        ><a class="simple-link" href="https://github.com/TurtleByte-IN/flyhigh"
+          >GitHub
+          <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow" /></svg
+        ></a>
+      </nav>
+    </footer>
+  </body>
+</html>
