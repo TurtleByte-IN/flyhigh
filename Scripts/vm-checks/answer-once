@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Short and multiline answers (say, then done) belong only in the finished bar.
+# Short and multiline answers (say, then done) belong only in the finished bar: each appears once
+# there, never in a separate bubble, and goes with the result after five seconds or on
+# Control+Space. Read from the guest's pictures in light and dark and with On-screen notes off.
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
 domain=in.turtlebyte.flyhigh

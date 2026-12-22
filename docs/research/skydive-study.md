@@ -3,7 +3,7 @@
 What OpenAI Skydive does and how it is built, as far as we can see from outside. Where Freefall, the
 open-source clone, loses time. What both mean for FlyHigh.
 
-Written 17 December 2026 for FLY-3. Build threads read this instead of rediscovering it.
+Written 17 December 2026 for FLY-3.
 
 ## How to read this
 
@@ -964,8 +964,8 @@ acting and is offered as the slower one.
 - **Recommendation: never make the action wait for an animation.** Freefall removed that wait
   (4.3).
 - **Recommendation: post input with CGEvent first, and treat the IOHID path as a later option.**
-  Skydive offers both and warns that the IOHID path can fail on position (1.6). The build thread
-  must read Apple's current documentation for both before choosing; this study did not.
+  Skydive offers both and warns that the IOHID path can fail on position (1.6). This study did not
+  read Apple's documentation for either.
 - **Recommendation: subtract the model's own reply time from a requested sleep.** Skydive appears
   to (1.3).
 - **Recommendation: named system shortcuts read from the user's settings,** not hard-coded keys.
@@ -1042,7 +1042,7 @@ These are not decided anywhere. Each is his.
 - The `click`, `press`, `hold`, `stop`, `hangup` and `canvas` argument forms are only partly
   visible (1.3, 1.5).
 - Apple's documentation for ScreenCaptureKit, VideoToolbox, CGEvent and IOHID was not read for
-  this study. The build threads must read it for the APIs they use.
+  this study.
 - OpenAI's pricing page was searched for a computer-tool fee and none was found; the Realtime
   image frame rate, and the prices of `gemini-4-live`, were not read (3.2, 3.3, 3.4).
 - Freefall releases before commit `8fc22dd` were not read (4.3).

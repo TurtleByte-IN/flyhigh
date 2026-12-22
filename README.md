@@ -120,57 +120,6 @@ Choose **Quit FlyHigh** in the feather menu and move FlyHigh from Applications t
 helper leaves by itself when the app is gone. Keys stay in your login Keychain until you remove
 them in Keychain Access (entries whose name starts with `in.turtlebyte.flyhigh`).
 
-## Build from source
-
-You need Xcode 26 or later (Swift 6.2 or later) and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
-(`brew install xcodegen`).
-
-```sh
-make app     # builds .build/xcode/Build/Products/Release/FlyHigh.app
-make run     # builds and opens it
-make test    # the tests
-make check   # what a pull request must pass
-```
-
-If your keychain holds a Developer ID Application certificate, the build signs with it and macOS
-remembers the permissions you grant. Otherwise the app is signed ad hoc and macOS asks again
-after each rebuild. `make permissions` prints what the built app has been granted.
-
-`make release` makes a signed, notarised release; see
-[docs/releasing.md](docs/releasing.md).
-
-### Test and measure
-
-```sh
-make bench ARGS='--help'         # the speed bench; it moves the pointer and types
-make bench ARGS='hands'          # every command FlyHigh can carry out, timed
-make bench ARGS='loop --dry'     # one task turn end to end, without acting; safe while you work
-make bench-hearing               # speech to text on recorded phrases; no microphone
-make bench ARGS='model'          # real model providers; needs their keys, billed to them
-make bench ARGS='live'           # both engines on the same spoken requests; needs model keys
-make bench ARGS='safety'         # the safety rules; touches nothing
-make shortcut-check              # the shortcut helper on this Mac; posts no input
-```
-
-The speed and Hands benches move the pointer and type into a small window of their own, so keep
-your hands off the Mac while they run, or run them in the virtual Mac below. What each number
-means is in [docs/speed-bench.md](docs/speed-bench.md).
-
-```sh
-make vm-setup    # once: makes a virtual Mac for checks that click and type (27 GB download)
-make vm-test     # runs those checks in it; nothing clicks or types on your own Mac
-```
-
-Checks that post real input run in a virtual Mac with no window, made with
-[Tart](https://tart.run) (`brew install openai/tools/tart`). Each run starts from a clean copy
-and leaves results and pictures of the guest's screen in `vm-results/`. How it works and how to
-add a check are in [docs/vm-checks.md](docs/vm-checks.md).
-
-## Contributing
-
-Run `make check` before you open a pull request. `Scripts/check-boundaries`, which it runs, shows
-which system frameworks each module may use.
-
 ## Licence
 
 [MIT](LICENSE).

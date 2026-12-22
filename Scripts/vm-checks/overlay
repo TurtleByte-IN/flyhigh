@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# The pointer overlay's preview appears in each of its looks (light, dark, small, text, background,
+# indigo), with a picture of each and a recording of its motion, and its bench completes 100 runs.
 # Only invoked by vm-test: all input, windows and screenshots stay in its disposable guest.
 set -euo pipefail
 source Scripts/vm-lib.sh

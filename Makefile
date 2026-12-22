@@ -73,7 +73,7 @@ shortcut-check: app
 	.build/release/flyhigh-shortcut-check --app $(APP) $(ARGS)
 
 # The only way to run a check that posts real input: nothing reaches the Mac this runs on.
-# See docs/vm-checks.md.
+# What the virtual Mac is and cannot do: Scripts/vm-lib.sh.
 vm-setup:
 	Scripts/vm-setup $(ARGS)
 
@@ -82,12 +82,12 @@ vm-test:
 
 check:
 	Scripts/check-boundaries
-	Scripts/check-vm-checks-doc
 	$(MAKE) test
 	$(MAKE) app
 
 # Signs with Developer ID, notarises, staples and publishes a GitHub release. The notary key is
-# read from Doppler and kept in a private temporary file for the run only. See docs/releasing.md.
+# read from Doppler and kept in a private temporary file for the run only. The values in Doppler's
+# project flyhigh, config prd, are references to project gommit, config prd.
 release:
 	doppler run --project flyhigh --config prd -- Scripts/release $(ARGS)
 

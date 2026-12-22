@@ -4,8 +4,7 @@
 # error look, with Cancel and Try again, and a sentence saying why (seen in the picture
 # no-voice.png: its text cannot be read back through accessibility). FlyHigh keeps running, and
 # macOS shows no question about the microphone. That a real microphone is heard is checked with
-# a recording instead (loop-spoken-bench) and by a person (docs/vm-checks.md, "What still
-# needs a real Mac and a person").
+# a recording instead (loop-spoken-bench); a person's own voice is heard only on a real Mac.
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
 
