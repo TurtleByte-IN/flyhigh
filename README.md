@@ -137,7 +137,7 @@ remembers the permissions you grant. Otherwise the app is signed ad hoc and macO
 after each rebuild. `make permissions` prints what the built app has been granted.
 
 `make release` makes a signed, notarised release; see
-[AGENTS.md](AGENTS.md#releasing).
+[docs/releasing.md](docs/releasing.md).
 
 ### Test and measure
 
@@ -154,7 +154,7 @@ make shortcut-check              # the shortcut helper on this Mac; posts no inp
 
 The speed and Hands benches move the pointer and type into a small window of their own, so keep
 your hands off the Mac while they run, or run them in the virtual Mac below. What each number
-means is in [AGENTS.md](AGENTS.md#the-speed-bench).
+means is in [docs/speed-bench.md](docs/speed-bench.md).
 
 ```sh
 make vm-setup    # once: makes a virtual Mac for checks that click and type (27 GB download)
@@ -164,11 +164,12 @@ make vm-test     # runs those checks in it; nothing clicks or types on your own 
 Checks that post real input run in a virtual Mac with no window, made with
 [Tart](https://tart.run) (`brew install openai/tools/tart`). Each run starts from a clean copy
 and leaves results and pictures of the guest's screen in `vm-results/`. How it works and how to
-add a check are in [AGENTS.md](AGENTS.md#checks-that-really-click-and-type).
+add a check are in [docs/vm-checks.md](docs/vm-checks.md).
 
 ## Contributing
 
-[AGENTS.md](AGENTS.md) describes how the code is organised and the rules it keeps.
+Run `make check` before you open a pull request. `Scripts/check-boundaries`, which it runs, shows
+which system frameworks each module may use.
 
 ## Licence
 

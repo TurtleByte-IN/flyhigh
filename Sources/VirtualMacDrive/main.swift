@@ -2,8 +2,7 @@
 // will: it maps an app with `Hands.LiveMap`, asks `Safety.LocalRules` about each command line,
 // and carries the lines out with `Hands.CommandRunner`. Test tooling only.
 //
-// It posts real input, so it runs only inside the virtual Mac (`make vm-test`, AGENTS.md,
-// "Checks that really click and type").
+// It posts real input, so it runs only inside the virtual Mac (`make vm-test`, docs/vm-checks.md).
 
 import Clocks
 import Foundation

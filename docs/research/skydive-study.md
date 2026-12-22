@@ -891,8 +891,7 @@ program between seeing the screen and acting on it.
 One exception to "one process" was decided the same day, after this study: a user with a Claude
 plan may run Claude through the Claude Code program they installed, because Anthropic allows a
 plan in another app in no other way. That route puts a second program between seeing and
-acting and is offered as the slower one (AGENTS.md, "Claude on a Claude plan, through the
-user's Claude Code").
+acting and is offered as the slower one.
 
 ### 5.1 Capture
 

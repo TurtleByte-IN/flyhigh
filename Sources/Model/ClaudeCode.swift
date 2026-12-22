@@ -2,8 +2,7 @@ import Foundation
 
 /// Claude on the user's Claude plan, through the Claude Code program they installed and signed
 /// in to. The slower route beside a Claude key: a second program sits between seeing and
-/// acting, the one decided exception to "one process" (AGENTS.md, "Decisions that bind every
-/// change").
+/// acting, the one decided exception to "one process".
 ///
 /// What Anthropic allows and what this route must keep, read 17 December 2026 at
 /// https://code.claude.com/docs/en/legal-and-compliance ("Can customers offer Claude Code in

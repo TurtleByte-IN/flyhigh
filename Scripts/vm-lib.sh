@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2034
 # Shared by Scripts/vm-setup, Scripts/vm-test and the checks in Scripts/vm-checks. Sourced, not run.
-# What the virtual Mac is and why it is built this way: AGENTS.md, "Checks that really click and type".
+# What the virtual Mac is and why it is built this way: docs/vm-checks.md.
 
 # The image the virtual Mac is made from: Cirrus Labs' macOS 26 image with Homebrew and the Tart
 # guest agent, pinned to the build this was set up and tested with (uploaded 5 December 2026).

@@ -117,9 +117,8 @@ public enum SystemPrompt {
 
     private static let normalized1000 = normalized(1000)
 
-    /// Gemini Live 1, measured on 19 December 2026 (FLY-47, AGENTS.md "The scale a model writes
-    /// in"), wrote a circle's radius and a line's width on the scale across the frame, so a size
-    /// is said to be on that scale; and told only "whole pixels", it wrote `scroll 0,N` to scroll
+    /// Gemini Live 1, measured on 19 December 2026 (FLY-47), wrote a circle's radius and a
+    /// line's width on the scale across the frame, so a size is said to be on that scale; and told only "whole pixels", it wrote `scroll 0,N` to scroll
     /// down, which is a scroll to the right, so the scroll line says which number goes which way.
     private static func normalized(_ extent: Int) -> String {
         let sentences = [

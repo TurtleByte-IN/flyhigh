@@ -3,7 +3,7 @@
 <!--
 	The launchd job that runs FlyHigh's shortcut helper. It is copied to
 	FlyHigh.app/Contents/Library/LaunchAgents and registered by the app with
-	SMAppService.agent(plistName:). See AGENTS.md, "The shortcut and its helper".
+	SMAppService.agent(plistName:).
 
 	BundleProgram: a path inside FlyHigh.app, so the job follows the app when it is moved.
 	KeepAlive, SuccessfulExit false: started again after a crash, not after it left by itself

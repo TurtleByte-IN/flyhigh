@@ -32,7 +32,7 @@ public struct KeyStoreError: Error, Equatable, Sendable, CustomStringConvertible
 ///
 /// macOS ties a keychain item to the signature of the app that made it. An ad hoc signed build
 /// has a new signature on every rebuild, so macOS asks before each new build reads a saved key;
-/// a build signed with a stable identity is not asked (AGENTS.md, "Signing").
+/// a build signed with a stable identity is not asked.
 public struct KeychainKeyStore: ModelKeyStore {
     private let service: String
 

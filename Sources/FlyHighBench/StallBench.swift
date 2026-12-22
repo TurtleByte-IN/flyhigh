@@ -6,8 +6,8 @@ import Foundation
 /// of a stream unanswered, and whether a fresh start right after it works (FLY-88).
 ///
 /// It starts and stops streams one after another, each waiting for its first frame, while
-/// `screencapture` recordings start and end beside it, as in the runs where stalls were seen
-/// (AGENTS.md, "Seeing the screen"). After a start that is given up on
+/// `screencapture` recordings start and end beside it, as in the runs where stalls were seen.
+/// After a start that is given up on
 /// (`CaptureError.notAnswering`) it starts a fresh stream at once, as the task loop does, and
 /// again after that if the fresh one fails too. It posts no input and opens no window, but
 /// it records the screen over and over: run it in the virtual Mac.

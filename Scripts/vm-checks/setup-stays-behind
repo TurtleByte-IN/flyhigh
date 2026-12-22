@@ -4,9 +4,8 @@
 # A task "Hold shift in the field" brings the fixture forward to hold shift, and the stand-in
 # model is held before its last line (`--hold`). Meanwhile the feather menu is opened and an
 # item chosen twice, as a person does during a task; with no task, its closing brings setup
-# back to the front (AGENTS.md, "The interface is designed before it is coded"). The fixture
-# must stay in front for two seconds. The held line, click Submit, then runs and the task ends;
-# after it, the feather menu brings setup back to the front again.
+# back to the front. The fixture must stay in front for two seconds. The held line, click
+# Submit, then runs and the task ends; after it, the feather menu brings setup back to the front again.
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
 

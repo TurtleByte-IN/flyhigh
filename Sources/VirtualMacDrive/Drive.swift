@@ -7,7 +7,7 @@ import Hands
 import Safety
 
 /// One reply's worth of command lines against an app: mapped, judged and carried out the way
-/// the loop will do it once it is built (AGENTS.md, "Hands": "The loop piece still has to").
+/// the loop does.
 @MainActor
 enum Drive {
     struct AppReport: Encodable {

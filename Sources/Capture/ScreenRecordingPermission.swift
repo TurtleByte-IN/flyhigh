@@ -10,7 +10,7 @@ import ScreenCaptureKit
 /// stop coming. What follows the permission at once is the window list: without it the window
 /// server leaves out the names of other apps' windows, and it shows them again when the
 /// permission comes back, also to a process that started without it. Measured in the virtual
-/// Mac, 18 December 2026 (AGENTS.md, "Permissions").
+/// Mac, 18 December 2026.
 public enum ScreenRecordingPermission {
     /// Reads the current state without prompting, from the window list: about 1 ms. Only when
     /// the list holds no window that could tell does it ask macOS, whose answer may be stale.

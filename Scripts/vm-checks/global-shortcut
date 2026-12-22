@@ -2,8 +2,7 @@
 # Presses Control+Space on the guest's own keyboard and expects FlyHigh's command bar to open,
 # then to close on a second press: once as on a first run, once as for a returning user, whose
 # setup is done. Keys posted from inside a Mac by an untrusted tool do not fire global
-# shortcuts (AGENTS.md, "What we learnt"), so the press comes from outside, through the
-# virtual keyboard.
+# shortcuts, so the press comes from outside, through the virtual keyboard.
 #
 # Only the command bar counts (`command_bars`): on a first run FlyHigh may open its setup
 # window by itself, and that is not the shortcut's doing (FLY-30).
