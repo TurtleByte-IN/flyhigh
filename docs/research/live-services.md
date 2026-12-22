@@ -23,7 +23,7 @@ map, the clock, what ran), and gives its answer in a form that holds command lin
 |---|---|---|
 | Transport | WebSocket `wss://api.openai.com/v1/realtime?model=…` with `Authorization: Bearer`; also WebRTC and SIP | https://developers.openai.com/api/docs/guides/voice-websockets?api=realtime |
 | Audio in | PCM 16-bit mono at 24 kHz ("Always `24000`"), or G.711 at 8 kHz; base64 in `input_audio_buffer.append`, at most 15 MiB a message | https://developers.openai.com/api/reference/resources/realtime/client-events |
-| Pictures in | An `input_image` part of a user message, as a data URL, with `detail` `auto`, `low` or `high`. No video and no stated rate: each picture is one item of the conversation. No stated size either; measured, `high` keeps a picture whose short side is at most 512 pixels and shrinks a larger one to that (`AGENTS.md`, "What we learnt") | https://developers.openai.com/api/docs/guides/realtime-conversations, "Image inputs"; client-events reference |
+| Pictures in | An `input_image` part of a user message, as a data URL, with `detail` `auto`, `low` or `high`. No video and no stated rate: each picture is one item of the conversation. No stated size either; measured, `high` keeps a picture whose short side is at most 512 pixels and shrinks a larger one to that | https://developers.openai.com/api/docs/guides/realtime-conversations, "Image inputs"; client-events reference |
 | Text in | `conversation.item.create` with `input_text`; it asks for no reply by itself | same, "Text inputs and outputs" |
 | Output | `output_modalities` is `["audio"]` or `["text"]`, not both. Text streams as `response.output_text.delta` | same; client-events reference |
 | Does it write while listening? | No. A reply starts when a turn ends | same |
@@ -119,8 +119,8 @@ streamed and nobody stops talking, the worst case; prices as in the tables above
 Both services can find the end of a request themselves, and both can be told. The engine does
 either (`LiveSettings.speechDetection`), and the engine bench times both: `live/service`
 against `live/push` and `live/hearing`. On OpenAI, Hearing's open listening was no faster than
-the service's own detection, so the service's is the default. The numbers are in `AGENTS.md`,
-"The engine bench".
+the service's own detection, so the service's is the default: 1676 against 1638 ms
+(p50) from the last sound to the first command, 17 December 2026.
 
 ## What the real services did, 17 December 2026
 
@@ -128,7 +128,7 @@ the service's own detection, so the service's is the default. The numbers are in
   kinds of speech detection, and gave valid command lines in all 36 bench runs. In one of them
   it clicked at 1400,860 in a 1280 by 720 frame.
 - **GPT-Realtime-2.1 aims poorly at what it only sees** (19 December 2026, FLY-46, 245
-  requests, `make bench ARGS='aim'`, the table in `AGENTS.md`, "The aim bench"). Asked to
+  requests, `make bench ARGS='aim'`). Asked to
   click a drawn button, typed or spoken, on frames of 800 by 500 to 1568 by 882, it hit it
   in 8 of 48 replies after FlyHigh began sending frames at the size it keeps, typically 60
   pixels off and up to 255; GPT-6.1 Terra hit 24 of 24 within 3 pixels. Before that change
@@ -146,14 +146,13 @@ the service's own detection, so the service's is the default. The numbers are in
   - Its coordinates are on a scale of 0 to 1000 across and down, not in frame pixels, also
     when told to use pixels: `click 500,500` for a button at 400,250 in an 800 by 500 frame,
     and `click 170,819` for one at 160,410. This no longer stands against it: the model's
-    choice states the scale and the loop maps by it (`AGENTS.md`, "The scale a model writes
-    in").
+    choice states the scale and the loop maps by it (`ModelChoice.coordinateScale`).
   - Some of its lines are not the grammar's: `click 670, 962`, `click 41 121`,
     `open -a Finder`, `hotkey desktop`. On 19 December 2026, 19 of 36 drawing lines were not
     either: mostly `line X1,Y1 X2,Y2` with a space, and the colour `none` (FLY-89).
   - Its scroll amounts and drawing sizes are one number on a scale that is not the same length
-    across as down. What it wrote, and how FlyHigh reads them, is in `AGENTS.md`, "The scale a
-    model writes in" (FLY-47).
+    across as down. FlyHigh reads `scroll DY,DX` per axis and a drawing size on the scale
+    across the frame (FLY-47).
   - A frame streamed just before a typed turn was not seen; the engine now puts the frame
     inside the turn. With push to talk it heard "Stop" as "star" three times out of three.
 - **Google refused the test key at first** with "The Gemini API free tier is not available for

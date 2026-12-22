@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  # On GitHub's own macOS machine: Tilak's exception for this project (AGENTS.md, "CI").
+  # On GitHub's own macOS machine: a Mac app builds only on a Mac.
   check:
     name: Boundaries, tests, app build
     runs-on: macos-26

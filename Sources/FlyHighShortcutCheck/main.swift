@@ -8,7 +8,7 @@ import notify
 // Without options it posts no input and opens no window: it switches the helper on, starts,
 // quits and kills the app and the helper, and after each step asks the system who holds the
 // shortcut. With `--press simulated` or `--press real` it also presses the shortcut and watches
-// FlyHigh's command bar. See AGENTS.md, "The shortcut and its helper".
+// FlyHigh's command bar.
 
 setvbuf(stdout, nil, _IOLBF, 0)
 

@@ -1740,7 +1740,7 @@ public actor TaskLoop {
     }
 
     /// How long after the end of speech its words are waited for. Hearing hands out the final
-    /// phrase within 60 ms of the end it reports (p95, "The hearing bench"); speech with no
+    /// phrase within 60 ms of the end it reports (p95, `make bench-hearing`); speech with no
     /// words in it gives none.
     static let wordsPatience = Duration.seconds(1)
 

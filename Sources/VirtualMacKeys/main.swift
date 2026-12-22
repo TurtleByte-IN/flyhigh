@@ -1,8 +1,7 @@
 // Presses keys on a virtual Mac's own keyboard, from the Mac that runs it. Test tooling only.
 //
-// Keys an app posts from inside a Mac do not fire other apps' global shortcuts (AGENTS.md,
-// "What we learnt"). A virtual Mac's keyboard is a device of the virtual machine, so a key
-// pressed on it arrives the way a key on a real keyboard does. Virtualization's VNC server, which
+// Keys an app posts from inside a Mac do not fire other apps' global shortcuts. A virtual
+// Mac's keyboard is a device of the virtual machine, so a key pressed on it arrives the way a key on a real keyboard does. Virtualization's VNC server, which
 // `tart run --vnc-experimental` starts on a local port, is the way to press one without a window.
 //
 // It speaks to 127.0.0.1 only and never touches this Mac's own keyboard, pointer or front app.

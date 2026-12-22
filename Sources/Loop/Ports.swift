@@ -292,7 +292,7 @@ public struct UptimeClock: LoopClock {
     public var now: Instant { .now }
 
     /// `Task.sleep` waits on another clock, which runs on while the uptime clock stands still:
-    /// a 1 s sleep returned after 0.59 s of uptime (FLY-86, "What we learnt"). So it sleeps
+    /// a 1 s sleep returned after 0.59 s of uptime (FLY-86). So it sleeps
     /// again for what is left, until the uptime clock has moved on by `duration`.
     public func sleep(for duration: Duration) async throws {
         let (seconds, attoseconds) = duration.components

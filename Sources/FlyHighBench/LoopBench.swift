@@ -374,7 +374,7 @@ enum LoopBench {
     /// Ears that hear the sound and find where speech starts and ends, and give each request's
     /// words from the script the moment its speech ends, in place of speech to text: a Mac
     /// without a speech model (the virtual Mac) then still hears commands in a row. Real
-    /// Hearing hands out the final text about 50 ms after the end ("The hearing bench"); this
+    /// Hearing hands out the final text about 50 ms after the end (`make bench-hearing`); this
     /// gives it at once.
     struct KnownWordsEars: Ears {
         let inner: RealEars

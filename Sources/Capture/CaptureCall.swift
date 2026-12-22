@@ -11,8 +11,7 @@ import Synchronization
 enum CaptureCall {
     /// How long ScreenCaptureKit is given to answer one call: setting up a stream asks for what
     /// can be shared and then starts the stream, each within this. The slowest normal answer
-    /// measured in the virtual Mac took about 1 s, with screen recordings running beside it
-    /// (AGENTS.md, "Seeing the screen").
+    /// measured in the virtual Mac took about 1 s, with screen recordings running beside it.
     static let patience = Duration.seconds(5)
 
     static func answer<Value: Sendable>(

@@ -8,7 +8,7 @@
 # flyhigh-prompt-check (Sources/PromptCheck), through Hands and Safety as the loop will.
 # Nothing here clicks or types: a prompt is put away by ending the process that draws it.
 #
-# What the guest cannot raise, 18 December 2026, macOS 26.6.2 (AGENTS.md, "Safety"):
+# What the guest cannot raise, 18 December 2026, macOS 26.6.2:
 # - files and folders: the app read Desktop, Documents and Downloads and macOS asked nothing;
 # - system audio recording alone: the guest has no sound device;
 # - a system extension: needs an entitlement only Apple grants, and a Developer ID;

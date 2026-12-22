@@ -3,7 +3,7 @@
 // through `Hands`, as FlyHigh posts them. Test tooling only.
 //
 // It takes the pointer and the keyboard of the Mac it runs on, so it runs only inside the virtual
-// Mac (`make vm-test`, AGENTS.md, "Checks that really click and type").
+// Mac (`make vm-test`, docs/vm-checks.md).
 
 import CoreGraphics
 import FixtureWire

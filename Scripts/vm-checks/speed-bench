@@ -5,7 +5,7 @@
 # completed and the pointer is where it was before the bench.
 #
 # The milliseconds it prints were measured in the guest. They are not speed numbers: the guest
-# has no hardware JPEG encoder (AGENTS.md, "What the virtual Mac cannot do").
+# has no hardware JPEG encoder (docs/vm-checks.md, "What the virtual Mac cannot do").
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
 

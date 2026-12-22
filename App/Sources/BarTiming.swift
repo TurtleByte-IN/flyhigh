@@ -2,9 +2,9 @@ import Clocks
 import Foundation
 
 /// The moments of each opening of the command bar by the shortcut, for the bar bench
-/// (AGENTS.md, "The bar bench"). Nothing is noted unless `flyhigh.app.barTimingLog` names a
-/// file. One JSON line per opening, written off the main thread once the bar is fully drawn,
-/// so writing it is not part of what it measures.
+/// (docs/speed-bench.md, "The bar bench"). Nothing is noted unless
+/// `flyhigh.app.barTimingLog` names a file. One JSON line per opening, written off the main
+/// thread once the bar is fully drawn, so writing it is not part of what it measures.
 @MainActor enum BarTiming {
     private static let log = UserDefaults.standard.string(forKey: "flyhigh.app.barTimingLog")
     private static var marks: [BarMark: Instant] = [:]

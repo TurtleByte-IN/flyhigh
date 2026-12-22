@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fails when a module's system frameworks are used outside that module.
-# The boundaries are described in AGENTS.md, "Module boundaries".
+# The boundaries are the only_in lines and the checks below them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

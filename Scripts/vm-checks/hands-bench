@@ -7,7 +7,7 @@
 # the user's. It prints which commands had to borrow the real pointer.
 #
 # The milliseconds it prints were measured in the guest. They are not speed numbers
-# (AGENTS.md, "What the virtual Mac cannot do").
+# (docs/vm-checks.md, "What the virtual Mac cannot do").
 set -euo pipefail
 source "$(dirname "$0")/../vm-lib.sh"
 

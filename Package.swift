@@ -2,7 +2,7 @@
 import PackageDescription
 
 // One target per module. A module's system frameworks are imported nowhere else;
-// Scripts/check-boundaries enforces that. See AGENTS.md, "Module boundaries".
+// Scripts/check-boundaries enforces that.
 let package = Package(
     name: "FlyHigh",
     platforms: [.macOS(.v26)],

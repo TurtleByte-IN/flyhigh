@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs FlyHigh's real-input checks inside a virtual Mac, so nothing clicks, types or takes the
-# front on the Mac it is started from. AGENTS.md, "Checks that really click and type".
+# front on the Mac it is started from. See docs/vm-checks.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source Scripts/vm-lib.sh

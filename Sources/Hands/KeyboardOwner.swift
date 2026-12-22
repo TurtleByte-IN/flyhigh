@@ -47,13 +47,12 @@ struct KeyboardOwner: Sendable {
             return AXElement.element(values[1]) == element ? .has : .focusElsewhere
         },
         bringForward: { pid in
-            // "AXFrontmost" set to true brings an app forward without a click (AGENTS.md,
-            // "What we learnt").
+            // "AXFrontmost" set to true brings an app forward without a click.
             _ = AXElement.application(pid).set(kAXFrontmostAttribute, to: kCFBooleanTrue)
         },
         appWithWindow: { point in
             // The window server's list, front to back; it needs no permission for the owner
-            // and the frame, and one read took a third of a millisecond (AGENTS.md, "Hands").
+            // and the frame, and one read took a third of a millisecond.
             let own = ProcessInfo.processInfo.processIdentifier
             let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
             guard let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
