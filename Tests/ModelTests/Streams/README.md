@@ -4,8 +4,7 @@ Each file is one provider's reply as it arrives over HTTP: server-sent events, o
 event.
 
 These were written by hand from the vendors' documented event shapes on 17 December 2026, not
-captured from a live call, because no test key existed when the module was built. When a stream
-captured from a real request differs from one of these, replace the file with the captured one.
+captured from a live call, because no test key existed when the module was built.
 
 | File | Shape taken from |
 |---|---|
@@ -47,4 +46,4 @@ one JSON object per line.
 |---|---|
 | `claude-code-signed-out.jsonl` | Captured on 17 December 2026 from Claude Code 2.1.351 with an expired sign-in. Folder names and the list of installed plugins were removed. |
 | `claude-code-plan-limit.jsonl` | Captured the same day, signed in to a plan that had hit its 5-hour limit. The same was removed. |
-| `claude-code-haiku.jsonl` | The first two lines and the frame of the last are from that capture. The reply between them was written by hand from https://code.claude.com/docs/en/agent-sdk/streaming-output ("Message flow"), because nobody was signed in. Replace it with a captured reply. |
+| `claude-code-haiku.jsonl` | The first two lines and the frame of the last are from that capture. The reply between them was written by hand from https://code.claude.com/docs/en/agent-sdk/streaming-output ("Message flow"), because nobody was signed in. |

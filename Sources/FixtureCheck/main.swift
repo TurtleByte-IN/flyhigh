@@ -3,7 +3,7 @@
 // through `Hands`, as FlyHigh posts them. Test tooling only.
 //
 // It takes the pointer and the keyboard of the Mac it runs on, so it runs only inside the virtual
-// Mac (`make vm-test`, docs/vm-checks.md).
+// Mac (`make vm-test`).
 
 import CoreGraphics
 import FixtureWire

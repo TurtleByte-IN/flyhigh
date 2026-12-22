@@ -266,13 +266,18 @@ enum CaptureBench {
     }
 
     enum Name {
+        /// Changing screen: the frame arrived → its JPEG still is ready.
         static let changing = "capture_to_ready_ms"
+        /// Still screen: a still was asked for → it is ready. The picture made before is handed out
+        /// again, so this is near zero.
         static let still = "capture_to_ready_still_ms"
+        /// Encoding one frame, each format, and the size of that still.
         static let jpegEncode = "jpeg_encode_ms"
         static let heicEncode = "heic_encode_ms"
         static let jpegBytes = "jpeg_bytes"
         static let heicBytes = "heic_bytes"
         static let columns = [Span.moveToFrame.rawValue, changing, still, jpegEncode, heicEncode, jpegBytes, heicBytes]
+        /// How long ScreenCaptureKit took to answer each call of setting up a stream and stopping it.
         static let shareableContent = "shareable_content_ms"
         static let startCapture = "start_capture_ms"
         static let stopCapture = "stop_capture_ms"

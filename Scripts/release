@@ -2,8 +2,7 @@
 # Makes a FlyHigh release: builds Release, signs the app and its helper with Developer ID and the
 # hardened runtime, notarises and staples the app, packs it into a disk image, signs, notarises
 # and staples that, checks both as Gatekeeper will, and publishes a GitHub release with the
-# image. See docs/releasing.md. Run it as `make release`, which reads the notary key from
-# Doppler.
+# image. Run it as `make release`, which reads the notary key from Doppler.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -113,7 +112,10 @@ xcrun stapler staple "$app"
 xcrun stapler validate "$app"
 spctl --assess --type execute -vv "$app"
 
-# The disk image holds the stapled app and a link to Applications to drag it onto.
+# The disk image holds the stapled app and a link to Applications to drag it onto. A ticket can
+# be stapled to a disk image but not to a zip, so the image opens without a warning offline. Its
+# name is the same in every release: the README and the website link to
+# https://github.com/TurtleByte-IN/flyhigh/releases/latest/download/FlyHigh.dmg.
 echo "== Packing $dmg"
 mkdir "$out/image"
 ditto "$app" "$out/image/FlyHigh.app"

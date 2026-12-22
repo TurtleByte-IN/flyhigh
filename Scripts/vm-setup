@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes the clean virtual Mac that `make vm-test` copies for every run. Run once per Mac, and
 # again when VM_SETUP_VERSION in Scripts/vm-lib.sh is raised. It opens no window and posts no
-# input on this Mac. See docs/vm-checks.md.
+# input on this Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source Scripts/vm-lib.sh

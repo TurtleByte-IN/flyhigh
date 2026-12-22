@@ -1,6 +1,32 @@
 # shellcheck shell=bash disable=SC2034
 # Shared by Scripts/vm-setup, Scripts/vm-test and the checks in Scripts/vm-checks. Sourced, not run.
-# What the virtual Mac is and why it is built this way: docs/vm-checks.md.
+#
+# What the virtual Mac is: a macOS 26.6.2 guest run by Tart on Apple's Virtualization framework,
+# with one 1024 by 768 point display at 2x and System Integrity Protection off. `tart exec` starts
+# commands in the guest's logged-in session without a network. Scripts/vm-guest-setup writes
+# FlyHigh's permissions into the guest's permission database for a certificate made in the guest,
+# and every build is signed with it there, so the grants hold for every build. It takes about 17 GB
+# in ~/.tart.
+#
+# What the virtual Mac cannot do:
+# - Speed numbers: the guest has no hardware JPEG encoder, and its timing is slower and uneven.
+# - The microphone: the guest is started with --no-audio; with audio on, Tart joins it to this
+#   Mac's own microphone and speakers. Recorded audio is played to Hearing instead.
+# - Speech to text: the guest has no speech model and cannot fetch one.
+# - A global shortcut fired by posted keys, as on a user's Mac: System Integrity Protection is off
+#   in the guest. `guest_keys` presses the virtual keyboard from outside.
+# - More than one display: Tart gives a guest exactly one.
+# - FlyHigh's own consent windows: the grants are written directly.
+# - Prompts for files and folders, system audio, a system extension, Touch ID: macOS asked nothing,
+#   or the guest has no sound device, entitlement or sensor.
+# - macOS's protections: with System Integrity Protection off, what the guest allows may be refused
+#   on a user's Mac.
+# - The monthly question whether an app may keep recording the screen: Scripts/vm-test dates its
+#   next reminder 2099 (`screen_recording_record`).
+# So the checks do not show: speed; macOS 27, where System Settings is laid out differently; a
+# Developer ID build firing another app's shortcut with System Integrity Protection on; Allow
+# clicked in the consent windows; a person's voice, echo cancellation, a second display, a
+# trackpad; whether the icon, the glyph and the command bar look right.
 
 # The image the virtual Mac is made from: Cirrus Labs' macOS 26 image with Homebrew and the Tart
 # guest agent, pinned to the build this was set up and tested with (uploaded 5 December 2026).

@@ -7,7 +7,7 @@
 # loop-real-model.
 #
 # Speech to text cannot run in the guest: it has no speech model and cannot fetch one
-# (docs/vm-checks.md, "What the virtual Mac cannot do"). So the ears give the sound and the moments speech starts and
+# (Scripts/vm-lib.sh, "What the virtual Mac cannot do"). So the ears give the sound and the moments speech starts and
 # ends only (--sound-only), and the turn-based engine, which needs the text, is not run here. The
 # numbers are the guest's and are not quoted as FlyHigh's speed.
 set -euo pipefail

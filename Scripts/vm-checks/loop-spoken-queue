@@ -10,7 +10,7 @@
 # GPT-Realtime-2.1, two runs each, with their key from Doppler as in loop-real-model: both in
 # one check would pass the five minutes a check may take.
 #
-# Speech to text cannot run in the guest (docs/vm-checks.md, "What the virtual Mac cannot do"). So
+# Speech to text cannot run in the guest (Scripts/vm-lib.sh, "What the virtual Mac cannot do"). So
 # the requests' words are given from the script the moment Hearing says each one's speech ended
 # (--known-words): the recording, the end of each command, the queue, the rules and the hands are
 # real, the transcriber is not. The numbers are the guest's and are not quoted as FlyHigh's speed.

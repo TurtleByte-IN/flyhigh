@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs FlyHigh's real-input checks inside a virtual Mac, so nothing clicks, types or takes the
-# front on the Mac it is started from. See docs/vm-checks.md.
+# front on the Mac it is started from. The checks are the executable files in Scripts/vm-checks,
+# and the comment at the head of each says what it proves.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source Scripts/vm-lib.sh
