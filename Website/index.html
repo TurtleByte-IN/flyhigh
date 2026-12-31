@@ -130,11 +130,19 @@
             ><a href="#setup">Setup</a>
           </div>
           <div class="row ext-nav">
-            <a class="simple-link" href="https://github.com/TurtleByte-IN/flyhigh#readme"
+            <a
+              class="simple-link"
+              href="https://github.com/TurtleByte-IN/flyhigh#readme"
+              data-umami-event="guide"
+              data-umami-event-place="header"
               >Guide
               <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#arrow" /></svg></a
-            ><a class="git" href="https://github.com/TurtleByte-IN/flyhigh"
+            ><a
+              class="git"
+              href="https://github.com/TurtleByte-IN/flyhigh"
+              data-umami-event="github"
+              data-umami-event-place="header"
               ><svg class="icon solid" viewBox="0 0 24 24" aria-hidden="true"><use href="#github" /></svg
               >GitHub</a
             >
@@ -150,6 +158,8 @@
               class="download"
               href="https://github.com/TurtleByte-IN/flyhigh/releases/latest/download/FlyHigh.dmg"
               aria-describedby="compat"
+              data-umami-event="download"
+              data-umami-event-place="hero"
               ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#download" /></svg
               >Download for Mac</a
             ><a class="explore" href="#examples"
@@ -503,6 +513,22 @@
             </p>
           </div>
         </section>
+        <section class="spread" aria-labelledby="visits-title">
+          <h2 id="visits-title">How this website counts visits.</h2>
+          <div class="prose">
+            <p>
+              We count visits to this website with Umami, which we host ourselves. It sets no cookies
+              and doesn’t store your IP address. It records the page, the website or link that brought
+              you here with its campaign tags, your browser, operating system, device type, screen size
+              and language, and your country, region and city. It also counts clicks on Download, Guide
+              and GitHub.
+            </p>
+            <p>
+              We use this to learn where visitors come from and how many choose to download. We use no
+              advertising trackers and make no recordings of your visit. This is about the website only.
+            </p>
+          </div>
+        </section>
         <section class="spread requirements" aria-labelledby="permission-title">
           <div>
             <h2 id="permission-title">What to allow.</h2>
@@ -551,6 +577,8 @@
               class="download"
               href="https://github.com/TurtleByte-IN/flyhigh/releases/latest/download/FlyHigh.dmg"
               aria-describedby="compat-install"
+              data-umami-event="download"
+              data-umami-event-place="setup"
               ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#download" /></svg
               >Download for Mac</a
             >
@@ -572,7 +600,11 @@
                 <span>Open FlyHigh. Setup will guide you through permissions and choosing a model.</span>
               </li>
             </ol>
-            <a class="simple-link" href="https://github.com/TurtleByte-IN/flyhigh#readme"
+            <a
+              class="simple-link"
+              href="https://github.com/TurtleByte-IN/flyhigh#readme"
+              data-umami-event="guide"
+              data-umami-event-place="setup"
               >Read the guide
               <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#arrow" /></svg
@@ -589,15 +621,31 @@
       <p class="note">Free and open source under the MIT license.</p>
       <nav aria-label="Footer" class="footlinks cluster">
         <a href="#models">Models</a><a href="#privacy">Privacy</a
-        ><a class="simple-link" href="https://github.com/TurtleByte-IN/flyhigh#readme"
+        ><a
+          class="simple-link"
+          href="https://github.com/TurtleByte-IN/flyhigh#readme"
+          data-umami-event="guide"
+          data-umami-event-place="footer"
           >Guide
           <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true">
             <use href="#arrow" /></svg></a
-        ><a class="simple-link" href="https://github.com/TurtleByte-IN/flyhigh"
+        ><a
+          class="simple-link"
+          href="https://github.com/TurtleByte-IN/flyhigh"
+          data-umami-event="github"
+          data-umami-event-place="footer"
           >GitHub
           <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow" /></svg
         ></a>
       </nav>
     </footer>
+    <!-- Last, so that a slow counter never holds back the page or demo.js. -->
+    <script
+      defer
+      src="https://umami.turtlebyte.in/script.js"
+      data-website-id="abcf09bd-c629-4a5d-b8a8-62630e039704"
+      data-domains="flyhigh.turtlebyte.in"
+      data-exclude-hash="true"
+    ></script>
   </body>
 </html>
