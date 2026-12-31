@@ -1245,7 +1245,7 @@ details p {
     padding-top: 1rem;
     gap: 8px;
   }
-  .main-nav.enhanced .nav-toggle {
+  .interactive .main-nav .nav-toggle {
     display: inline-flex;
     min-height: 44px;
     gap: 10px;
@@ -1257,7 +1257,7 @@ details p {
     padding: 12px 0 20px;
     gap: 12px;
   }
-  .main-nav.enhanced:not(.open) .nav-links {
+  .interactive .main-nav:not(.open) .nav-links {
     display: none;
   }
   .center-nav {

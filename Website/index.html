@@ -12,8 +12,74 @@
     <title>FlyHigh — Talk to your Mac</title>
     <link rel="icon" type="image/png" sizes="32x32" href="favicon.png" />
     <link rel="canonical" href="https://flyhigh.turtlebyte.in/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="FlyHigh" />
+    <meta property="og:url" content="https://flyhigh.turtlebyte.in/" />
+    <meta property="og:title" content="FlyHigh — Talk to your Mac" />
+    <meta
+      property="og:description"
+      content="Speak or type a request and watch FlyHigh use its own pointer in your Mac apps. Free and open source for Apple silicon Macs running macOS 26 or later."
+    />
+    <meta property="og:image" content="https://flyhigh.turtlebyte.in/share.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Talk to your Mac. FlyHigh’s feather above a command bar with the request: Make a folder on the desktop called Receipts."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://turtlebyte.in/#organization",
+            "name": "TurtleByte",
+            "url": "https://turtlebyte.in",
+            "logo": "https://turtlebyte.in/images/logo-mark.png",
+            "email": "hello@turtlebyte.in"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://flyhigh.turtlebyte.in/#app",
+            "name": "FlyHigh",
+            "url": "https://flyhigh.turtlebyte.in/",
+            "description": "Speak or type a request and watch FlyHigh use its own pointer in your Mac apps. Free and open source for Apple silicon Macs running macOS 26 or later.",
+            "image": "https://flyhigh.turtlebyte.in/share.png",
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "macOS 26 or later",
+            "processorRequirements": "Apple silicon (M1 or later)",
+            "downloadUrl": "https://github.com/TurtleByte-IN/flyhigh/releases/latest/download/FlyHigh.dmg",
+            "license": "https://opensource.org/license/mit",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "author": {
+              "@id": "https://turtlebyte.in/#organization"
+            },
+            "publisher": {
+              "@id": "https://turtlebyte.in/#organization"
+            },
+            "sameAs": "https://github.com/TurtleByte-IN/flyhigh"
+          }
+        ]
+      }
+    </script>
+    <!-- Before the first paint, so the page is laid out once. If demo.js can't load, the plain page returns. -->
+    <script>
+      document.documentElement.classList.add("interactive");
+    </script>
     <link rel="stylesheet" href="site.css" />
-    <script defer src="demo.js"></script>
+    <script
+      defer
+      src="demo.js"
+      onerror="document.documentElement.classList.remove('interactive')"
+    ></script>
   </head>
   <body id="top">
     <a href="#main" class="skip">Skip to content</a>
@@ -619,7 +685,10 @@
         ><svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#quill" /></svg
         >FlyHigh</a
       >
-      <p class="note">Free and open source under the MIT license.</p>
+      <p class="note">
+        Free and open source under the MIT license. Made by
+        <a class="inline-link" href="https://turtlebyte.in">TurtleByte</a>.
+      </p>
       <nav aria-label="Footer" class="footlinks cluster">
         <a href="#models">Models</a><a href="#privacy">Privacy</a
         ><a

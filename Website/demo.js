@@ -31,7 +31,6 @@
     if (compactNav.matches && one("#links").contains(focused)) menu.focus({ preventScroll: true });
     else if (!compactNav.matches && focused === menu) one("#links a").focus({ preventScroll: true });
   });
-  nav.classList.add("enhanced");
 
   const tasks = {
     folder: {
@@ -317,5 +316,4 @@
   onChange(reduced, writeRequest);
   document.addEventListener("visibilitychange", runClock);
   draw();
-  document.documentElement.classList.add("interactive");
 })();
