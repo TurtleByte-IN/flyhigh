@@ -584,10 +584,22 @@
           <h2 id="visits-title">How this website counts visits.</h2>
           <div class="prose">
             <p>
-              We count visits to this website with Umami, which we host ourselves. It sets no cookies
-              and doesn’t store your IP address. It records the page, the website or link that brought
-              you here with its campaign tags, your browser, operating system, device type, screen size
-              and language, and your country. It also counts clicks on Download, Guide and GitHub.
+              We count visits to this website with two tools: Umami, which we host ourselves, and
+              PostHog, an outside company that stores this data for us in the European Union. PostHog is
+              replacing Umami, and for now both count. Neither sets cookies, stores anything in your
+              browser or keeps your IP address.
+            </p>
+            <p>
+              Both record the page, the website or link that brought you here with its campaign tags,
+              your browser, operating system, device type, screen size and language, and clicks on
+              Download, Guide and GitHub. Umami also records your country. PostHog also records your time
+              zone, the size of your browser window and when you leave the page, and keeps all this for 2
+              years.
+            </p>
+            <p>
+              To tell visits apart, PostHog turns your IP address and browser details into a code that
+              changes every day, so it can’t recognize you on another day. If your browser sends Do Not
+              Track, neither tool counts you. If it sends Global Privacy Control, PostHog doesn’t.
             </p>
             <p>
               We use this to learn where visitors come from and how many choose to download. We use no
@@ -715,6 +727,8 @@
       data-website-id="abcf09bd-c629-4a5d-b8a8-62630e039704"
       data-domains="flyhigh.turtlebyte.in"
       data-exclude-hash="true"
+      data-do-not-track="true"
     ></script>
+    <script type="module" src="visits.js"></script>
   </body>
 </html>
