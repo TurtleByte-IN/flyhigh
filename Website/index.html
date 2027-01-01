@@ -199,16 +199,16 @@
             <a
               class="simple-link"
               href="https://github.com/TurtleByte-IN/flyhigh#readme"
-              data-umami-event="guide"
-              data-umami-event-place="header"
+              data-visit-event="guide"
+              data-visit-place="header"
               >Guide
               <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#arrow" /></svg></a
             ><a
               class="git"
               href="https://github.com/TurtleByte-IN/flyhigh"
-              data-umami-event="github"
-              data-umami-event-place="header"
+              data-visit-event="github"
+              data-visit-place="header"
               ><svg class="icon solid" viewBox="0 0 24 24" aria-hidden="true"><use href="#github" /></svg
               >GitHub</a
             >
@@ -224,8 +224,8 @@
               class="download"
               href="https://github.com/TurtleByte-IN/flyhigh/releases/latest/download/FlyHigh.dmg"
               aria-describedby="compat"
-              data-umami-event="download"
-              data-umami-event-place="hero"
+              data-visit-event="download"
+              data-visit-place="hero"
               ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#download" /></svg
               >Download for Mac</a
             ><a class="explore" href="#examples"
@@ -584,16 +584,15 @@
           <h2 id="visits-title">How this website counts visits.</h2>
           <div class="prose">
             <p>
-              We count visits to this website with two tools: Umami, which we host ourselves, and
-              PostHog, an outside company that stores this data for us in the European Union. PostHog is
-              replacing Umami, and for now both count. Neither sets cookies, stores anything in your
-              browser or keeps your IP address.
+              We count visits to this website with PostHog, an outside company that stores this data for
+              us in the European Union. It sets no cookies, stores nothing in your browser and doesn’t
+              keep your IP address.
             </p>
             <p>
-              Both record the page, the website or link that brought you here with its campaign tags,
+              PostHog records the page, the website or link that brought you here with its campaign tags,
               your browser, operating system, device type, screen size and language, and clicks on
-              Download, Guide and GitHub. Umami also records your country. PostHog also records your time
-              zone, the size of your browser window and when you leave the page.
+              Download, Guide and GitHub. It also records your time zone, the size of your browser window
+              and when you leave the page.
             </p>
             <p>
               PostHog keeps this for 1 year. It clears old data once a month, so some stays for up to
@@ -602,22 +601,18 @@
             <p>
               To tell visits apart, PostHog turns your IP address and browser details into a code that
               changes every day, so it can’t recognize you on another day. If your browser sends Do Not
-              Track, neither tool counts you. If it sends Global Privacy Control, PostHog doesn’t.
+              Track or Global Privacy Control, PostHog doesn’t count you.
             </p>
             <p>
               We use this to learn where visitors come from and how many choose to download. We use no
               advertising trackers and make no recordings of your visit.
             </p>
             <p>
-              Two other companies see your IP address, also when neither tool counts you. GitHub hosts
-              this website and
+              GitHub hosts this website and
               <a
                 href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection"
                 >stores each visitor’s IP address for security</a
-              >. Cloudflare delivers Umami’s part of this page to your browser. It keeps records of a
-              sample of the requests for it, which we can look at for 31 days: the time, your IP address
-              and its country, the address of the file, your browser, operating system and kind of
-              device. We use these only for security, to find faults and to see how much is used.
+              >, also when PostHog doesn’t count you.
             </p>
             <p>This is about the website only.</p>
           </div>
@@ -670,8 +665,8 @@
               class="download"
               href="https://github.com/TurtleByte-IN/flyhigh/releases/latest/download/FlyHigh.dmg"
               aria-describedby="compat-install"
-              data-umami-event="download"
-              data-umami-event-place="setup"
+              data-visit-event="download"
+              data-visit-place="setup"
               ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#download" /></svg
               >Download for Mac</a
             >
@@ -696,8 +691,8 @@
             <a
               class="simple-link"
               href="https://github.com/TurtleByte-IN/flyhigh#readme"
-              data-umami-event="guide"
-              data-umami-event-place="setup"
+              data-visit-event="guide"
+              data-visit-place="setup"
               >Read the guide
               <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#arrow" /></svg
@@ -720,30 +715,22 @@
         ><a
           class="simple-link"
           href="https://github.com/TurtleByte-IN/flyhigh#readme"
-          data-umami-event="guide"
-          data-umami-event-place="footer"
+          data-visit-event="guide"
+          data-visit-place="footer"
           >Guide
           <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true">
             <use href="#arrow" /></svg></a
         ><a
           class="simple-link"
           href="https://github.com/TurtleByte-IN/flyhigh"
-          data-umami-event="github"
-          data-umami-event-place="footer"
+          data-visit-event="github"
+          data-visit-place="footer"
           >GitHub
           <svg class="icon link-arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow" /></svg
         ></a>
       </nav>
     </footer>
     <!-- Last, so that a slow counter never holds back the page or demo.js. -->
-    <script
-      defer
-      src="https://umami.turtlebyte.in/script.js"
-      data-website-id="abcf09bd-c629-4a5d-b8a8-62630e039704"
-      data-domains="flyhigh.turtlebyte.in"
-      data-exclude-hash="true"
-      data-do-not-track="true"
-    ></script>
     <script type="module" src="visits.js"></script>
   </body>
 </html>
