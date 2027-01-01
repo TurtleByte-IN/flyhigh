@@ -1,4 +1,4 @@
-// Counts visits in PostHog (EU), beside Umami until the two have been compared (FLY-124).
+// Counts visits in PostHog (EU).
 // "How this website counts visits" in index.html promises what this file does: change both or neither.
 const refused =
   navigator.globalPrivacyControl === true ||
@@ -11,8 +11,8 @@ if (location.hostname === "flyhigh.turtlebyte.in" && !refused) {
   const waiting = [];
   let send = (...click) => waiting.push(click);
   document.addEventListener("click", (event) => {
-    const link = event.target.closest?.("[data-umami-event]");
-    if (link) send(link.dataset.umamiEvent, { place: link.dataset.umamiEventPlace });
+    const link = event.target.closest?.("[data-visit-event]");
+    if (link) send(link.dataset.visitEvent, { place: link.dataset.visitPlace });
   });
 
   import("./posthog-js.js").then(({ posthog }) => {
